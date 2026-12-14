@@ -26,15 +26,9 @@
       }
       #clock {
         color: #d0d0d0;
-        font-family:
-          system-ui,
-          -apple-system,
-          'Segoe UI',
-          Roboto,
-          sans-serif;
-        font-weight: 200;
-        font-size: 28vw;
-        font-variant-numeric: tabular-nums;
+        font-family: var(--font, system-ui, sans-serif);
+        font-weight: var(--weight, 200);
+        font-size: var(--size, 28vw);
         letter-spacing: -0.02em;
         line-height: 1;
         transition: transform 2s ease;
@@ -46,6 +40,26 @@
     <div id="clock"></div>
     <script is:inline>
       const el = document.getElementById('clock');
+      // Pick a Google font with ?f=<name>; Outfit Thin is the default.
+      const FONTS = {
+        outfit: { family: 'Outfit', weight: 200, size: '28vw' },
+        bebas: { family: 'Bebas Neue', weight: 400, size: '40vw' },
+        orbitron: { family: 'Orbitron', weight: 500, size: '22vw' },
+        plex: { family: 'IBM Plex Mono', weight: 300, size: '26vw' },
+      };
+      const font = FONTS[new URLSearchParams(location.search).get('f')] ?? FONTS.outfit;
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=' +
+        font.family.replace(/ /g, '+') +
+        ':wght@' +
+        font.weight +
+        '&display=block';
+      document.head.appendChild(link);
+      el.style.setProperty('--font', "'" + font.family + "', system-ui, sans-serif");
+      el.style.setProperty('--weight', font.weight);
+      el.style.setProperty('--size', font.size);
       const pad = (n) => String(n).padStart(2, '0');
       const tick = () => {
         const d = new Date();
