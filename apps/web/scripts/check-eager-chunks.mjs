@@ -7,9 +7,16 @@
 // HTML and listed in inlinedScripts), every Svelte island and the Svelte
 // renderer. Everything they import statically is eager too.
 //
+// Preload lists: Vite writes the chunks a dynamic import() needs into a
+// `__vite__mapDeps` list in the importing chunk and preloads them all when the
+// import runs. Only the drag chunk (itself loaded on first touch of the figure)
+// may list the session chunk or a chunk with three.js in it; an eager chunk
+// listing one would fetch three.js with the first lazy import of anything.
+//
 // Positive control: the same patterns must be found where the heavy code does
-// live (the lazy explorer session chunk, and zod in the server build), so a
-// renamed export cannot make the check pass by matching nothing.
+// live (the lazy explorer session chunk, and zod in the server build), and the
+// drag chunk's preload list must name the session chunk, so a renamed export
+// or a changed list format cannot make the check pass by matching nothing.
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -108,21 +115,47 @@ for (const file of eager) {
   for (const [name, pattern] of Object.entries(PATTERNS))
     if (pattern.test(code)) failures.push(`${file} contains ${name}`);
 }
-if (failures.length) fail(`heavy code in eagerly loaded chunks:\n  ${failures.join('\n  ')}`);
 
-// Positive control.
 const sessionId = Object.keys(entryModules).find((id) =>
   id.endsWith('scripts/explorer/scene/session.ts'),
 );
 const sessionFile = sessionId && clientEntry(sessionId);
 if (!sessionFile) fail('the explorer session chunk is missing from the manifest');
+
+const MAP_DEPS = /__vite__mapDeps=\([^)]*m\.f=(\[[^\]]*\])/;
+/** The chunk files (relative to _astro) a chunk's preload list names. */
+const preloadsOf = (code) => {
+  const match = code.match(MAP_DEPS);
+  if (!match) return [];
+  return JSON.parse(match[1])
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => f.replace(/^_astro\//, ''));
+};
+const heavy = (file) =>
+  file === sessionFile || PATTERNS.three.test(readFileSync(join(clientDir, file), 'utf8'));
+const mayPreloadHeavy = (file) => /^drag\.[\w-]+\.js$/.test(file);
+const preloadSources = [
+  ...[...eager].map((file) => [file, readFileSync(join(clientDir, file), 'utf8')]),
+  ...inlinedScripts.map(([id, code]) => [`inline script ${id}`, code]),
+];
+for (const [name, code] of preloadSources) {
+  if (mayPreloadHeavy(name)) continue;
+  for (const dep of preloadsOf(code)) if (heavy(dep)) failures.push(`${name} preloads ${dep}`);
+}
+if (failures.length) fail(`heavy code in eagerly loaded chunks:\n  ${failures.join('\n  ')}`);
+
+// Positive control.
 const sessionCode = readFileSync(join(clientDir, sessionFile), 'utf8');
 for (const name of ['three'])
   if (!PATTERNS[name].test(sessionCode))
     fail(`positive control: the ${name} pattern no longer matches ${sessionFile}`);
+const dragFile = readdirSync(clientDir).find(mayPreloadHeavy);
+if (!dragFile) fail('positive control: no drag chunk in the client build');
+if (!preloadsOf(readFileSync(join(clientDir, dragFile), 'utf8')).includes(sessionFile))
+  fail(`positive control: the preload list of ${dragFile} does not name ${sessionFile}`);
 if (!serverCode.some((code) => PATTERNS.zod.test(code)))
   fail('positive control: the zod pattern matches nothing in the server build');
 
 console.log(
-  `check-eager-chunks: ${eager.size} eager chunks from ${roots.length} entries and ${inlinedScripts.length} inline scripts clean (no ${Object.keys(PATTERNS).join(', ')}); patterns confirmed in ${sessionFile} and the server build`,
+  `check-eager-chunks: ${eager.size} eager chunks from ${roots.length} entries and ${inlinedScripts.length} inline scripts clean (no ${Object.keys(PATTERNS).join(', ')}); no eager preload of ${sessionFile}; patterns confirmed in ${sessionFile}, ${dragFile} and the server build`,
 );
