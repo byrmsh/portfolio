@@ -7,6 +7,8 @@
 // - World space is metres, Y up. North (-Z) is the top of the page; buildings
 //   face south (+Z), onto the street below their block.
 
+import type { Archetype } from './archetype';
+
 export interface Rect {
   x: number;
   y: number;
@@ -81,22 +83,8 @@ export function liveBlockRect(block: BlockSpec, scrollY: number): Rect {
   return block.fixed ? { ...block.rect, y: block.rect.y + scrollY } : block.rect;
 }
 
-export type Archetype =
-  | 'gate'
-  | 'tower'
-  | 'library'
-  | 'workshop'
-  | 'record-shop'
-  | 'plant'
-  | 'office'
-  | 'observatory'
-  | 'kiosk'
-  | 'post-office'
-  | 'park'
-  | 'factory'
-  | 'gallery'
-  | 'shop'
-  | 'house';
+/** Building archetypes: the one definition is the ARCHETYPES list in ./archetype. */
+export type { Archetype };
 
 /** What a building is, independent of where it stands (scene/buildings turns it into geometry). */
 export interface BuildingDesign {

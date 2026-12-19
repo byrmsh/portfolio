@@ -8,9 +8,14 @@
 // rest houses.
 
 import { clamp } from './math';
-import type { Archetype, BlockFeatures, BlockSpec, BuildingDesign } from './types';
+import type { BlockFeatures, BlockSpec, BuildingDesign } from './types';
 
-export const ARCHETYPES: readonly Archetype[] = [
+/**
+ * Every building archetype, the single source of the Archetype type: the
+ * classifier picks from it and scene/buildings models each one (it imports
+ * this list, so the plan library stays free of three).
+ */
+export const ARCHETYPES = [
   'gate',
   'tower',
   'library',
@@ -26,7 +31,9 @@ export const ARCHETYPES: readonly Archetype[] = [
   'gallery',
   'shop',
   'house',
-];
+] as const;
+
+export type Archetype = (typeof ARCHETYPES)[number];
 
 export const isArchetype = (value: unknown): value is Archetype =>
   typeof value === 'string' && (ARCHETYPES as readonly string[]).includes(value);

@@ -16,6 +16,8 @@
 // building's own dispose()), never while any building is still in a scene.
 
 import { Group, Mesh, type Object3D } from 'three';
+import { ARCHETYPES } from '../../../../lib/explorer/archetype';
+import type { Archetype } from '../../../../lib/explorer/types';
 import { archetypes } from './archetypes';
 import type { Ctx } from './context';
 import { Kit } from './kit';
@@ -24,22 +26,10 @@ import { createBodyMaterial, type BodyMaterial } from './material';
 import { townPalette } from './palette';
 import { Signs, createTicker, signFontsReady } from './signs';
 
-export type Archetype =
-  | 'gate'
-  | 'tower'
-  | 'library'
-  | 'workshop'
-  | 'record-shop'
-  | 'plant'
-  | 'office'
-  | 'observatory'
-  | 'kiosk'
-  | 'post-office'
-  | 'park'
-  | 'factory'
-  | 'gallery'
-  | 'shop'
-  | 'house'; // last two are generic fallbacks
+// The archetype names live in the plan library, which classifies blocks into
+// them without loading three; this module re-exports them.
+export type { Archetype };
+export { ARCHETYPES };
 
 export interface BuildingSpec {
   archetype: Archetype;
@@ -71,24 +61,6 @@ export interface BuiltBuilding {
   /** Animation; t in seconds. Only present when the building has something to animate. */
   tick?(t: number): void;
 }
-
-export const ARCHETYPES: readonly Archetype[] = [
-  'gate',
-  'tower',
-  'library',
-  'workshop',
-  'record-shop',
-  'plant',
-  'office',
-  'observatory',
-  'kiosk',
-  'post-office',
-  'park',
-  'factory',
-  'gallery',
-  'shop',
-  'house',
-];
 
 /** Smallest footprint a builder works with (m). */
 export const MIN_FOOTPRINT_M = 3;
