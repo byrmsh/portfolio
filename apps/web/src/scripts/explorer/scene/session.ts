@@ -119,7 +119,8 @@ class Session {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (e.key !== 'Escape') return;
+        // A control that used this Escape (a grown map, the guess panel) prevented it.
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
         e.preventDefault();
         this.exit('escape');
       },

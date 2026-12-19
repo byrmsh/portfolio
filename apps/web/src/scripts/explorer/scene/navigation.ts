@@ -523,9 +523,11 @@ export class Navigation {
   }
 
   private onKey(e: KeyboardEvent) {
-    if (!this.enabled || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!this.enabled || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    // Keys typed into a field, or into a panel slotted into the HUD (the guess
+    // panel), belong to it; so does any key a control already claimed.
     const target = e.target as HTMLElement | null;
-    if (target?.closest('input, textarea, select, [contenteditable]')) return;
+    if (target?.closest('input, textarea, select, [contenteditable], [data-explorer-slot]')) return;
     const { rig, plan } = this.o;
     const yaw = rig.pose.yaw;
     const step = Math.PI / 8;
