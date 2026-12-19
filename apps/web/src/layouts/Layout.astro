@@ -1,5 +1,8 @@
 ---
+import '../styles/fonts.css';
 import '../styles/global.css';
+import plexSans400 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url';
+import plexMono400 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2?url';
 import { SITE } from '../config/site';
 import {
   DEFAULT_LOCALE,
@@ -131,32 +134,9 @@ const faviconVersion = '20260217';
       href={localizedPath(locale, '/rss.xml')}
     />
 
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      id="web-fonts"
-      rel="stylesheet"
-      media="print"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
-    />
-    <script is:inline>
-      (() => {
-        const fonts = document.getElementById('web-fonts');
-        if (!(fonts instanceof HTMLLinkElement)) return;
-        const activate = () => {
-          fonts.media = 'all';
-        };
-        if (fonts.sheet) activate();
-        else fonts.addEventListener('load', activate, { once: true });
-      })();
-    </script>
-    <noscript>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
-      />
-    </noscript>
+    <!-- Fonts: self-hosted (src/styles/fonts.css); the two most used faces are preloaded. -->
+    <link rel="preload" href={plexSans400} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={plexMono400} as="font" type="font/woff2" crossorigin />
   </head>
   <body class="text-[var(--text-primary)] antialiased min-h-screen pb-6">
     <slot />
