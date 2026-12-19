@@ -18,6 +18,7 @@ import type { BlockSpec, Building, ExplorerEntry } from '../../../lib/explorer/t
 import { pauseGravity, resumeGravity } from '../../gravity';
 import type { ExplorerLabels } from '../labels';
 import { showToast } from '../ui';
+import { disposeBuildingCache } from './building-kit';
 import { CameraRig } from './camera-rig';
 import { CityMesh } from './city-mesh';
 import { Disposer } from './disposer';
@@ -45,7 +46,6 @@ const REDUCED_REVEAL_MS = 200;
 /** Fade back to the page. */
 const EXIT_MS = 250;
 /** Building animations (status lights) step at this interval, not every frame. */
-const TICK_MS = 250;
 
 let current: Session | null = null;
 
@@ -73,6 +73,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 class Session {
   private state: SessionState = 'loading';
   private readonly disposer = new Disposer();
+  private startedAt = 0;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly quality: Quality = detectQuality();
   private stage!: Stage;
@@ -133,6 +134,8 @@ class Session {
     const palette = readPalette();
     this.stage = new Stage(disposer, quality);
     const anisotropy = Math.min(8, this.stage.maxAnisotropy);
+    // Registered before the buildings, so it runs after each of their dispose().
+    disposer.add(() => disposeBuildingCache());
     this.city = new CityMesh(plan, palette, buildingTheme(palette), disposer, anisotropy);
     this.stage.scene.add(this.city.group);
     this.env = buildEnvironment({
@@ -194,19 +197,14 @@ class Session {
     });
     disposer.add(() => this.townMap.dispose());
 
-    this.stage.addTicker((dt) => this.tick(dt));
+    this.startedAt = performance.now();
+    this.stage.addTicker((dt, now) => this.tick(dt, now));
     this.stage.onContextLost = () => {
       showToast(this.ctx.labels.lost_context);
       this.exit('lost');
     };
-    if (this.city.animated) {
-      const timer = window.setInterval(() => {
-        if (document.hidden || this.state !== 'active') return;
-        this.city.tick(performance.now() / 1000);
-        this.stage.invalidate();
-      }, TICK_MS);
-      disposer.add(() => window.clearInterval(timer));
-    }
+    // Under reduced motion the animated parts are posed once and stay still.
+    if (this.reducedMotion) this.city.tick(0, Infinity, Infinity, true);
 
     // The first frame is drawn (and its shaders compiled) before anything shows.
     this.rig.apply(this.stage.camera);
@@ -269,8 +267,14 @@ class Session {
     this.inerted = [];
   }
 
-  private tick(dt: number): boolean {
+  private tick(dt: number, now: number): boolean {
     let busy = this.rig.update(dt);
+    // Building animations run in the render loop, but only while one is near
+    // enough to see; otherwise the loop goes back to drawing on demand.
+    if (this.state === 'active' && !this.reducedMotion) {
+      const { x, z } = this.rig.pose;
+      busy = this.city.tick((now - this.startedAt) / 1000, x, z) || busy;
+    }
     busy = this.nav.update(dt) || busy;
     busy = this.env.update(dt, this.stage.camera) || busy;
     this.rig.apply(this.stage.camera);

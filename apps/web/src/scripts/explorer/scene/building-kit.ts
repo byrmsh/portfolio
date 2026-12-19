@@ -1,7 +1,6 @@
-// The one import point for the building archetypes (plan R3.1). The designed
-// builder lives in ./buildings (built on its own branch); until it is merged
-// this points at a plain box placeholder with the same signature. Swapping is
-// a change to the export line below.
+// The one import point for the building archetypes (plan R3.1): the scene
+// imports buildBuilding and its types from here, never from ./buildings
+// directly, so the builder stays swappable.
 
-export { buildBuilding } from './building-placeholder';
-export type { Archetype, BuildingSpec, BuildingTheme, BuiltBuilding } from './building-placeholder';
+export { buildBuilding, disposeBuildingCache } from './buildings';
+export type { Archetype, BuildingSpec, BuildingTheme, BuiltBuilding } from './buildings';

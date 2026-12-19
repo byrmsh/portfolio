@@ -37,11 +37,14 @@ function roundedRect({ x0, z0, x1, z1 }: GroundRect, r: number): Shape {
   return s;
 }
 
+/** Buildings farther than this from the camera keep still (m). */
+const ANIMATE_M = 90;
+
 export class CityMesh {
   readonly group = new Group();
   /** Building roots by building id, for picking (userData.buildingId). */
   private readonly roots: Object3D[] = [];
-  private readonly ticks: ((t: number) => void)[] = [];
+  private readonly ticks: { x: number; z: number; tick: (t: number) => void }[] = [];
 
   constructor(
     plan: CityPlan,
@@ -55,7 +58,7 @@ export class CityMesh {
       built.object.rotation.y = rotation;
       this.group.add(built.object);
       disposer.add(() => built.dispose());
-      if (built.tick) this.ticks.push(built.tick.bind(built));
+      if (built.tick) this.ticks.push({ x, z, tick: built.tick.bind(built) });
     };
 
     for (const b of plan.buildings) {
@@ -108,13 +111,24 @@ export class CityMesh {
     return this.roots;
   }
 
-  /** Small animations (blinking status lights); true when there are any. */
+  /** Whether any building has moving parts (tickers, domes, fans, blinking lights). */
   get animated(): boolean {
     return this.ticks.length > 0;
   }
 
-  tick(t: number) {
-    for (const tick of this.ticks) tick(t);
+  /**
+   * Advances the animations of buildings within ANIMATE_M of (x, z), or of all
+   * of them with `all`; t is seconds since the session started. True when any
+   * ran, so the render loop keeps drawing.
+   */
+  tick(t: number, x: number, z: number, all = false): boolean {
+    let ran = false;
+    for (const b of this.ticks) {
+      if (!all && Math.hypot(b.x - x, b.z - z) > ANIMATE_M) continue;
+      b.tick(t);
+      ran = true;
+    }
+    return ran;
   }
 }
 
