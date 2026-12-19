@@ -17,7 +17,7 @@
 
 import { Group, Mesh, type Object3D } from 'three';
 import { ARCHETYPES } from '../../../../lib/explorer/archetype';
-import type { Archetype } from '../../../../lib/explorer/types';
+import type { Archetype, BuildingDesign } from '../../../../lib/explorer/types';
 import { archetypes } from './archetypes';
 import type { Ctx } from './context';
 import { Kit } from './kit';
@@ -31,21 +31,17 @@ import { Signs, createTicker, signFontsReady } from './signs';
 export type { Archetype };
 export { ARCHETYPES };
 
-export interface BuildingSpec {
-  archetype: Archetype;
-  /** Metres along the street (local x). */
-  width: number;
-  /** Metres away from the street (local -z). */
-  depth: number;
-  /** Main sign text (block heading); may be ''. */
-  name: string;
-  /** Secondary labels (nav items, h2 chapter names, tags), at most 8. */
-  signs?: string[];
-  /** Hint 1-6; builders clamp it to what the archetype allows. */
-  storeys?: number;
-  /** Deterministic variety. */
-  seed: number;
-}
+/**
+ * What buildBuilding models: a building's design (lib/explorer/types.ts),
+ * with signs and storeys optional, on a footprint.
+ */
+export type BuildingSpec = Omit<BuildingDesign, 'signs' | 'storeys'> &
+  Partial<Pick<BuildingDesign, 'signs' | 'storeys'>> & {
+    /** Metres along the street (local x). */
+    width: number;
+    /** Metres away from the street (local -z). */
+    depth: number;
+  };
 
 export interface BuildingTheme {
   mode: 'day' | 'dusk';

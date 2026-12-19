@@ -89,12 +89,13 @@ export type { Archetype };
 /** What a building is, independent of where it stands (scene/buildings turns it into geometry). */
 export interface BuildingDesign {
   archetype: Archetype;
-  /** Main sign text; may be ''. */
+  /** Main sign text (block heading); may be ''. */
   name: string;
-  /** Secondary signs: nav items, chapter names, tags; at most 8. */
+  /** Secondary labels (nav items, h2 chapter names, tags), at most 8. */
   signs: string[];
-  /** Hint, 1 to 6. */
+  /** Hint 1-6; builders clamp it to what the archetype allows. */
   storeys: number;
+  /** Deterministic variety. */
   seed: number;
 }
 
