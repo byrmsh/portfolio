@@ -26,6 +26,7 @@ function format(template: string, vars: Record<string, string | number>): string
   deduped.length ? (
     <div
       data-project-gallery
+      data-explorer-kind="gallery"
       class={`project-gallery ${deduped.length > 1 ? 'project-gallery--multi' : ''}`}
     >
       <div class="relative h-72 sm:h-80 lg:h-[34rem] rounded-lg overflow-hidden border border-[var(--border-muted)] bg-[var(--surface-2)]">

@@ -39,7 +39,10 @@ const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
         <p class="mt-2 text-sm text-[var(--text-body)]">{t('blog.description')}</p>
       </header>
 
-      <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-6">
+      <section
+        data-explorer-kind="library"
+        class="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-6"
+      >
         <ul class="space-y-5">
           {
             posts.map((post) => (

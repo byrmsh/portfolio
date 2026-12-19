@@ -107,7 +107,10 @@ const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle
         </p>
       </header>
 
-      <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-6">
+      <section
+        data-explorer-kind="record-shop"
+        class="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-6"
+      >
         <h2 class="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)]">
           {t('lyrics.latest')}
         </h2>
