@@ -2,8 +2,8 @@
 // The Street Explorer figure that sits in the footer. Drag it onto the page to
 // walk the page as a 3D street; click or press Enter for a hint with a
 // keyboard path in. Hidden until the script runs (html.explorer-on).
-// The art is an original design: a yellow explorer with an emerald scarf and
-// a folded map, in three poses toggled by data-pose (idle, carried, landing).
+// The art is our own minimal drawing: a plain yellow figure (round head,
+// rounded body, two legs) in a small rounded control.
 
 interface Props {
   t: (path: string, vars?: Record<string, string | number>) => string;
@@ -14,13 +14,11 @@ const keys = [
   'figure',
   'hint',
   'explore_here',
-  'drop_here',
   'dialog',
   'back',
   'compass',
+  'map',
   'near',
-  'help_pointer',
-  'help_touch',
   'no_webgl',
   'load_failed',
   'lost_context',
@@ -38,98 +36,12 @@ const labelsJson = JSON.stringify(labels).replace(/</g, '\\u003c');
   data-explorer-figure
   data-explorer-ui
   data-no-gravity
-  data-pose="idle"
 >
-  <svg viewBox="0 0 24 32" width="22" height="29" aria-hidden="true" focusable="false">
-    <g class="explorer-figure__pose" data-pose-art="idle">
-      <ellipse cx="12" cy="30.2" rx="5.6" ry="1.2" class="explorer-figure__shadow"></ellipse>
-      <rect x="8.7" y="20" width="3.1" height="9.4" rx="1.55" fill="#ca8a04"></rect>
-      <rect x="12.2" y="20" width="3.1" height="9.4" rx="1.55" fill="#eab308"></rect>
-      <path d="M8.2 13.8 6.4 19.2" stroke="#a16207" stroke-width="3.4" stroke-linecap="round"
-      ></path>
-      <path d="M8.2 13.8 6.4 19.2" stroke="#facc15" stroke-width="2" stroke-linecap="round"></path>
-      <rect x="7" y="10.6" width="10" height="12" rx="4.6" fill="#facc15" stroke="#a16207"></rect>
-      <path d="M7.5 11.5q4.5 2.3 9 0v1.5q-4.5 2.3-9 0z" fill="#10b981"></path>
-      <path d="m14.4 13.1 2.2 4.1-2.4-.5z" fill="#059669"></path>
-      <circle cx="12" cy="6.4" r="4.4" fill="#facc15" stroke="#a16207"></circle>
-      <ellipse cx="10.5" cy="4.8" rx="1.3" ry=".9" fill="#fef9c3" opacity=".85"></ellipse>
-      <path d="M15.8 13.8 17.4 18.4" stroke="#a16207" stroke-width="3.4" stroke-linecap="round"
-      ></path>
-      <path d="M15.8 13.8 17.4 18.4" stroke="#facc15" stroke-width="2" stroke-linecap="round"
-      ></path>
-      <path
-        d="m15.9 17.9 2.2-.9 2.2.9 2.2-.9v4.6l-2.2.9-2.2-.9-2.2.9z"
-        fill="#ecfdf5"
-        stroke="#047857"
-        stroke-width=".7"
-        stroke-linejoin="round"></path>
-      <path d="M18.1 17v4.6m2.2-3.7v4.6" stroke="#10b981" stroke-width=".55"></path>
-    </g>
-    <g class="explorer-figure__pose" data-pose-art="carried">
-      <rect
-        x="8.4"
-        y="20"
-        width="3.1"
-        height="9"
-        rx="1.55"
-        fill="#ca8a04"
-        transform="rotate(14 10 21)"></rect>
-      <rect
-        x="12.5"
-        y="20"
-        width="3.1"
-        height="9"
-        rx="1.55"
-        fill="#eab308"
-        transform="rotate(-14 14 21)"></rect>
-      <path d="M8.2 13.4 4.6 8.6" stroke="#a16207" stroke-width="3.4" stroke-linecap="round"></path>
-      <path d="M8.2 13.4 4.6 8.6" stroke="#facc15" stroke-width="2" stroke-linecap="round"></path>
-      <path d="M15.8 13.4 19.4 8.6" stroke="#a16207" stroke-width="3.4" stroke-linecap="round"
-      ></path>
-      <path d="M15.8 13.4 19.4 8.6" stroke="#facc15" stroke-width="2" stroke-linecap="round"></path>
-      <rect x="7" y="10.6" width="10" height="12" rx="4.6" fill="#facc15" stroke="#a16207"></rect>
-      <path d="M7.5 11.5q4.5 2.3 9 0v1.5q-4.5 2.3-9 0z" fill="#10b981"></path>
-      <path d="m8.4 12.9-3.3 2.6 2.1.6z" fill="#059669"></path>
-      <circle cx="12" cy="6.4" r="4.4" fill="#facc15" stroke="#a16207"></circle>
-      <ellipse cx="10.5" cy="4.8" rx="1.3" ry=".9" fill="#fef9c3" opacity=".85"></ellipse>
-      <path
-        d="m18 2.6 2-.8 2 .8 1.6-.8v4.2l-1.6.8-2-.8-2 .8z"
-        fill="#ecfdf5"
-        stroke="#047857"
-        stroke-width=".7"
-        stroke-linejoin="round"></path>
-    </g>
-    <g class="explorer-figure__pose" data-pose-art="landing">
-      <ellipse cx="12" cy="30.2" rx="7" ry="1.4" class="explorer-figure__shadow"></ellipse>
-      <rect
-        x="7.6"
-        y="21.6"
-        width="3.3"
-        height="7.8"
-        rx="1.6"
-        fill="#ca8a04"
-        transform="rotate(10 9 22)"></rect>
-      <rect
-        x="13.1"
-        y="21.6"
-        width="3.3"
-        height="7.8"
-        rx="1.6"
-        fill="#eab308"
-        transform="rotate(-10 15 22)"></rect>
-      <path d="M7.6 15.6 3.4 14.2" stroke="#a16207" stroke-width="3.4" stroke-linecap="round"
-      ></path>
-      <path d="M7.6 15.6 3.4 14.2" stroke="#facc15" stroke-width="2" stroke-linecap="round"></path>
-      <path d="M16.4 15.6 20.6 14.2" stroke="#a16207" stroke-width="3.4" stroke-linecap="round"
-      ></path>
-      <path d="M16.4 15.6 20.6 14.2" stroke="#facc15" stroke-width="2" stroke-linecap="round"
-      ></path>
-      <rect x="6.4" y="13" width="11.2" height="10.6" rx="4.8" fill="#facc15" stroke="#a16207"
-      ></rect>
-      <path d="M7 13.9q5 2.3 10 0v1.5q-5 2.3-10 0z" fill="#10b981"></path>
-      <circle cx="12" cy="8.9" r="4.4" fill="#facc15" stroke="#a16207"></circle>
-      <ellipse cx="10.5" cy="7.3" rx="1.3" ry=".9" fill="#fef9c3" opacity=".85"></ellipse>
-    </g>
+  <svg viewBox="0 0 20 28" width="16" height="23" aria-hidden="true" focusable="false">
+    <rect x="6.3" y="19" width="3.2" height="8" rx="1.6" fill="#eab308"></rect>
+    <rect x="10.5" y="19" width="3.2" height="8" rx="1.6" fill="#eab308"></rect>
+    <rect x="4.8" y="11" width="10.4" height="11" rx="5.2" fill="#facc15"></rect>
+    <circle cx="10" cy="5.6" r="4.4" fill="#facc15"></circle>
   </svg>
   <span class="explorer-figure__spinner" aria-hidden="true"></span>
 </button>

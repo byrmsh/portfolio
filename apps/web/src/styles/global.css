@@ -255,11 +255,14 @@ html[data-theme='dark'] {
   display: none;
   position: relative;
   z-index: 61;
-  width: 32px;
+  width: 30px;
   height: 34px;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -297,24 +300,6 @@ html[data-theme='dark'] {
   outline-offset: 2px;
 }
 
-.explorer-figure__pose {
-  display: none;
-}
-
-.explorer-figure[data-pose='idle'] [data-pose-art='idle'],
-.explorer-figure[data-pose='carried'] [data-pose-art='carried'],
-.explorer-figure[data-pose='landing'] [data-pose-art='landing'] {
-  display: inline;
-}
-
-.explorer-figure__shadow {
-  fill: rgba(0, 0, 0, 0.16);
-}
-
-html[data-theme='dark'] .explorer-figure__shadow {
-  fill: rgba(0, 0, 0, 0.55);
-}
-
 /* While the figure is carried, its slot keeps a dashed outline. */
 .explorer-figure[data-carried] svg {
   opacity: 0;
@@ -323,16 +308,16 @@ html[data-theme='dark'] .explorer-figure__shadow {
 .explorer-figure[data-carried]::after {
   content: '';
   position: absolute;
-  inset: 3px 7px 2px;
+  inset: 4px;
   border: 1.5px dashed var(--border-strong);
-  border-radius: 999px 999px 8px 8px;
+  border-radius: 6px;
 }
 
 .explorer-figure__spinner {
   display: none;
   position: absolute;
   inset: -3px;
-  border-radius: 50%;
+  border-radius: 11px;
   border: 2px solid transparent;
   border-top-color: var(--color-accent);
   animation: explorer-spin 0.8s linear infinite;
