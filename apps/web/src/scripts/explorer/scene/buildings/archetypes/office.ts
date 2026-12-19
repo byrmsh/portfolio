@@ -198,8 +198,9 @@ export function office(ctx: Ctx) {
     });
     kit.slab(0.1, 0.1, 0.9, tx + s * (tw / 2 - 0.2), roofY, z - 0.9, p.c.iron);
   }
-  const text = ctx.labels.length ? ctx.labels.join('  ·  ') : ctx.name || 'activity';
-  ctx.ticker(text, tw, th, tx, ty, z - 0.34);
+  // Only the block's own text scrolls by; with none, the board stays dark.
+  const text = ctx.labels.length ? ctx.labels.join('  ·  ') : ctx.name;
+  if (text) ctx.ticker(text, tw, th, tx, ty, z - 0.34);
   // Planters along the lobby front.
   if (glassW > 6)
     for (const s of [-1, 1]) planter(ctx, glassX + s * (glassW / 2 - 1.2), z + 0.25, 1.4, 0.5, 0.5);
