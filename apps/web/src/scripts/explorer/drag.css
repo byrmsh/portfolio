@@ -30,22 +30,29 @@ html[data-theme='dark'] .explorer-drop {
   opacity: 0.38;
 }
 
-/* Streets: a blue line on a light casing, like a map's road. */
-.explorer-drop__casing,
-.explorer-drop__street {
+/* Streets: thin translucent blue lines, the ones at the snap point stronger.
+   One path per layer, so overlapping segments do not stack their opacity. */
+.explorer-drop__street,
+.explorer-drop__near {
   fill: none;
+  stroke: var(--drop-stroke);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.explorer-drop__casing {
-  stroke: var(--drop-halo);
-  stroke-width: 9;
+.explorer-drop__street {
+  stroke-width: 3.5;
+  opacity: 0.55;
 }
 
-.explorer-drop__street {
-  stroke: var(--drop-stroke);
+.explorer-drop__near {
   stroke-width: 5;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.explorer-drop__near.is-visible {
+  opacity: 0.9;
 }
 
 .explorer-drop__marker {

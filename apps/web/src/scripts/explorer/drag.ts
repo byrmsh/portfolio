@@ -270,7 +270,9 @@ class Carry {
     const docX = this.x + window.scrollX;
     const docY = this.y + window.scrollY;
     // Anywhere on the page snaps to the nearest street; over a block, the street beside it.
-    this.target = onSlot ? null : nearestNodeOnPage(this.plan!.graph, docX, docY);
+    this.target = onSlot
+      ? null
+      : nearestNodeOnPage(this.plan!.graph, docX, docY, this.overlay?.targets);
     this.overlay?.setActive(this.target);
     this.overlay?.sync();
     this.ghost?.setTargeted(this.target !== null);

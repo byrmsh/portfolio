@@ -143,7 +143,11 @@ function pageGaps(rows: RowLayout[], pageWidth: number) {
     a === 0 ? Math.max(2, tops[0] - 16) : (bottoms[a - 1] + tops[a]) / 2,
   );
   avenues.push(bottoms[bottoms.length - 1] + 16);
-  const all = rows.flatMap((r) => r.rects);
+  // A full-bleed block (a fixed nav bar) has no gutter beside it; the ring
+  // roads run down the gutters of the rest, not along the page's edges.
+  const rects = rows.flatMap((r) => r.rects);
+  const inner = rects.filter((q) => q.x > 4 || q.x + q.w < pageWidth - 4);
+  const all = inner.length ? inner : rects;
   const west = Math.max(2, Math.min(...all.map((q) => q.x)) / 2);
   const right = Math.max(...all.map((q) => q.x + q.w));
   const east = Math.min(pageWidth - 2, (right + pageWidth) / 2);
@@ -166,11 +170,13 @@ export function buildStreets(rows: RowLayout[], pageWidth: number): Streets {
   const avenues = rows.map((_, r) => avenueZ(rows, r)).concat(avenueZ(rows, rows.length));
   const laneWidth = LANE_GAP_M - 2 * SIDEWALK_M;
   const page = pageGaps(rows, pageWidth);
-  // A row's end lane right beside the ring road would double it; drop it.
+  // A row's end lane less than a building plot from the ring road only
+  // doubles it (on the page, a second line in the same gutter); drop it.
+  const plot = half + LANE_GAP_M;
   const rowLanes = rows.map((row, r) =>
     laneXs(row)
       .map((x, i) => ({ x, px: page.lanes[r][i] }))
-      .filter(({ x }) => x - west > half && east - x > half),
+      .filter(({ x }) => x - west > plot && east - x > plot),
   );
 
   const segments: StreetSegment[] = [];
@@ -363,10 +369,16 @@ export function shortestPath(graph: StreetGraph, from: number, to: number): numb
 }
 
 /** The checkpoint nearest a page point (document px), by its page position. */
-export function nearestNodeOnPage(graph: StreetGraph, x: number, y: number): number {
+export function nearestNodeOnPage(
+  graph: StreetGraph,
+  x: number,
+  y: number,
+  allowed?: ReadonlySet<number>,
+): number {
   let best = 0;
   let bestD = Infinity;
   for (const n of graph.nodes) {
+    if (allowed && !allowed.has(n.id)) continue;
     const d = (n.px - x) ** 2 + (n.py - y) ** 2;
     if (d < bestD) {
       best = n.id;
