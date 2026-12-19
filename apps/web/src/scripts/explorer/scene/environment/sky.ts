@@ -71,7 +71,7 @@ export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
   scene.fog = new Fog(palette.fog.color, palette.fog.near, palette.fog.far);
   scene.background = new Color(palette.fog.color);
 
-  if (palette.night) {
+  if (palette.dusk) {
     const random = seededRandom(7);
     const positions: number[] = [];
     for (let i = 0; i < 700; i++) {

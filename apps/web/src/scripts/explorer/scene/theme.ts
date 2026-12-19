@@ -6,7 +6,8 @@
 import type { BuildingTheme } from './building-kit';
 
 export interface Palette {
-  night: boolean;
+  /** The dark site theme: the street at dusk (the same word as BuildingTheme.mode and TownPalette.dusk). */
+  dusk: boolean;
   /** The site's accent colour (--color-accent), for building trim and signs. */
   accent: string;
   sky: { zenith: string; horizon: string; glow: string };
@@ -22,7 +23,7 @@ export interface Palette {
 }
 
 const day: Omit<Palette, 'accent'> = {
-  night: false,
+  dusk: false,
   sky: { zenith: '#7eaee0', horizon: '#e9eef2', glow: '#fff4dc' },
   fog: { color: '#e4eaef', near: 50, far: 380 },
   hemi: { sky: '#eaf1f8', ground: '#a4ad96', intensity: 1.55 },
@@ -35,8 +36,8 @@ const day: Omit<Palette, 'accent'> = {
   exposure: 1,
 };
 
-const night: Omit<Palette, 'accent'> = {
-  night: true,
+const dusk: Omit<Palette, 'accent'> = {
+  dusk: true,
   // Blue hour rather than pitch black: the street stays legible and windows glow.
   sky: { zenith: '#0b1430', horizon: '#2a3552', glow: '#3a4670' },
   fog: { color: '#262f47', near: 45, far: 320 },
@@ -54,9 +55,9 @@ export function readPalette(): Palette {
   const root = document.documentElement;
   const dark = root.dataset.theme === 'dark';
   const accent = getComputedStyle(root).getPropertyValue('--color-accent').trim() || '#10b981';
-  return { ...(dark ? night : day), accent };
+  return { ...(dark ? dusk : day), accent };
 }
 
 export function buildingTheme(palette: Palette): BuildingTheme {
-  return { mode: palette.night ? 'dusk' : 'day', accent: palette.accent };
+  return { mode: palette.dusk ? 'dusk' : 'day', accent: palette.accent };
 }

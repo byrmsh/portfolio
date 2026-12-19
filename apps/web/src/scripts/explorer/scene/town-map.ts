@@ -50,14 +50,14 @@ export class TownMap {
     parent: HTMLElement,
     private readonly o: TownMapOptions,
   ) {
-    const night = o.palette.night;
+    const dusk = o.palette.dusk;
     this.colors = {
-      ground: night ? '#1d2a22' : '#cfdcc4',
-      paving: night ? '#3a3c46' : '#ecebe8',
-      road: night ? '#5b5e6b' : '#ffffff',
-      roadEdge: night ? '#14151a' : '#c9c7c2',
-      building: night ? '#7b7f90' : '#b9b3a8',
-      buildingEdge: night ? '#2b2d36' : '#8e877b',
+      ground: dusk ? '#1d2a22' : '#cfdcc4',
+      paving: dusk ? '#3a3c46' : '#ecebe8',
+      road: dusk ? '#5b5e6b' : '#ffffff',
+      roadEdge: dusk ? '#14151a' : '#c9c7c2',
+      building: dusk ? '#7b7f90' : '#b9b3a8',
+      buildingEdge: dusk ? '#2b2d36' : '#8e877b',
       pick: '#0ea5e9',
     };
     this.map = new InsetMap(parent, {
