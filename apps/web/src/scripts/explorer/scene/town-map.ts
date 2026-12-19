@@ -1,9 +1,11 @@
 // The minimap (plan R3.5): the town from above in the bottom-left inset map,
 // with building footprints, streets, and the visitor as a yellow dot with a
 // view cone. Small, it follows the visitor at a fixed scale, north up; grown,
-// it shows the whole town and a click on a street goes there.
+// it shows the whole town and a click on a street goes there. With the
+// keyboard, the arrows on the grown map step a cursor along the streets from
+// the visitor's checkpoint and Enter goes there.
 
-import { nearestNode } from '../../../lib/explorer/streets';
+import { exitToward, nearestNode } from '../../../lib/explorer/streets';
 import { cityBlocks, outskirtsStrip } from '../../../lib/explorer/townscape';
 import type { CityPlan } from '../../../lib/explorer/types';
 import { InsetMap, type InsetMapView } from '../inset-map';
@@ -14,6 +16,13 @@ const SMALL_SPAN_M = 70;
 /** A click further than this from any checkpoint (CSS px on the map) does nothing. */
 const PICK_PX = 22;
 const DEG = Math.PI / 180;
+/** Map arrow keys to headings on the north-up map (yaw 0 is north, PI/2 west). */
+const ARROW_YAW: Record<string, number> = {
+  ArrowUp: 0,
+  ArrowLeft: Math.PI / 2,
+  ArrowDown: Math.PI,
+  ArrowRight: -Math.PI / 2,
+};
 
 export interface TownMapOptions {
   plan: CityPlan;
@@ -34,6 +43,8 @@ export class TownMap {
   readonly map: InsetMap;
   private readonly colors;
   private last = '';
+  /** The checkpoint the keyboard cursor is on, while the grown map has focus. */
+  private cursor: number | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -54,6 +65,7 @@ export class TownMap {
       label: o.label,
       draw: (ctx, w, h, view) => this.draw(ctx, w, h, view),
       onPick: (x, y, view) => this.pick(x, y, view),
+      onKey: (key) => this.key(key),
     });
   }
 
@@ -121,9 +133,10 @@ export class TownMap {
       ctx.strokeRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * f.scale, (r.z1 - r.z0) * f.scale);
     }
 
-    // The checkpoint a click would go to.
-    if (view.expanded && view.hover) {
-      const id = this.nodeAt(view.hover.x, view.hover.y, f);
+    // The checkpoint a click (or Enter, for the keyboard cursor) would go to.
+    if (!view.expanded) this.cursor = null;
+    if (view.expanded && (view.hover || this.cursor !== null)) {
+      const id = view.hover ? this.nodeAt(view.hover.x, view.hover.y, f) : this.cursor;
       if (id !== null) {
         const n = plan.graph.nodes[id];
         ctx.fillStyle = c.pick;
@@ -174,6 +187,27 @@ export class TownMap {
     const f = this.frame(this.map.root.clientWidth, this.map.root.clientHeight, view.expanded);
     const id = this.nodeAt(x, y, f);
     if (id !== null) this.o.onGo(id);
+  }
+
+  /** Keyboard picking on the grown map: arrows step the cursor along a street, Enter goes. */
+  private key(key: string): boolean {
+    const here = this.o.view().node;
+    const yaw = ARROW_YAW[key];
+    if (yaw !== undefined) {
+      const exit = exitToward(this.o.plan.graph, this.cursor ?? here, yaw, Math.PI / 3);
+      if (exit) {
+        this.cursor = exit.to;
+        this.map.redraw();
+      }
+      return true;
+    }
+    if ((key === 'Enter' || key === ' ') && this.cursor !== null && this.cursor !== here) {
+      const target = this.cursor;
+      this.cursor = null;
+      this.o.onGo(target);
+      return true;
+    }
+    return false;
   }
 
   dispose() {

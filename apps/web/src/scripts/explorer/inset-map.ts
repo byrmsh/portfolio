@@ -6,7 +6,8 @@
 // Pointer: hovering grows it, leaving shrinks it, a click picks a point.
 // Touch: a tap on the small map grows it, a tap on the grown map picks, and a
 // tap anywhere outside shrinks it again. Keyboard: Enter or Space toggles the
-// size; picking stays a pointer action (the chevrons and keys cover moving).
+// size and Escape shrinks it; on the grown map, keys go to the onKey hook
+// first, so a map can offer keyboard picking (a cursor moved with the arrows).
 
 import './inset-map.css';
 
@@ -18,6 +19,12 @@ export interface InsetMapOptions {
   draw(ctx: CanvasRenderingContext2D, width: number, height: number, view: InsetMapView): void;
   /** A point picked on the grown map, in CSS px from the map's top left. */
   onPick?(x: number, y: number, view: InsetMapView): void;
+  /**
+   * Keyboard picking: each key pressed while the grown map has focus, before
+   * the map's own Enter/Space toggle. Return true when the key was used; the
+   * map then prevents its default, so the 3D view and the session ignore it.
+   */
+  onKey?(key: string, view: InsetMapView): boolean;
 }
 
 export interface InsetMapView {
@@ -103,6 +110,16 @@ export class InsetMap {
     root.addEventListener(
       'keydown',
       (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (this.view.expanded && this.o.onKey?.(e.key, this.view)) {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === 'Escape' && this.view.expanded) {
+          e.preventDefault(); // shrink the map; the session leaves on the next Escape
+          this.setExpanded(false);
+          return;
+        }
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
         this.setExpanded(!this.view.expanded);
