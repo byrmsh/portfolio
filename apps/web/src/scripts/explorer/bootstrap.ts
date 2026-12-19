@@ -1,0 +1,49 @@
+// Eager entry for the Street Explorer, loaded on every page with the footer.
+// It only arms the footer figure: the drag code loads on the first hover,
+// focus or press, and the 3D scene (three.js) only once a drag starts.
+
+type DragModule = typeof import('./drag');
+
+let dragModule: Promise<DragModule> | null = null;
+
+function loadDrag(): Promise<DragModule> {
+  dragModule ??= import('./drag').catch((error: unknown) => {
+    dragModule = null;
+    throw error;
+  });
+  return dragModule;
+}
+
+export function initExplorer() {
+  const figure = document.querySelector<HTMLButtonElement>('[data-explorer-figure]');
+  if (!figure || figure.dataset.armed) return;
+  figure.dataset.armed = '1';
+  document.documentElement.classList.add('explorer-on');
+  // Reloading while the street was open lands on the entry the visit pushed; that street is gone.
+  const state: unknown = history.state;
+  if (state && typeof state === 'object' && 'explorer' in state) {
+    const { explorer: _stale, ...rest } = state as Record<string, unknown>;
+    history.replaceState(Object.keys(rest).length ? rest : null, '');
+  }
+
+  const warm = () => void loadDrag().catch(() => {});
+  figure.addEventListener('pointerenter', warm, { once: true });
+  figure.addEventListener('focus', warm, { once: true });
+  figure.addEventListener('contextmenu', (event) => event.preventDefault());
+
+  figure.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    // Keep the pointer's events on the figure while the drag code loads.
+    figure.setPointerCapture(event.pointerId);
+    loadDrag().then(
+      (drag) => drag.pressFigure(figure, event),
+      () => {},
+    );
+  });
+  figure.addEventListener('click', (event) => {
+    loadDrag().then(
+      (drag) => drag.clickFigure(figure, event),
+      () => {},
+    );
+  });
+}

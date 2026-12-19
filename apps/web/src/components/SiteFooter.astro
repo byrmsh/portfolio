@@ -4,6 +4,7 @@ import { SITE } from '../config/site';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n';
 import { localizedPath } from '../i18n';
 import RotateCcw from '@lucide/astro/icons/rotate-ccw';
+import ExplorerFigure from './ExplorerFigure.astro';
 
 interface Props {
   locale: SupportedLocale;
@@ -65,6 +66,7 @@ const sourceUrl = getRepoUrlFromMetadata() ?? '#';
       >
         <RotateCcw size={14} aria-hidden="true" />
       </button>
+      <ExplorerFigure t={t} />
     </div>
     <div class="flex items-center gap-6">
       <a
