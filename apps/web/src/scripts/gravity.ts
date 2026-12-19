@@ -1,6 +1,7 @@
 // Click any non-interactive element and it detaches from the page and falls to
 // the bottom of the viewport, where it piles up with everything else that fell.
-// Fallen pieces can be dragged and thrown; the reset button puts them back.
+// Fallen pieces can be dragged and thrown; the footer's reset button
+// ([data-gravity-reset]) puts them back.
 //
 // The falling piece is a styled copy, not the original: cards use
 // backdrop-filter and overflow-hidden, which would clip or re-anchor the
@@ -26,7 +27,6 @@ let matter: MatterModule | null = null;
 let engine: import('matter-js').Engine | null = null;
 let walls: import('matter-js').Body[] = [];
 let overlay: HTMLDivElement | null = null;
-let resetButton: HTMLButtonElement | null = null;
 let rafId = 0;
 let lastTime = 0;
 const pieces: Piece[] = [];
@@ -150,13 +150,6 @@ function ensureOverlay() {
   overlay.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden;';
   document.body.appendChild(overlay);
 
-  resetButton = document.createElement('button');
-  resetButton.type = 'button';
-  resetButton.textContent = 'Put everything back';
-  resetButton.className = 'gravity-reset';
-  resetButton.addEventListener('click', reset);
-  document.body.appendChild(resetButton);
-
   window.addEventListener('resize', placeWalls);
 }
 
@@ -174,7 +167,6 @@ function reset() {
     walls = [];
     placeWalls();
   }
-  resetButton?.classList.remove('is-visible');
 }
 
 async function drop(el: HTMLElement | SVGElement) {
@@ -226,12 +218,15 @@ async function drop(el: HTMLElement | SVGElement) {
   const piece: Piece = { original: el, clone, body, width: rect.width, height: rect.height };
   pieces.push(piece);
   enableDrag(piece);
-  resetButton?.classList.add('is-visible');
   if (!rafId) rafId = requestAnimationFrame(step);
 }
 
 export function initGravity() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.documentElement.classList.add('gravity-on');
+  document.querySelectorAll('[data-gravity-reset]').forEach((button) => {
+    button.addEventListener('click', reset);
+  });
   document.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

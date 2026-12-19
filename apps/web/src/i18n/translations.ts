@@ -169,6 +169,7 @@ const enTranslations = {
     language: 'Language',
     source: 'Source',
     rss: 'RSS',
+    gravity_reset: 'Reset gravity',
   },
   lyrics: {
     eyebrow: 'Playlist',
