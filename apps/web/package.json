@@ -21,11 +21,13 @@
     "astro": "^5.0.0",
     "d3": "^7.9.0",
     "ky": "^1.14.3",
+    "matter-js": "^0.20.0",
     "svelte": "^5.0.0",
     "tailwindcss": "^4.1.18"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.0",
+    "@types/matter-js": "^0.20.2",
     "@types/node": "^20.0.0",
     "typescript": "^5.4.0"
   }

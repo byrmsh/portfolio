@@ -235,3 +235,41 @@ html[data-theme='dark'] {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
+
+/* Click-to-fall gravity effect (src/scripts/gravity.ts). The hint shows only
+   once the script has run, so reduced-motion visitors never see it. */
+.gravity-hint {
+  display: none;
+}
+
+.gravity-on .gravity-hint {
+  display: block;
+}
+
+.gravity-reset {
+  position: fixed;
+  top: 5rem;
+  left: 50%;
+  z-index: 61;
+  transform: translate(-50%, -1rem);
+  opacity: 0;
+  pointer-events: none;
+  padding: 0.5rem 1rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+  cursor: pointer;
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.gravity-reset.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}

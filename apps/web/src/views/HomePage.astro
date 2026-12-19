@@ -42,10 +42,10 @@ const writingPosts = (await getCollection('blog'))
   <SiteNav locale={locale} t={t} />
 
   <main class="pt-28 px-4 sm:px-6">
-    <div class="max-w-5xl mx-auto flex flex-col gap-10">
+    <div class="max-w-5xl mx-auto flex flex-col gap-10" data-gravity-container>
       <PageHero t={t} />
 
-      <div class="grid grid-cols-1 md:grid-cols-6 lg:grid-cols-12 gap-5">
+      <div class="grid grid-cols-1 md:grid-cols-6 lg:grid-cols-12 gap-5" data-gravity-container>
         <ActivityMonitor locale={locale} t={t} />
         <SavedLyricsCard locale={locale} t={t} />
         <WritingCard posts={writingPosts} allHref={localizedPath(locale, '/blog')} t={t} />

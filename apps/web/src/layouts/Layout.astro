@@ -160,6 +160,10 @@ const faviconVersion = '20260217';
   </head>
   <body class="text-[var(--text-primary)] antialiased min-h-screen pb-6">
     <slot />
+    <script>
+      import { initGravity } from '../scripts/gravity';
+      initGravity();
+    </script>
     <script is:inline>
       // Rewrites server-rendered (UTC) timestamps into the visitor's local timezone.
       // Runs once: this script sits at the end of <body>, so every <time data-localize>
