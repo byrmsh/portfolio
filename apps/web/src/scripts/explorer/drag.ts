@@ -334,9 +334,30 @@ async function enter(
   if (entering) return;
   entering = true;
   const labels = readLabels();
+  // Until the session exists and listens for itself, Escape or back while its
+  // chunk downloads (the spinner) cancels the entry at once. Both entry paths
+  // (a drop, and the hint's explore button) come through here.
+  const cancel = new AbortController();
+  const { signal } = cancel;
+  const listening = new AbortController();
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      cancel.abort();
+    },
+    { signal: listening.signal },
+  );
+  window.addEventListener('popstate', () => cancel.abort(), { signal: listening.signal });
   try {
     const entry: ExplorerEntry = { plan, startNode };
-    const session = await loadSession();
+    const aborted = new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }),
+    );
+    // The download carries on after a cancel, so the next entry finds it cached.
+    const session = await Promise.race([loadSession(), aborted]);
+    listening.abort();
     await session.enterExplorer(entry, { elements: reading.elements, labels, figure });
   } catch (error) {
     if (error instanceof Error && error.message === 'no-webgl') showToast(labels.no_webgl);
@@ -344,6 +365,7 @@ async function enter(
       showToast(labels.load_failed);
     throw error;
   } finally {
+    listening.abort();
     entering = false;
   }
 }
