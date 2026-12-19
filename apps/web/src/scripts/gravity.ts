@@ -1,5 +1,6 @@
-// Click any non-interactive element and it detaches from the page and falls to
-// the bottom of the viewport, where it piles up with everything else that fell.
+// Click any non-interactive element and it detaches and falls to the bottom of
+// the page (the document, not the viewport), where it piles up with everything
+// else that fell and scrolls with the page.
 // Fallen pieces can be dragged and thrown; the footer's reset button
 // ([data-gravity-reset]) puts them back.
 //
@@ -78,12 +79,24 @@ function pickTarget(event: MouseEvent): HTMLElement | SVGElement | null {
   return el;
 }
 
+// Physics runs in document coordinates: the floor is the bottom of the page
+// and the side walls are the page edges. The originals keep their layout
+// slots, so the page height does not change as things fall.
+function pageSize() {
+  const root = document.documentElement;
+  return { w: root.clientWidth, h: Math.max(root.scrollHeight, document.body.scrollHeight) };
+}
+
 function placeWalls() {
   if (!matter || !engine) return;
   const { Bodies, Composite } = matter;
   if (walls.length) Composite.remove(engine.world, walls);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  if (overlay) overlay.style.height = '0';
+  const { w, h } = pageSize();
+  if (overlay) {
+    overlay.style.width = `${w}px`;
+    overlay.style.height = `${h}px`;
+  }
   const opts = { isStatic: true, friction: 0.6 };
   walls = [
     Bodies.rectangle(w / 2, h + WALL / 2, w + WALL * 2, WALL, opts),
@@ -112,11 +125,11 @@ function enableDrag(piece: Piece) {
     e.preventDefault();
     const { Constraint, Composite, Vector } = matter;
     const offset = Vector.rotate(
-      Vector.sub({ x: e.clientX, y: e.clientY }, piece.body.position),
+      Vector.sub({ x: e.pageX, y: e.pageY }, piece.body.position),
       -piece.body.angle,
     );
     const grip = Constraint.create({
-      pointA: { x: e.clientX, y: e.clientY },
+      pointA: { x: e.pageX, y: e.pageY },
       bodyB: piece.body,
       pointB: offset,
       stiffness: 0.15,
@@ -128,7 +141,7 @@ function enableDrag(piece: Piece) {
     piece.clone.style.cursor = 'grabbing';
     const move = (event: Event) => {
       const m = event as PointerEvent;
-      grip.pointA = { x: m.clientX, y: m.clientY };
+      grip.pointA = { x: m.pageX, y: m.pageY };
     };
     const release = () => {
       if (engine) Composite.remove(engine.world, grip);
@@ -147,7 +160,8 @@ function ensureOverlay() {
   if (overlay) return;
   overlay = document.createElement('div');
   overlay.setAttribute('aria-hidden', 'true');
-  overlay.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden;';
+  overlay.style.cssText =
+    'position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:60;overflow:hidden;';
   document.body.appendChild(overlay);
 
   window.addEventListener('resize', placeWalls);
@@ -177,7 +191,13 @@ async function drop(el: HTMLElement | SVGElement) {
   ensureOverlay();
   if (!walls.length) placeWalls();
 
-  const rect = el.getBoundingClientRect();
+  const viewportRect = el.getBoundingClientRect();
+  const rect = {
+    left: viewportRect.left + window.scrollX,
+    top: viewportRect.top + window.scrollY,
+    width: viewportRect.width,
+    height: viewportRect.height,
+  };
   const clone = el.cloneNode(true) as HTMLElement | SVGElement;
   copyStyles(el, clone);
   copyCanvases(el, clone);
