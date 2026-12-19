@@ -7,7 +7,7 @@
 import type { Ctx } from '../context';
 import { GLASS, METAL, SATIN } from '../kit';
 import { divideBays, pick, storeysOf } from '../layout';
-import { acUnit, planter, shade } from '../parts';
+import { acUnit, planter, rearWindows, shade } from '../parts';
 
 export function office(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -25,9 +25,34 @@ export function office(ctx: Ctx) {
   const glassW = w - coreW;
   const glassX = (coreLeft ? 1 : -1) * (coreW / 2);
 
-  // Volume behind the curtain wall.
-  kit.slab(w - 0.3, top - lobbyH, d - 0.3, 0, lobbyH, cz - 0.15, shade(p.c.glassDeep, 1));
-  kit.slab(w - 0.3, lobbyH, d - 1.3, 0, 0, cz - 0.65, shade(p.c.glassDeep, 1));
+  // Volume behind the curtain wall, from the core to the far side: clad, so
+  // the back and side read as a building, and only beside the core, so no
+  // face of it lies in the plane of a core face (that z-fights).
+  const away = coreLeft ? 1 : -1;
+  const inner = coreX + (away * coreW) / 2;
+  const outer = away * (w / 2 - 0.15);
+  const vw = Math.abs(outer - inner);
+  const vx = (outer + inner) / 2;
+  const volume = shade(clad, 0.86);
+  kit.slab(vw, top - lobbyH, d - 0.3, vx, lobbyH, cz - 0.15, volume, { surface: SATIN });
+  kit.slab(vw, lobbyH, d - 1.3, vx, 0, cz - 0.65, volume, { surface: SATIN });
+  // Ribbon windows across the back, a band per storey like the sides.
+  rearWindows(ctx, {
+    x: vx,
+    cz: cz - 0.15,
+    w: vw,
+    d: d - 0.3,
+    y0: 0,
+    top,
+    storeyH: sh,
+    back: true,
+    sides: [],
+    winW: 1.5,
+    winH: 1.9,
+    pitch: 1.9,
+    litChance: 0.4,
+    frame: fin,
+  });
   // Stair core: solid cladding, full height plus a little.
   kit.slab(coreW, top + 0.9, d, coreX, 0, cz, clad, { surface: SATIN });
   // Core: vertical panel joints and a stair-window slot per floor, on the front and the outer side.
@@ -55,7 +80,7 @@ export function office(ctx: Ctx) {
           0,
           s === 0 ? 1.6 : lobbyH + (s - 1) * sh + 1.65,
           0.02,
-          lit ? shade(lit, 0.6) : p.c.glassDeep,
+          lit ? shade(lit, 0.6) : p.c.glass,
           { surface: GLASS, emission: lit },
         );
       }
@@ -98,8 +123,8 @@ export function office(ctx: Ctx) {
     const fx = glassX - (glassW - 0.2) / 2 + i * bays.width;
     kit.slab(0.08, top - lobbyH + 0.2, 0.32, fx, lobbyH - 0.2, z - 0.08, fin, { surface: METAL });
   }
-  // Side walls: banded.
-  for (const s of [-1, 1]) {
+  // The side wall away from the core: banded glass.
+  for (const s of [away]) {
     kit.at(s * (w / 2 - 0.15), 0, cz, s * (Math.PI / 2), () => {
       for (let k = 1; k < storeys; k++) {
         const y0 = lobbyH + (k - 1) * sh;

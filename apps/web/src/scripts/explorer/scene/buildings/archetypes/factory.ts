@@ -8,7 +8,7 @@ import { Vector3 } from 'three';
 import type { Ctx } from '../context';
 import { METAL, SATIN } from '../kit';
 import { divideBays, pick } from '../layout';
-import { shade, wallLamp, windowUnit } from '../parts';
+import { rearWindows, shade, wallLamp, windowUnit } from '../parts';
 
 export function factory(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -22,6 +22,19 @@ export function factory(ctx: Ctx) {
 
   kit.slab(w + 0.06, 0.5, d + 0.06, 0, 0, cz, p.c.concreteDark);
   kit.slab(w, wallH - 0.5, d, 0, 0.5, cz, brick);
+  rearWindows(ctx, {
+    cz,
+    w,
+    d,
+    y0: 0.5,
+    top: wallH,
+    storeyH: wallH - 0.5,
+    winW: 1.8,
+    winH: 2.2,
+    pitch: 3.6,
+    litChance: 0.25,
+    frame: dark,
+  });
   // Per span: a gable roof with the gable to the street, pilasters, a big window.
   let li = 0;
   spans.centres.forEach((sc, i) => {

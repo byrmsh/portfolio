@@ -619,6 +619,8 @@ export interface MassOptions {
   bands?: Color | null;
   /** Corner pilasters / quoins. */
   corners?: Color | null;
+  /** Windows on the back and sides (rearWindows); false for none. Default: back and both sides. */
+  rear?: Pick<RearWindowOptions, 'back' | 'sides' | 'litChance' | 'frame'> | false;
 }
 
 /** A rectangular building block: plinth, walls, storey bands and corner pilasters. Returns the wall top y. */
@@ -647,6 +649,8 @@ export function mass(ctx: Ctx, o: MassOptions): number {
           o.corners,
         );
   }
+  if (o.rear !== false)
+    rearWindows(ctx, { ...o.rear, x, cz, w: o.w, d: o.d, y0: ph, top, storeyH: o.storeyH });
   return top;
 }
 
@@ -657,4 +661,67 @@ export function windowBays(w: number, pitch: number, margin = 0.6): number[] {
   const n = Math.max(1, Math.round(usable / pitch));
   const step = usable / n;
   return Array.from({ length: n }, (_, i) => -usable / 2 + step * (i + 0.5));
+}
+
+export interface RearWindowOptions {
+  /** Centre x and z of the block, its width and depth. */
+  x?: number;
+  cz: number;
+  w: number;
+  d: number;
+  /** Bottom of the first windowed storey and the wall top. */
+  y0: number;
+  top: number;
+  storeyH: number;
+  /** Windowed faces: the back, and the sides by sign (-1 left, +1 right). Default: all three. */
+  back?: boolean;
+  sides?: readonly (-1 | 1)[];
+  /** Window size and spacing along the wall (m). */
+  winW?: number;
+  winH?: number;
+  pitch?: number;
+  litChance?: number;
+  frame?: Color;
+}
+
+/**
+ * Plain windows on the walls the street facade does not cover: the back and
+ * the sides. The town is walked on every side (ring roads, cross streets), so
+ * a wall with no openings reads as a flat slab, and at dusk as a black one.
+ * Each window is a dark reveal, a pane that may be lit, a sill and a lintel.
+ */
+export function rearWindows(ctx: Ctx, o: RearWindowOptions) {
+  const { kit, p } = ctx;
+  const x = o.x ?? 0;
+  const storeys = Math.max(1, Math.floor((o.top - o.y0) / o.storeyH + 0.25));
+  const winW = o.winW ?? 1.0;
+  const winH = Math.min(o.winH ?? 1.5, o.storeyH * 0.62);
+  const pitch = o.pitch ?? 2.6;
+  const frame = o.frame ?? p.c.trim;
+  const faces: { at: [number, number, number]; span: number }[] = [];
+  if (o.back !== false) faces.push({ at: [x, o.cz - o.d / 2, Math.PI], span: o.w });
+  for (const s of o.sides ?? [-1, 1])
+    faces.push({ at: [x + (s * o.w) / 2, o.cz, (s * Math.PI) / 2], span: o.d });
+  for (const { at, span } of faces) {
+    const bays = windowBays(span, pitch, 0.9);
+    if (!bays.length) continue;
+    kit.at(at[0], 0, at[1], at[2], () => {
+      for (let s = 0; s < storeys; s++) {
+        const y = o.y0 + o.storeyH * s + o.storeyH * 0.52;
+        if (y + winH / 2 > o.top - 0.15) break;
+        for (const bx of bays) {
+          const lit = ctx.lit(o.litChance ?? 0.35);
+          kit.box(winW, winH, 0.03, bx, y, 0.01, shade(p.c.glassDeep, 0.8));
+          kit.box(winW - 0.12, winH - 0.12, 0.03, bx, y, 0.03, lit ? shade(lit, 0.6) : p.c.glass, {
+            surface: GLASS,
+            emission: lit,
+          });
+          kit.box(winW + 0.16, 0.07, 0.14, bx, y - winH / 2 - 0.035, 0.07, frame, {
+            surface: SATIN,
+          });
+          kit.box(winW + 0.1, 0.08, 0.06, bx, y + winH / 2 + 0.04, 0.03, frame, { surface: SATIN });
+        }
+      }
+    });
+  }
 }

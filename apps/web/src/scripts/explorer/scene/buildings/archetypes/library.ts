@@ -6,7 +6,7 @@
 
 import type { Ctx } from '../context';
 import { divideBays, pick, storeysOf } from '../layout';
-import { column, cornice, door, postLamp, shade, steps, windowUnit } from '../parts';
+import { column, cornice, door, postLamp, rearWindows, shade, steps, windowUnit } from '../parts';
 
 export function library(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -27,6 +27,18 @@ export function library(ctx: Ctx) {
   kit.slab(w, podium, d, 0, 0, z - d / 2, shade(p.c.stoneDark, 1.1));
   kit.slab(w + 0.1, 0.12, d + 0.1, 0, podium - 0.12, z - d / 2, shade(stone, 0.92));
   kit.slab(w - 0.2, hallH, hd, 0, podium, cz, stone);
+  rearWindows(ctx, {
+    cz,
+    w: w - 0.2,
+    d: hd,
+    y0: podium,
+    top,
+    storeyH: hallH / storeys,
+    winW: 1.2,
+    winH: storeys === 1 ? 3 : 2.2,
+    pitch: 3,
+    frame: trim,
+  });
   cornice(ctx, w - 0.2, d, top, trim, 1.3);
   // Attic band above the cornice and a low roof.
   kit.slab(w - 0.6, 0.6, hd - 0.4, 0, top + 0.38, cz, shade(stone, 0.96));

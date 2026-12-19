@@ -7,7 +7,17 @@
 import type { Ctx } from '../context';
 import { SATIN } from '../kit';
 import { divideBays, pick, storeysOf } from '../layout';
-import { chimney, cornice, door, flag, shade, steps, wallLamp, windowUnit } from '../parts';
+import {
+  chimney,
+  cornice,
+  door,
+  flag,
+  rearWindows,
+  shade,
+  steps,
+  wallLamp,
+  windowUnit,
+} from '../parts';
 
 export function postOffice(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -24,6 +34,17 @@ export function postOffice(ctx: Ctx) {
 
   kit.slab(w, plinth, bd, 0, 0, cz, shade(p.c.stoneDark, 1.05));
   kit.slab(w - 0.1, top - plinth, bd - 0.1, 0, plinth, cz, brick);
+  rearWindows(ctx, {
+    cz,
+    w: w - 0.1,
+    d: bd - 0.1,
+    y0: plinth,
+    top,
+    storeyH: sh,
+    winW: 1.1,
+    winH: 1.8,
+    frame: stone,
+  });
   // Stone quoins at the corners and a band between storeys.
   for (const s of [-1, 1])
     for (let y = plinth; y < top - 0.2; y += 0.5)

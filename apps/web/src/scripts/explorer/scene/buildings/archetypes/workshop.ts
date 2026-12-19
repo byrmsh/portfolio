@@ -7,7 +7,7 @@
 import type { Ctx } from '../context';
 import { GLASS, METAL, SATIN } from '../kit';
 import { divideBays, pick, range } from '../layout';
-import { shade } from '../parts';
+import { rearWindows, shade } from '../parts';
 
 export function workshop(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -24,6 +24,18 @@ export function workshop(ctx: Ctx) {
   kit.slab(w + 0.06, 0.35, d + 0.06, 0, 0, cz, p.c.concreteDark);
   kit.slab(w, wallH - 0.35, d, 0, 0.35, cz, brick);
   kit.slab(w + 0.08, 0.22, d + 0.08, 0, wallH - 0.22, cz, p.c.concrete);
+  rearWindows(ctx, {
+    cz,
+    w,
+    d,
+    y0: 0.35,
+    top: wallH - 0.22,
+    storeyH: wallH - 0.6,
+    winW: 1.6,
+    winH: 1.6,
+    pitch: 3.4,
+    frame: p.c.concrete,
+  });
   // Brick piers between bays.
   bays.centres.forEach((bc, i) => {
     if (i > 0)

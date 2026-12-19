@@ -6,7 +6,7 @@
 import type { Ctx } from '../context';
 import { METAL, SATIN } from '../kit';
 import { pick } from '../layout';
-import { awning, cornice, parapet, shade, wallLamp, windowUnit } from '../parts';
+import { awning, cornice, parapet, rearWindows, shade, wallLamp, windowUnit } from '../parts';
 import { SHOPFRONT_RECESS, shopfront } from './shop';
 
 export function recordShop(ctx: Ctx) {
@@ -35,6 +35,7 @@ export function recordShop(ctx: Ctx) {
     shade(paint, 0.9),
   );
   kit.slab(shopW, upperH, d, 0, groundH, cz, paint);
+  rearWindows(ctx, { cz, w: shopW, d, y0: 0, top, storeyH: 3.4, winH: 1.6 });
   cornice(ctx, shopW, d, top, p.c.trim);
   parapet(ctx, shopW - 0.1, d - 0.1, top + 0.32, 0.4, paint);
   shopfront(ctx, 0, shopW - 0.2, z, {

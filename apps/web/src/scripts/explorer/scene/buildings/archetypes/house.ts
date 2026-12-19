@@ -50,6 +50,10 @@ export function house(ctx: Ctx) {
       wall,
       plinthH: 0.5,
       bands: storeys > 1 ? shade(wall, 0.9) : null,
+      // Terraced units share party walls; only the end walls get windows.
+      rear: {
+        sides: [...(i === 0 ? [-1 as const] : []), ...(i === units.length - 1 ? [1 as const] : [])],
+      },
     });
     const roof = r() < 0.5 ? p.c.roofTile : p.c.roofSlate;
     const gableFront = uw <= 6.2 && hd >= uw * 0.8 && r() < 0.65;

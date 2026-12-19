@@ -9,7 +9,7 @@
 import type { Ctx } from '../context';
 import { METAL, SATIN } from '../kit';
 import { pick } from '../layout';
-import { column, door, postLamp, shade, windowUnit } from '../parts';
+import { column, door, postLamp, rearWindows, shade, windowUnit } from '../parts';
 
 export function tower(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -188,6 +188,18 @@ export function tower(ctx: Ctx) {
       const wx = s * (T / 2 + 0.25 + wing / 2);
       const wz = z - wd / 2;
       kit.slab(wing, 3.6, wd - 1.6, wx, 0, wz - 0.8, stone);
+      rearWindows(ctx, {
+        x: wx,
+        cz: wz - 0.8,
+        w: wing,
+        d: wd - 1.6,
+        y0: 0,
+        top: 3.2,
+        storeyH: 3.2,
+        sides: [s as -1 | 1],
+        winH: 1.5,
+        frame: trim,
+      });
       const n = Math.max(2, Math.round(wing / 1.8));
       for (let i = 0; i <= n; i++)
         column(ctx, wx - wing / 2 + 0.25 + ((wing - 0.5) * i) / n, 0, z - 0.3, 3.2, 0.14, trim);

@@ -95,7 +95,7 @@ export function townPalette(theme: BuildingTheme): TownPalette {
   }
   // Glass reads dark-blue at dusk (unlit panes), bright windows come from emission.
   if (dusk) {
-    c.glass = new Color().setStyle('#2a3148', SRGBColorSpace);
+    c.glass = new Color().setStyle('#36405e', SRGBColorSpace);
     c.glassDeep = new Color().setStyle('#1e2436', SRGBColorSpace);
   }
   const accentDay = new Color().setStyle(theme.accent || '#10b981', SRGBColorSpace);
