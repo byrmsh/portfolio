@@ -30,6 +30,8 @@ export class Stage {
   /** Set when the shadow map must be redrawn on the next frame. */
   shadowsDirty = true;
   onContextLost: (() => void) | null = null;
+  /** Called after the canvas and the camera aspect follow a window resize. */
+  onResize: (() => void) | null = null;
   /** Drawn over the scene after clearing depth (the navigation chevrons). */
   overlay: { scene: Scene; camera: Camera } | null = null;
 
@@ -104,6 +106,7 @@ export class Stage {
     this.canvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.onResize?.();
     this.invalidate();
   }
 

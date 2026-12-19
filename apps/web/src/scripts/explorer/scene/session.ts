@@ -74,6 +74,8 @@ class Session {
   private state: SessionState = 'loading';
   private readonly disposer = new Disposer();
   private startedAt = 0;
+  /** The unzoomed field of view for the current window shape (degrees). */
+  private baseFov = EYE_FOV;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly quality: Quality = detectQuality();
   private stage!: Stage;
@@ -152,12 +154,9 @@ class Session {
 
     const startNode = this.entry.startNode;
     const aspect = window.innerWidth / window.innerHeight;
+    this.baseFov = eyeFov(aspect, EYE_FOV, FOV_MAX);
     this.rig = new CameraRig(
-      eyePose(
-        plan.graph.nodes[startNode],
-        arrivalYaw(plan, startNode),
-        eyeFov(aspect, EYE_FOV, FOV_MAX),
-      ),
+      eyePose(plan.graph.nodes[startNode], arrivalYaw(plan, startNode), this.baseFov),
       this.reducedMotion,
     );
     this.hud = new Hud(this.ctx.labels, {
@@ -200,6 +199,14 @@ class Session {
 
     this.startedAt = performance.now();
     this.stage.addTicker((dt, now) => this.tick(dt, now));
+    // A rotation or resize refits the field of view to the new shape (so a
+    // portrait phone keeps at least 58 degrees across) and keeps the zoom.
+    this.stage.onResize = () => {
+      const next = eyeFov(this.stage.camera.aspect, EYE_FOV, FOV_MAX);
+      this.rig.zoom(next / this.baseFov);
+      this.baseFov = next;
+      this.rig.apply(this.stage.camera);
+    };
     this.stage.onContextLost = () => {
       showToast(this.ctx.labels.lost_context);
       this.exit('lost');
