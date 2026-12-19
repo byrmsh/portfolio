@@ -45,7 +45,11 @@ const REVEAL_MS = 380;
 const REDUCED_REVEAL_MS = 200;
 /** Fade back to the page. */
 const EXIT_MS = 250;
-/** Building animations (status lights) step at this interval, not every frame. */
+/**
+ * Building animations alone wait this long before asking for a frame; with
+ * the wait for the next display frame that comes to about 30 fps.
+ */
+const ANIMATION_FRAME_MS = 24;
 
 let current: Session | null = null;
 
@@ -74,6 +78,7 @@ class Session {
   private state: SessionState = 'loading';
   private readonly disposer = new Disposer();
   private startedAt = 0;
+  private animationTimer = 0;
   /** The unzoomed field of view for the current window shape (degrees). */
   private baseFov = EYE_FOV;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -198,6 +203,7 @@ class Session {
     disposer.add(() => this.townMap.dispose());
 
     this.startedAt = performance.now();
+    disposer.add(() => window.clearTimeout(this.animationTimer));
     this.stage.addTicker((dt, now) => this.tick(dt, now));
     // A rotation or resize refits the field of view to the new shape (so a
     // portrait phone keeps at least 58 degrees across) and keeps the zoom.
@@ -212,7 +218,7 @@ class Session {
       this.exit('lost');
     };
     // Under reduced motion the animated parts are posed once and stay still.
-    if (this.reducedMotion) this.city.tick(0, Infinity, Infinity, true);
+    if (this.reducedMotion) this.city.tickAll(0);
 
     // The first frame is drawn (and its shaders compiled) before anything shows.
     this.rig.apply(this.stage.camera);
@@ -240,6 +246,7 @@ class Session {
     this.state = 'active';
     this.hud.setState('active');
     this.hud.focus();
+    this.stage.invalidate(); // starts the building animations, if any are in view
     this.hud.announce(this.placeInView());
     this.nav.enable();
     this.stage.shadowsDirty = true;
@@ -277,17 +284,26 @@ class Session {
 
   private tick(dt: number, now: number): boolean {
     let busy = this.rig.update(dt);
-    // Building animations run in the render loop, but only while one is near
-    // enough to see; otherwise the loop goes back to drawing on demand.
-    if (this.state === 'active' && !this.reducedMotion) {
-      const { x, z } = this.rig.pose;
-      busy = this.city.tick((now - this.startedAt) / 1000, x, z) || busy;
-    }
     busy = this.nav.update(dt) || busy;
     busy = this.env.update(dt, this.stage.camera) || busy;
     this.rig.apply(this.stage.camera);
     this.hud.setHeading(this.rig.pose.yaw);
     this.townMap.update();
+    // Building animations step in the render loop, but only for buildings in
+    // view, and when nothing else is moving they ask for the next frame on a
+    // timer, so an idle street draws about 30 frames a second, not 60, and
+    // none at all when no animated building is in sight.
+    if (this.state === 'active' && !this.reducedMotion) {
+      const { x, z, yaw, fov } = this.rig.pose;
+      const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * this.stage.camera.aspect);
+      const animating = this.city.tick((now - this.startedAt) / 1000, x, z, yaw, hfov);
+      if (animating && !busy && !this.animationTimer) {
+        this.animationTimer = window.setTimeout(() => {
+          this.animationTimer = 0;
+          if (this.state === 'active') this.stage.invalidate();
+        }, ANIMATION_FRAME_MS);
+      }
+    }
     return busy;
   }
 

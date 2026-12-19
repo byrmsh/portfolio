@@ -39,6 +39,10 @@ function roundedRect({ x0, z0, x1, z1 }: GroundRect, r: number): Shape {
 
 /** Buildings farther than this from the camera keep still (m). */
 const ANIMATE_M = 90;
+/** Closer than this, a building counts as in view whichever way the camera faces (m). */
+const BESIDE_M = 14;
+/** Extra angle past the edge of the view in which a footprint centre still counts (rad). */
+const VIEW_MARGIN = 0.35;
 
 export class CityMesh {
   readonly group = new Group();
@@ -117,18 +121,31 @@ export class CityMesh {
   }
 
   /**
-   * Advances the animations of buildings within ANIMATE_M of (x, z), or of all
-   * of them with `all`; t is seconds since the session started. True when any
-   * ran, so the render loop keeps drawing.
+   * Advances the animations of buildings in view from (x, z) looking along
+   * `yaw` with horizontal field of view `hfov`: within ANIMATE_M, and inside
+   * the view (with a margin for wide footprints) or right beside the viewer.
+   * t is seconds since the session started. True when any ran.
    */
-  tick(t: number, x: number, z: number, all = false): boolean {
+  tick(t: number, x: number, z: number, yaw: number, hfov: number): boolean {
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const cosLimit = Math.cos(Math.min(Math.PI, hfov / 2 + VIEW_MARGIN));
     let ran = false;
     for (const b of this.ticks) {
-      if (!all && Math.hypot(b.x - x, b.z - z) > ANIMATE_M) continue;
+      const dx = b.x - x;
+      const dz = b.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d > ANIMATE_M) continue;
+      if (d > BESIDE_M && (dx * fx + dz * fz) / d < cosLimit) continue;
       b.tick(t);
       ran = true;
     }
     return ran;
+  }
+
+  /** Poses every animated part at time t (once, under reduced motion). */
+  tickAll(t: number) {
+    for (const b of this.ticks) b.tick(t);
   }
 }
 
