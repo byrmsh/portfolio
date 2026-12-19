@@ -275,3 +275,32 @@ export function nearestNode(graph: StreetGraph, x: number, z: number): number {
 export function frontNodeOf(graph: StreetGraph, buildingId: number): number | null {
   return graph.nodes.find((n) => n.facing === buildingId)?.id ?? null;
 }
+
+/** Shortest route between two checkpoints by street length (Dijkstra), including both ends. */
+export function shortestPath(graph: StreetGraph, from: number, to: number): number[] | null {
+  const n = graph.nodes.length;
+  const dist = new Array<number>(n).fill(Infinity);
+  const prev = new Array<number>(n).fill(-1);
+  const done = new Array<boolean>(n).fill(false);
+  dist[from] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < n; i++)
+      if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0) return null;
+    if (u === to) break;
+    done[u] = true;
+    for (const v of graph.adj[u]) {
+      const d =
+        dist[u] +
+        Math.hypot(graph.nodes[u].x - graph.nodes[v].x, graph.nodes[u].z - graph.nodes[v].z);
+      if (d < dist[v]) {
+        dist[v] = d;
+        prev[v] = u;
+      }
+    }
+  }
+  const path = [to];
+  while (path[0] !== from) path.unshift(prev[path[0]]);
+  return path;
+}

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "node ./dist/server/entry.mjs",
-    "build": "astro build",
+    "build": "astro build && node scripts/check-eager-chunks.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "check": "astro check"
@@ -24,13 +24,16 @@
     "d3": "^7.9.0",
     "ky": "^1.14.3",
     "matter-js": "^0.20.0",
+    "modern-screenshot": "^4.7.0",
     "svelte": "^5.0.0",
-    "tailwindcss": "^4.1.18"
+    "tailwindcss": "^4.1.18",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.0",
     "@types/matter-js": "^0.20.2",
     "@types/node": "^20.0.0",
+    "@types/three": "^0.187.0",
     "typescript": "^5.4.0"
   }
 }

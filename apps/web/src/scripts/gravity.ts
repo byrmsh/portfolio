@@ -20,7 +20,7 @@ interface Piece {
 }
 
 const INTERACTIVE =
-  'a, button, input, textarea, select, label, summary, details, video, audio, iframe, [role="button"], [contenteditable], canvas, dialog, .modal-overlay, [data-no-gravity]';
+  'a, button, input, textarea, select, label, summary, details, video, audio, iframe, [role="button"], [contenteditable], canvas, dialog, .modal-overlay, [data-no-gravity], [data-explorer-ui]';
 const MIN_SIZE = 6;
 const WALL = 200;
 
@@ -30,6 +30,7 @@ let walls: import('matter-js').Body[] = [];
 let overlay: HTMLDivElement | null = null;
 let rafId = 0;
 let lastTime = 0;
+let paused = false;
 const pieces: Piece[] = [];
 
 function copyStyles(source: Element, target: Element) {
@@ -116,6 +117,20 @@ function step(time: number) {
     piece.clone.style.transform = `translate(${x - piece.width / 2}px, ${y - piece.height / 2}px) rotate(${piece.body.angle}rad)`;
   }
   rafId = requestAnimationFrame(step);
+}
+
+/** Stops the simulation (the Street Explorer covers the page while it is open). */
+export function pauseGravity() {
+  paused = true;
+  cancelAnimationFrame(rafId);
+  rafId = 0;
+}
+
+export function resumeGravity() {
+  if (!paused) return;
+  paused = false;
+  lastTime = 0;
+  if (pieces.length && !rafId) rafId = requestAnimationFrame(step);
 }
 
 function enableDrag(piece: Piece) {
@@ -238,7 +253,7 @@ async function drop(el: HTMLElement | SVGElement) {
   const piece: Piece = { original: el, clone, body, width: rect.width, height: rect.height };
   pieces.push(piece);
   enableDrag(piece);
-  if (!rafId) rafId = requestAnimationFrame(step);
+  if (!rafId && !paused) rafId = requestAnimationFrame(step);
 }
 
 export function initGravity() {
@@ -248,7 +263,7 @@ export function initGravity() {
     button.addEventListener('click', reset);
   });
   document.addEventListener('click', (event) => {
-    if (event.defaultPrevented || event.button !== 0) return;
+    if (paused || event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (window.getSelection()?.toString()) return;
     const el = pickTarget(event);

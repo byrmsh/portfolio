@@ -15,6 +15,8 @@ export const MAX_BUILDINGS = 60;
 /** Building shell around the content panel (m). */
 export const PLINTH_M = 0.45;
 export const CORNICE_M = 0.35;
+/** One windowed storey above the content panel, so a facade reads as a building and not a billboard. */
+export const UPPER_STOREY_M = 2.6;
 export const FRAME_M = 0.3;
 export const DEPTH_MIN_M = 3;
 export const DEPTH_MAX_M = 8;

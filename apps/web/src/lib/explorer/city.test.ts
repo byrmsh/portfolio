@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildingInView, packRows, pageRows, planCity } from './city';
 import { LANE_GAP_M, NODE_SPACING_M, PX_TO_M, ROAD_M, SIDEWALK_M } from './constants';
-import { exitsOf, frontNodeOf, nearestNode, walkToward } from './streets';
+import { exitsOf, frontNodeOf, nearestNode, shortestPath, walkToward } from './streets';
 import type { BlockSpec, CityPlan } from './types';
 
 let nextId = 1;
@@ -180,5 +180,14 @@ describe('street queries', () => {
     const n = plan.graph.nodes[front];
     expect(nearestNode(plan.graph, n.x + 0.3, n.z - 0.2)).toBe(front);
     expect(buildingInView(plan, n.x, n.z, 0).id).toBe(b.id);
+  });
+
+  it('routes between two facades along the streets', () => {
+    const a = frontNodeOf(plan.graph, plan.buildings[0].id)!;
+    const path = shortestPath(plan.graph, a, front)!;
+    expect(path[0]).toBe(a);
+    expect(path[path.length - 1]).toBe(front);
+    for (let i = 1; i < path.length; i++) expect(plan.graph.adj[path[i - 1]]).toContain(path[i]);
+    expect(shortestPath(plan.graph, front, front)).toEqual([front]);
   });
 });

@@ -4,7 +4,11 @@ import { EYE_HEIGHT_M, PX_TO_M } from './constants';
 import { edgeSpeed, edgeZone } from './autoscroll';
 import {
   divePose,
+  facadeFov,
+  overviewHeight,
   eyeFov,
+  lensSplit,
+  LENS_SHIFT_FULL,
   lerpAngle,
   lookAtPose,
   pageMapFor,
@@ -15,7 +19,7 @@ import {
   timeline,
   type Pose,
 } from './transition';
-import { blockPageRect, type BlockSpec } from './types';
+import { blockPageRect, type BlockSpec, type Building } from './types';
 
 const block: BlockSpec = {
   id: 'b1',
@@ -76,14 +80,22 @@ describe('dive', () => {
       expect(end[k]).toBeCloseTo(eye[k]);
   });
 
-  it('stays above the ground and moves monotonically down', () => {
-    let lastY = Infinity;
+  it('climbs once to an overview, then descends steadily to the eye', () => {
+    const ys = Array.from({ length: 51 }, (_, i) => divePose(top, eye, i / 50).y);
+    const peak = ys.indexOf(Math.max(...ys));
+    expect(Math.max(...ys)).toBeLessThanOrEqual(overviewHeight(top) + 1e-9);
+    for (let i = 1; i < ys.length; i++) {
+      if (i <= peak) expect(ys[i]).toBeGreaterThanOrEqual(ys[i - 1] - 1e-9);
+      else expect(ys[i]).toBeLessThanOrEqual(ys[i - 1] + 1e-9);
+      expect(ys[i]).toBeGreaterThanOrEqual(EYE_HEIGHT_M - 1e-9);
+    }
+  });
+
+  it('never rolls over: pitch stays between straight down and the eye pitch range', () => {
     for (let c = 0; c <= 1.0001; c += 0.02) {
       const p = divePose(top, eye, c);
-      expect(p.y).toBeGreaterThanOrEqual(EYE_HEIGHT_M - 1e-9);
-      expect(p.y).toBeLessThanOrEqual(lastY + 1e-9);
       expect(p.pitch).toBeGreaterThanOrEqual(-Math.PI / 2 - 1e-9);
-      lastY = p.y;
+      expect(p.pitch).toBeLessThanOrEqual(Math.PI / 4);
     }
   });
 
@@ -142,6 +154,53 @@ describe('edge auto-scroll', () => {
       const s = Math.abs(edgeSpeed(y, vh));
       expect(s).toBeGreaterThanOrEqual(last);
       last = s;
+    }
+  });
+});
+
+describe('facadeFov', () => {
+  const building: Building = {
+    id: 0,
+    blockId: 'b0',
+    x0: -5.12,
+    x1: 5.12,
+    zFront: 0,
+    depth: 6,
+    facade: { w: 10.24, h: 2 },
+    height: 5.4,
+    row: 0,
+  };
+  it('widens the view until a wide facade fits across the screen', () => {
+    const eye = { x: 0, z: 4.7 };
+    const fov = facadeFov(building, eye, 1.6, 62, 92);
+    const pose = { x: 0, y: EYE_HEIGHT_M, z: 4.7, yaw: 0, pitch: 0, fov };
+    for (const x of [building.x0, building.x1]) {
+      const p = projectToNdc(pose, 1.6, { x, y: EYE_HEIGHT_M, z: 0 });
+      expect(Math.abs(p.x)).toBeLessThanOrEqual(1);
+    }
+  });
+  it('keeps the base field of view for a narrow facade', () => {
+    const narrow = { ...building, x0: -1, x1: 1, facade: { w: 2, h: 2 } };
+    expect(facadeFov(narrow, { x: 0, z: 4.7 }, 1.6, 62, 92)).toBe(62);
+  });
+});
+
+describe('lensSplit', () => {
+  it('shows a gentle look-up as lens shift, keeping the camera level', () => {
+    const { tilt, shift } = lensSplit(0.2, 60);
+    expect(tilt).toBe(0);
+    expect(shift).toBeCloseTo(Math.tan(0.2) / Math.tan(Math.PI / 6), 9);
+  });
+
+  it('hands over to plain tilt for steep views, continuously', () => {
+    const down = lensSplit(-Math.PI / 2, 30);
+    expect(down.tilt).toBe(-Math.PI / 2);
+    expect(down.shift).toBeCloseTo(0, 12);
+    for (const pitch of [LENS_SHIFT_FULL, 1.5 * LENS_SHIFT_FULL, 2 * LENS_SHIFT_FULL]) {
+      const a = lensSplit(pitch - 1e-6, 60);
+      const b = lensSplit(pitch + 1e-6, 60);
+      expect(Math.abs(a.tilt - b.tilt)).toBeLessThan(1e-5);
+      expect(Math.abs(a.shift - b.shift)).toBeLessThan(1e-5);
     }
   });
 });

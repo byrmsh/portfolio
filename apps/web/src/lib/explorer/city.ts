@@ -8,6 +8,7 @@
 
 import {
   CORNICE_M,
+  UPPER_STOREY_M,
   DEPTH_MAX_M,
   DEPTH_MIN_M,
   DEPTH_PER_WIDTH,
@@ -118,7 +119,7 @@ export function planCity(blocks: BlockSpec[], target = TARGET_ROW_M): CityPlan {
         zFront: 0,
         depth: clamp(width * DEPTH_PER_WIDTH, DEPTH_MIN_M, DEPTH_MAX_M),
         facade,
-        height: PLINTH_M + facade.h + CORNICE_M,
+        height: PLINTH_M + facade.h + UPPER_STOREY_M + CORNICE_M,
         row: r,
       };
       buildings.push(building);

@@ -54,7 +54,7 @@ export function smoothstep(e0: number, e1: number, x: number): number {
 }
 
 export const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-export const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
+export const easeInOutSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 export const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
 /** Ease out with a small overshoot past 1 before settling, for the hinge. */
@@ -100,12 +100,30 @@ export function eyeFov(aspect: number, base: number, max: number): number {
   return clamp(Math.max(base, forWidth), base, max);
 }
 
+/**
+ * Field of view (vertical, degrees) that fits a facade's whole width, with a
+ * small margin, seen square-on from `eye`; never narrower than `base`.
+ */
+export function facadeFov(
+  b: Building,
+  eye: { x: number; z: number },
+  aspect: number,
+  base: number,
+  max: number,
+): number {
+  const distance = Math.max(1, Math.abs(eye.z - b.zFront));
+  const half = (b.facade.w / 2) * 1.08 + 0.15;
+  const horizontal = 2 * Math.atan(half / distance);
+  const vertical = (2 * Math.atan(Math.tan(horizontal / 2) / aspect)) / DEG;
+  return clamp(Math.max(base, vertical), base, max);
+}
+
 /** Eye-level pose at a checkpoint, looking at a point. */
 export function lookAtPose(eye: { x: number; z: number }, target: Vec3, fov: number): Pose {
   const dx = target.x - eye.x;
   const dz = target.z - eye.z;
   const flat = Math.hypot(dx, dz);
-  const pitch = clamp(Math.atan2(target.y - EYE_HEIGHT_M, flat || 1e-6), -10 * DEG, 28 * DEG);
+  const pitch = clamp(Math.atan2(target.y - EYE_HEIGHT_M, flat || 1e-6), -10 * DEG, 24 * DEG);
   return {
     x: eye.x,
     y: EYE_HEIGHT_M,
@@ -134,25 +152,53 @@ function bezier(p0: number, p1: number, p2: number, p3: number, t: number): numb
   return s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3;
 }
 
+/** Height the dive climbs to, so the whole street is seen popping up before the swoop. */
+export function overviewHeight(top: Pose): number {
+  return Math.max(top.y * 1.7, 24);
+}
+
 /**
  * The dive between the top-down page shot (c = 0) and eye level (c = 1).
- * Position follows a cubic Bezier that drops steeply over the page and
- * arrives from slightly behind and above the eye, so the last moment reads
- * as stepping forward; orientation eases without roll.
+ * The camera first pulls up and back so the cards are seen standing up
+ * across the street, then swoops down and arrives from slightly behind and
+ * above the eye, so the last moment reads as stepping forward. It looks at a
+ * point that glides from the page centre to the eye's own view target, so
+ * it never rolls and never spins; the final stretch settles onto the eye pose.
  */
 export function divePose(top: Pose, eye: Pose, c: number): Pose {
-  const back = 7;
-  const bx = eye.x + Math.sin(eye.yaw) * back;
-  const bz = eye.z + Math.cos(eye.yaw) * back;
-  const p1 = { x: lerp(top.x, eye.x, 0.25), y: top.y * 0.55, z: lerp(top.z, eye.z, 0.25) };
-  const p2 = { x: bx, y: eye.y + 3.5, z: bz };
-  const s = easeInOutSine(c);
-  return {
+  if (c <= 0) return { ...top };
+  const back = 9;
+  const fx = -Math.sin(eye.yaw);
+  const fz = -Math.cos(eye.yaw);
+  const p1 = {
+    x: lerp(top.x, eye.x, 0.4),
+    y: overviewHeight(top),
+    z: lerp(top.z, eye.z, 0.4) + 14,
+  };
+  const p2 = { x: eye.x - fx * back, y: eye.y + 5, z: eye.z - fz * back };
+  const position = {
     x: bezier(top.x, p1.x, p2.x, eye.x, c),
     y: bezier(top.y, p1.y, p2.y, eye.y, c),
     z: bezier(top.z, p1.z, p2.z, eye.z, c),
-    yaw: lerpAngle(top.yaw, eye.yaw, s),
-    pitch: lerp(top.pitch, eye.pitch, s),
+  };
+  // The look target: from the ground under the page shot to a point 10 m along the eye's view.
+  const reach = 10;
+  const k = easeInOutSine(c);
+  const target = {
+    x: lerp(top.x, eye.x + fx * Math.cos(eye.pitch) * reach, k),
+    y: lerp(0, eye.y + Math.sin(eye.pitch) * reach, k),
+    z: lerp(top.z, eye.z + fz * Math.cos(eye.pitch) * reach, k),
+  };
+  const dx = target.x - position.x;
+  const dz = target.z - position.z;
+  const flat = Math.hypot(dx, dz);
+  const lookYaw = flat > 1e-3 ? Math.atan2(-dx, -dz) : top.yaw;
+  const lookPitch = Math.atan2(target.y - position.y, flat);
+  const settle = smoothstep(0.85, 1, c);
+  return {
+    ...position,
+    yaw: lerpAngle(lookYaw, eye.yaw, settle),
+    pitch: lerp(lookPitch, eye.pitch, settle),
     fov: lerp(top.fov, eye.fov, c),
   };
 }
@@ -170,8 +216,9 @@ export interface TileState {
 export function tileState(u: number, delay: number): TileState {
   return {
     slide: easeInOutCubic(smoothstep(0.04 + delay, 0.42 + delay, u)),
-    hinge: easeOutBack(smoothstep(0.3 + delay, 0.66 + delay, u)),
-    rise: easeOutCubic(smoothstep(0.34 + delay, 0.72 + delay, u)),
+    hinge: easeOutBack(smoothstep(0.28 + delay, 0.6 + delay, u)),
+    // The shell rises once its card mostly stands, so its roof never covers the card.
+    rise: easeOutCubic(smoothstep(0.48 + delay, 0.82 + delay, u)),
   };
 }
 
@@ -183,7 +230,7 @@ export function timeline(u: number) {
     /** Sidewalks and kerbs rising out of the ground. */
     ground: easeOutCubic(smoothstep(0.22, 0.6, u)),
     /** Camera progress along the dive. */
-    camera: easeInOutCubic(smoothstep(0.1, 1, u)),
+    camera: easeInOutSine(smoothstep(0.06, 1, u)),
     /** Sky and fog visibility. */
     sky: smoothstep(0.35, 0.8, u),
   };
@@ -202,6 +249,24 @@ export function glideDuration(length: number): number {
 export function lookDelta(dx: number, dy: number, viewHeight: number, fov: number) {
   const perPx = (fov * DEG) / Math.max(1, viewHeight);
   return { yaw: dx * perPx, pitch: dy * perPx };
+}
+
+/** Pitch (radians) shown by lens shift rather than tilt, fully up to this angle. */
+export const LENS_SHIFT_FULL = 24 * DEG;
+
+/**
+ * Splits a pitch into a camera tilt and a vertical lens shift, as an
+ * architectural camera does: near level the camera stays upright and the image
+ * slides, so facade verticals stay vertical and text never reads as slanted.
+ * The shift fades out between LENS_SHIFT_FULL and twice that, so steep views
+ * (the top-down page) are plain tilts. `shift` is in NDC units: the offset that
+ * puts a point `shiftAngle` above the horizon at the centre of the image.
+ */
+export function lensSplit(pitch: number, fov: number): { tilt: number; shift: number } {
+  const a = Math.abs(pitch);
+  const shifted =
+    Math.sign(pitch) * (a <= LENS_SHIFT_FULL ? a : Math.max(0, 2 * LENS_SHIFT_FULL - a));
+  return { tilt: pitch - shifted, shift: Math.tan(shifted) / Math.tan((fov * DEG) / 2) };
 }
 
 export const clampPitch = (pitch: number) => clamp(pitch, -PITCH_LIMIT * DEG, PITCH_LIMIT * DEG);
