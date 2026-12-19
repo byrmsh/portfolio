@@ -246,5 +246,5 @@ html[data-theme='dark'] {
 }
 
 .gravity-on .gravity-reset {
-  display: inline;
+  display: inline-flex;
 }

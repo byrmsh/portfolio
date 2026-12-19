@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { SITE } from '../config/site';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n';
 import { localizedPath } from '../i18n';
+import RotateCcw from '@lucide/astro/icons/rotate-ccw';
 
 interface Props {
   locale: SupportedLocale;
@@ -55,6 +56,15 @@ const sourceUrl = getRepoUrlFromMetadata() ?? '#';
           ))
         }
       </select>
+      <button
+        type="button"
+        class="gravity-reset rounded-md p-1 hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+        title={t('footer.gravity_reset')}
+        aria-label={t('footer.gravity_reset')}
+        data-gravity-reset
+      >
+        <RotateCcw size={14} aria-hidden="true" />
+      </button>
     </div>
     <div class="flex items-center gap-6">
       <a
@@ -70,13 +80,6 @@ const sourceUrl = getRepoUrlFromMetadata() ?? '#';
       >
         {t('footer.rss')}
       </a>
-      <button
-        type="button"
-        class="gravity-reset hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-        data-gravity-reset
-      >
-        {t('footer.gravity_reset')}
-      </button>
     </div>
   </div>
 </footer>
