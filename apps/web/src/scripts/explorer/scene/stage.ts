@@ -17,11 +17,21 @@ import type { Quality } from './quality';
 /** Runs once per frame; returns true while it still has animation to do. */
 export type Ticker = (dt: number, now: number) => boolean;
 
+/**
+ * Depth range. The eye never comes nearer than about a metre to anything
+ * (it stands on the street at 1.6 m), and the sky dome (radius 2500 m round
+ * the town centre) is the farthest thing drawn. Depth precision falls with
+ * far/near, so a near plane at 0.1 m left the ground layers, millimetres
+ * apart, to fight a hundred metres out.
+ */
+const NEAR_M = 0.3;
+const FAR_M = 2700;
+
 export class Stage {
   readonly canvas: HTMLCanvasElement;
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
-  readonly camera = new PerspectiveCamera(30, 1, 0.1, 3000);
+  readonly camera = new PerspectiveCamera(30, 1, NEAR_M, FAR_M);
   private readonly tickers = new Set<Ticker>();
   private raf = 0;
   private last = 0;
