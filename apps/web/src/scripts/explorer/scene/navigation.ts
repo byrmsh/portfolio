@@ -3,7 +3,8 @@
 // - Chevrons: one arrow per street leaving the current checkpoint. They live
 //   in a small overlay scene whose camera shares the view's heading but keeps
 //   a fixed downward tilt, so they stay at the bottom of the screen however
-//   far up or down the viewer looks. The arrow nearest the heading is highlighted.
+//   far up or down the viewer looks. The arrow nearest the heading is
+//   highlighted; one drawn over a facade's content is dimmed so it never hides text.
 // - Tap or click: a chevron walks one checkpoint that way; a building walks
 //   to the checkpoint in front of it and turns to its facade; the ground
 //   walks towards that point along the street.
@@ -55,6 +56,10 @@ const OVERLAY_FOV = 50;
 const DEG = Math.PI / 180;
 const TAP_SLOP_PX = 7;
 const TAP_MS = 450;
+/** Where the ring's centre sits, as a share of the way from the screen middle to the bottom edge. */
+const RING_SCREEN_Y = 0.84;
+/** Opacity factor for a chevron drawn over a content panel. */
+const OVER_CONTENT = 0.35;
 
 type Action =
   | { kind: 'exit'; exit: Exit }
@@ -114,6 +119,7 @@ export class Navigation {
   private readonly ring: Mesh<RingGeometry, MeshBasicMaterial>;
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
+  private readonly scratch = new Vector3();
   private readonly ground = new Plane(new Vector3(0, 1, 0), 0);
   private readonly pointers = new Map<number, PointerTrack>();
   private pinch: { distance: number } | null = null;
@@ -216,14 +222,14 @@ export class Navigation {
     const yaw = rig.pose.yaw;
     cam.aspect = stage.camera.aspect;
     // Wide enough that the side arrows fit across a portrait screen, and tilted
-    // so the ring's centre sits 70% of the way down from the middle.
+    // so the ring's centre sits low on the screen (RING_SCREEN_Y).
     cam.fov = Math.min(
       100,
       Math.max(OVERLAY_FOV, (2 * Math.atan(Math.tan(22 * DEG) / cam.aspect)) / DEG),
     );
     const ringBelow = Math.atan2(RING_DROP, RING_AHEAD);
     cam.rotation.order = 'YXZ';
-    cam.rotation.set(Math.atan(0.7 * Math.tan((cam.fov * DEG) / 2)) - ringBelow, yaw, 0);
+    cam.rotation.set(Math.atan(RING_SCREEN_Y * Math.tan((cam.fov * DEG) / 2)) - ringBelow, yaw, 0);
     cam.updateProjectionMatrix();
     this.chevronRoot.position.set(
       -Math.sin(yaw) * RING_AHEAD,
@@ -246,11 +252,17 @@ export class Navigation {
         best = c;
       }
     }
+    if (this.overlayOpacity > 0) {
+      this.overlayScene.updateMatrixWorld();
+      cam.updateMatrixWorld();
+      stage.camera.updateMatrixWorld();
+    }
     for (const c of this.chevrons) {
       const lead = c === best && bestDelta < Math.PI / 3;
-      c.face.opacity = this.overlayOpacity * (lead ? 1 : 0.72);
+      const dim = this.overlayOpacity > 0 && this.overContent(c) ? OVER_CONTENT : 1;
+      c.face.opacity = this.overlayOpacity * (lead ? 1 : 0.72) * dim;
       (c.group.children[0] as Mesh<ShapeGeometry, MeshBasicMaterial>).material.opacity =
-        this.overlayOpacity * 0.28;
+        this.overlayOpacity * 0.28 * dim;
       c.group.scale.setScalar(lead ? 1.12 : 1);
     }
     this.overlayScene.visible = this.overlayOpacity > 0.01;
@@ -258,6 +270,14 @@ export class Navigation {
   }
 
   // -- Chevrons ------------------------------------------------------------
+
+  /** Whether a chevron is drawn on top of a facade's content panel. */
+  private overContent(c: Chevron): boolean {
+    const p = c.group.getWorldPosition(this.scratch).project(this.overlayCamera);
+    this.raycaster.setFromCamera(this.ndc.set(p.x, p.y), this.o.stage.camera);
+    const [first] = this.raycaster.intersectObjects(this.o.city.pickables, false);
+    return first?.object.userData.panel === true;
+  }
 
   private clearChevrons() {
     for (const c of this.chevrons) {
@@ -334,6 +354,7 @@ export class Navigation {
     const points = path.slice(1).map((id) => g.nodes[id]);
     void this.o.rig.glideThrough(points, look).then(() => {
       this.moving = false;
+      if (!this.enabled) return; // halted by an exit
       this.node = path[path.length - 1];
       this.buildChevrons();
       this.o.onArrive(this.node);

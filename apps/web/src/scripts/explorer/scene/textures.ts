@@ -3,16 +3,7 @@
 // looks the same.
 
 import { CanvasTexture, Color, RepeatWrapping, SRGBColorSpace } from 'three';
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { seededRandom } from '../../../lib/explorer/math';
 
 /** Tileable value noise: a coarse random grid sampled with wrap-around and smooth interpolation. */
 function valueNoise(size: number, cells: number, random: () => number): Float32Array {
@@ -89,7 +80,7 @@ const mix = (
 /** Asphalt: fine aggregate grain over broad patch tones. Tiles every 4 m. */
 export function asphaltTexture(base: string, anisotropy: number): CanvasTexture {
   const size = 256;
-  const random = mulberry32(11);
+  const random = seededRandom(11);
   const patches = valueNoise(size, 4, random);
   const mottle = valueNoise(size, 16, random);
   const c = rgb(base);
@@ -107,7 +98,7 @@ export function asphaltTexture(base: string, anisotropy: number): CanvasTexture 
 /** Concrete pavers on a 0.6 m grid with grout lines. The texture spans 2.4 m (4 x 4 pavers). */
 export function pavingTexture(base: string, anisotropy: number): CanvasTexture {
   const size = 256;
-  const random = mulberry32(23);
+  const random = seededRandom(23);
   const stone = valueNoise(size, 8, random);
   const tints = Array.from({ length: 16 }, () => 0.96 + random() * 0.07);
   const c = rgb(base);
@@ -128,7 +119,7 @@ export function pavingTexture(base: string, anisotropy: number): CanvasTexture {
 /** Lawn: two-tone mottled green with a pair of mower stripes. Spans 8 m. */
 export function lawnTexture([light, dark]: [string, string], anisotropy: number): CanvasTexture {
   const size = 256;
-  const random = mulberry32(37);
+  const random = seededRandom(37);
   const blotch = valueNoise(size, 6, random);
   const fine = valueNoise(size, 32, random);
   const a = rgb(light);

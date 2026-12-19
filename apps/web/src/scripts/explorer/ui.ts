@@ -20,10 +20,6 @@ export function showToast(message: string) {
 
 let closeHint: (() => void) | null = null;
 
-export function hintOpen(): boolean {
-  return closeHint !== null;
-}
-
 /** Opens the hint above the figure; `onExplore` runs when its button is pressed. */
 export function openHint(
   figure: HTMLElement,

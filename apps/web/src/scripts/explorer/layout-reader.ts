@@ -1,7 +1,10 @@
-// Reads the live page into BoxNode trees (lib/explorer/types.ts), the only
-// place the planning step touches the DOM. Rects are in document px; the
-// fixed nav is read at scroll 0. `elements[id]` maps nodes back to elements
-// for rasterising and for the exit scroll.
+// Reads the live page (the fixed nav, <main> and its footer) into BoxNode
+// trees and hands them to block selection (lib/explorer/blocks.ts); the only
+// place planning touches the DOM. Rects are in document px, except the fixed
+// nav's, which are viewport px (its place at scroll 0). Other fixed elements
+// are overlays and are skipped; sticky ones are measured where they sit in
+// the flow. `elements[id]` maps nodes back to elements for rasterising and
+// for the exit scroll.
 
 import { selectBlocks, type PageRoots } from '../../lib/explorer/blocks';
 import type { BlockSpec, BoxNode } from '../../lib/explorer/types';
@@ -9,6 +12,7 @@ import type { BlockSpec, BoxNode } from '../../lib/explorer/types';
 const SKIP =
   '[data-explorer-skip], [data-explorer-ui], script, style, template, noscript, link, meta';
 const LEAF = new Set(['svg', 'canvas', 'img', 'picture', 'video', 'iframe', 'pre']);
+/** Past this many nodes, elements are still read but not descended into. */
 const MAX_NODES = 4000;
 
 export interface PageReading {
@@ -66,6 +70,18 @@ function labelOf(el: Element): string | undefined {
   return best?.text ? clip(best.text, 60) : undefined;
 }
 
+/** Runs `read` with a sticky element unstuck, so it and its subtree are measured where the flow puts them. */
+function unstuck<T>(el: HTMLElement, read: () => T): T {
+  const previous = el.style.getPropertyValue('position');
+  const priority = el.style.getPropertyPriority('position');
+  el.style.setProperty('position', 'relative', 'important');
+  try {
+    return read();
+  } finally {
+    el.style.setProperty('position', previous, priority);
+  }
+}
+
 class Reader {
   elements: Element[] = [];
   private pageBg: string;
@@ -75,10 +91,17 @@ class Reader {
   }
 
   read(el: Element, fixed = false): BoxNode | null {
-    if (this.elements.length >= MAX_NODES || el.matches(SKIP)) return null;
+    if (el.matches(SKIP)) return null;
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0)
       return null;
+    if (!fixed && style.position === 'fixed') return null;
+    if (style.position === 'sticky' && el instanceof HTMLElement)
+      return unstuck(el, () => this.readBox(el, style, fixed));
+    return this.readBox(el, style, fixed);
+  }
+
+  private readBox(el: Element, style: CSSStyleDeclaration, fixed: boolean): BoxNode | null {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
 
@@ -115,9 +138,9 @@ class Reader {
         label = value;
       },
     });
-    if (!LEAF.has(node.tag)) {
+    if (!LEAF.has(node.tag) && this.elements.length < MAX_NODES) {
       for (const child of el.children) {
-        const c = this.read(child);
+        const c = this.read(child, fixed);
         if (c) node.children.push(c);
       }
     }

@@ -107,10 +107,9 @@ export class Stage {
     this.invalidate();
   }
 
-  addTicker(ticker: Ticker): () => void {
+  addTicker(ticker: Ticker) {
     this.tickers.add(ticker);
     this.invalidate();
-    return () => this.tickers.delete(ticker);
   }
 
   /** Requests a frame. */

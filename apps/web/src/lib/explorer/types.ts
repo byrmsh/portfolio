@@ -61,6 +61,12 @@ export function blockPageRect(block: BlockSpec): Rect {
   };
 }
 
+/** The crop of a block on the page while it is scrolled to `scrollY`: the fixed nav moves with the scroll. */
+export function liveBlockRect(block: BlockSpec, scrollY: number): Rect {
+  const r = blockPageRect(block);
+  return block.fixed ? { ...r, y: r.y + scrollY } : r;
+}
+
 export interface Building {
   id: number;
   blockId: string;

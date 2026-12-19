@@ -6,9 +6,17 @@
 // origin and the canvas is never tainted.
 //
 // A split block (a long article) is rasterised once as a whole element and
-// cropped into its chunks; a chunk is never rasterised on its own.
+// cropped into its chunks; a chunk is never rasterised on its own. Resolution
+// is budgeted per chunk (each chunk is one texture), and the whole-element
+// canvas is kept under the browsers' canvas limits.
+//
+// Lazy images below the fold are loaded first, and images mid fade-in
+// (FadeImage) are drawn at full opacity, so no facade shows a blank picture.
+// Everything modern-screenshot produces is a data: URL (no blob:, no workers),
+// which the site's CSP (img-src 'self' data: https:) allows.
 
 import { createContext, destroyContext, domToCanvas, type Context } from 'modern-screenshot';
+import { MAX_BLOCK_H } from '../../../lib/explorer/constants';
 import type { BlockSpec } from '../../../lib/explorer/types';
 
 export interface RasterOptions {
@@ -19,6 +27,29 @@ export interface RasterOptions {
   /** Fill behind blocks that have no background of their own. */
   pageBg: string;
   placeholder: string;
+}
+
+/** iOS Safari refuses canvases above 16,777,216 px; keep a margin. */
+const CANVAS_MAX_PX = 16e6;
+/** Longest canvas side every engine accepts. */
+const CANVAS_MAX_SIDE = 32000;
+const IMAGE_WAIT_MS = 3000;
+
+/** Loads the element's lazy images and waits (briefly) for them to decode. */
+async function settleImages(el: Element) {
+  const images = [...el.querySelectorAll('img')];
+  for (const img of images) if (img.loading === 'lazy') img.loading = 'eager';
+  const loads = images.filter((img) => !img.complete).map((img) => img.decode().catch(() => {}));
+  await Promise.race([Promise.all(loads), new Promise((r) => setTimeout(r, IMAGE_WAIT_MS))]);
+}
+
+/** In the clone only: images mid fade-in are drawn as they will look once loaded. */
+function unfade(node: Node) {
+  if (node instanceof HTMLImageElement && node.classList.contains('fade-image-img')) {
+    node.style.setProperty('opacity', '1');
+    node.style.setProperty('filter', 'none');
+    node.style.setProperty('transform', 'none');
+  }
 }
 
 interface Whole {
@@ -38,12 +69,17 @@ export class Rasterizer {
 
   constructor(private readonly options: RasterOptions) {}
 
+  /** Texels per CSS px for an element w x h px: the chunk budget, then the whole-canvas limits. */
   private scaleFor(w: number, h: number): number {
     const { scale, maxPixels, maxTexture } = this.options;
-    return Math.max(
+    w = Math.max(1, w);
+    h = Math.max(1, h);
+    const chunkH = Math.min(h, MAX_BLOCK_H * 1.4);
+    const perChunk = Math.max(
       0.5,
-      Math.min(scale, Math.sqrt(maxPixels / Math.max(1, w * h)), maxTexture / Math.max(1, w)),
+      Math.min(scale, Math.sqrt(maxPixels / (w * chunkH)), maxTexture / w, maxTexture / chunkH),
     );
+    return Math.min(perChunk, Math.sqrt(CANVAS_MAX_PX / (w * h)), CANVAS_MAX_SIDE / h);
   }
 
   private contextFor(el: Element): Promise<Context> {
@@ -63,6 +99,7 @@ export class Rasterizer {
       },
       fetch: { placeholderImage: this.options.placeholder },
       features: { copyScrollbar: false },
+      onCloneEachNode: unfade,
       drawImageInterval: 20,
     });
     return this.context;
@@ -77,6 +114,8 @@ export class Rasterizer {
 
   private renderElement(el: Element, background: string | null): Promise<Whole> {
     return this.serial(async () => {
+      if (this.closed) throw new Error('aborted');
+      await settleImages(el);
       if (this.closed) throw new Error('aborted');
       const context = await this.contextFor(el);
       const rect = el.getBoundingClientRect();

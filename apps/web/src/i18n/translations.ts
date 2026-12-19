@@ -176,7 +176,6 @@ const enTranslations = {
     hint: 'Drag me onto any card to walk this page as a street.',
     explore_here: 'Explore from here',
     drop_here: 'Drop to step in',
-    loading: 'Building the street',
     dialog: 'Street view of this page',
     back: 'Back to page',
     compass: 'Face north',

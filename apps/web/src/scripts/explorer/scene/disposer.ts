@@ -21,8 +21,16 @@ export class Disposer {
     return this.disposed;
   }
 
+  /**
+   * Disposes `item` with the session. A texture drawn from a canvas also has
+   * that canvas freed (width = height = 0), uploaded to the GPU or not.
+   */
   track<T extends Disposable>(item: T): T {
-    this.items.push(() => item.dispose());
+    this.items.push(() => {
+      item.dispose();
+      const image: unknown = (item as { image?: unknown }).image;
+      if (image instanceof HTMLCanvasElement) image.width = image.height = 0;
+    });
     return item;
   }
 

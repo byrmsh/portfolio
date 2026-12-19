@@ -14,17 +14,27 @@ function loadDrag(): Promise<DragModule> {
   return dragModule;
 }
 
-export function initExplorer() {
-  const figure = document.querySelector<HTMLButtonElement>('[data-explorer-figure]');
-  if (!figure || figure.dataset.armed) return;
-  figure.dataset.armed = '1';
-  document.documentElement.classList.add('explorer-on');
-  // Reloading while the street was open lands on the entry the visit pushed; that street is gone.
+/**
+ * A reload, or a return from the back/forward cache, can land on the history
+ * entry a street visit pushed; that street is gone, so the entry becomes a
+ * plain page entry again.
+ */
+function dropStaleEntry() {
   const state: unknown = history.state;
   if (state && typeof state === 'object' && 'explorer' in state) {
     const { explorer: _stale, ...rest } = state as Record<string, unknown>;
     history.replaceState(Object.keys(rest).length ? rest : null, '');
   }
+}
+
+export function initExplorer() {
+  const figure = document.querySelector<HTMLButtonElement>('[data-explorer-figure]');
+  if (!figure || figure.dataset.armed) return;
+  figure.dataset.armed = '1';
+  document.documentElement.classList.add('explorer-on');
+  dropStaleEntry();
+  // Restored from the back/forward cache after leaving while the street was open.
+  window.addEventListener('pageshow', (event) => event.persisted && dropStaleEntry());
 
   const warm = () => void loadDrag().catch(() => {});
   figure.addEventListener('pointerenter', warm, { once: true });

@@ -6,8 +6,19 @@
 import './drag.css';
 import { edgeSpeed } from '../../lib/explorer/autoscroll';
 import { blockAtPoint } from '../../lib/explorer/blocks';
+import {
+  carryStep,
+  LONG_PRESS_MS,
+  type CarryEvent,
+  type CarryState,
+} from '../../lib/explorer/carry';
 import { planCity } from '../../lib/explorer/city';
-import type { BlockSpec, ExplorerEntry, Rect } from '../../lib/explorer/types';
+import {
+  liveBlockRect,
+  type BlockSpec,
+  type ExplorerEntry,
+  type Rect,
+} from '../../lib/explorer/types';
 import { DropOverlay } from './drop-overlay';
 import { readLabels } from './labels';
 import { readPage, type PageReading } from './layout-reader';
@@ -25,20 +36,30 @@ function loadSession(): Promise<SessionModule> {
   return sessionModule;
 }
 
-const MOUSE_SLOP = 4;
-const TOUCH_SLOP = 8;
-const LONG_PRESS_MS = 250;
 const DROP_REACH = 36;
 
 let carrying: Carry | null = null;
 let entering = false;
-let suppressClickUntil = 0;
 
-/** Where a block is on the page right now; the fixed nav moves with the scroll. */
-function liveRect(block: BlockSpec): Rect {
-  const y = block.rect.y + block.crop.y0 + (block.fixed ? window.scrollY : 0);
-  return { x: block.rect.x, y, w: block.rect.w, h: block.crop.y1 - block.crop.y0 };
+/** Swallows the click that ends a drag (it would open the hint), once. */
+function swallowNextClick() {
+  const controller = new AbortController();
+  const { signal } = controller;
+  window.addEventListener(
+    'click',
+    (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      controller.abort();
+    },
+    { capture: true, signal },
+  );
+  // No click came (the pointer was released elsewhere): the next press clears it.
+  window.addEventListener('pointerdown', () => controller.abort(), { capture: true, signal });
 }
+
+/** Where a block is on the page right now. */
+const liveRect = (block: BlockSpec): Rect => liveBlockRect(block, window.scrollY);
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -129,8 +150,9 @@ class Ghost {
 }
 
 class Carry {
-  private state: 'pending' | 'dragging' | 'done' = 'pending';
+  private state: CarryState = 'pending';
   private readonly controller = new AbortController();
+  private readonly pointerId: number;
   private readonly startX: number;
   private readonly startY: number;
   private x: number;
@@ -139,6 +161,8 @@ class Carry {
   private longPress = 0;
   private raf = 0;
   private lastFrame = 0;
+  /** Sub-pixel auto-scroll carried between frames, so slow speeds still move. */
+  private scrollCarry = 0;
   private reading: PageReading | null = null;
   private overlay: DropOverlay | null = null;
   private ghost: Ghost | null = null;
@@ -148,43 +172,53 @@ class Carry {
     private readonly figure: HTMLButtonElement,
     event: PointerEvent,
   ) {
+    this.pointerId = event.pointerId;
     this.startX = this.x = event.clientX;
     this.startY = this.y = event.clientY;
     this.coarse = event.pointerType === 'touch';
     const { signal } = this.controller;
     figure.addEventListener('pointermove', (e) => this.onMove(e), { signal });
-    figure.addEventListener('pointerup', () => this.onUp(), { signal });
-    figure.addEventListener('pointercancel', () => this.cancel(), { signal });
-    figure.addEventListener('lostpointercapture', () => this.state !== 'done' && this.onUp(), {
+    const up = () => this.step({ type: 'up', overTarget: !!this.target });
+    figure.addEventListener('pointerup', up, { signal });
+    figure.addEventListener('pointercancel', () => this.step({ type: 'cancel' }), { signal });
+    figure.addEventListener('lostpointercapture', up, { signal });
+    window.addEventListener('keydown', (e) => e.key === 'Escape' && this.step({ type: 'cancel' }), {
       signal,
     });
-    window.addEventListener('keydown', (e) => e.key === 'Escape' && this.cancel(), { signal });
     if (this.coarse) {
-      this.longPress = window.setTimeout(() => this.begin(), LONG_PRESS_MS);
+      this.longPress = window.setTimeout(() => this.step({ type: 'longpress' }), LONG_PRESS_MS);
     }
+  }
+
+  /** Feeds the gesture state machine (lib/explorer/carry.ts) and runs what it decides. */
+  private step(event: CarryEvent) {
+    const { state, action } = carryStep(this.state, event);
+    this.state = state;
+    if (action === 'begin') this.begin();
+    else if (action === 'abandon') this.abandon();
+    else if (action === 'drop') void this.drop(this.target!);
+    else if (action === 'cancel') this.cancel();
   }
 
   private onMove(event: PointerEvent) {
     this.x = event.clientX;
     this.y = event.clientY;
-    const moved = Math.hypot(this.x - this.startX, this.y - this.startY);
-    if (this.state === 'pending') {
-      if (this.coarse && moved > TOUCH_SLOP) this.abandon();
-      else if (!this.coarse && moved > MOUSE_SLOP) this.begin();
+    if (this.state === 'dragging') {
+      this.track(event.timeStamp);
       return;
     }
-    if (this.state === 'dragging') this.track(event.timeStamp);
+    const distance = Math.hypot(this.x - this.startX, this.y - this.startY);
+    this.step({ type: 'move', distance, coarse: this.coarse });
   }
 
   private begin() {
-    if (this.state !== 'pending') return;
     window.clearTimeout(this.longPress);
     const reading = readPage();
     if (!reading?.blocks.length) {
+      this.state = 'done';
       this.abandon();
       return;
     }
-    this.state = 'dragging';
     this.reading = reading;
     dismissHint();
     void loadSession().catch(() => {});
@@ -211,9 +245,13 @@ class Carry {
     this.lastFrame = t;
     const speed = edgeSpeed(this.y, window.innerHeight, { coarse: this.coarse });
     if (speed && dt) {
-      window.scrollBy({ top: speed * dt, behavior: 'instant' });
+      this.scrollCarry += speed * dt;
+      const whole = Math.trunc(this.scrollCarry);
+      this.scrollCarry -= whole;
+      if (whole) window.scrollBy({ top: whole, behavior: 'instant' });
       this.track(t);
     } else {
+      this.scrollCarry = 0;
       this.ghost?.settle();
     }
     this.raf = requestAnimationFrame((next) => this.frame(next));
@@ -237,38 +275,27 @@ class Carry {
     this.ghost?.setTargeted(!!this.target);
   }
 
-  private onUp() {
-    if (this.state === 'pending') {
-      this.abandon();
-      return;
-    }
-    if (this.state !== 'dragging') return;
-    if (this.target) void this.drop(this.target);
-    else this.cancel();
-  }
-
+  /** Ends a drag: listeners, overlay and pointer capture go, and the closing click is swallowed. */
   private cleanup() {
-    this.state = 'done';
     window.clearTimeout(this.longPress);
     cancelAnimationFrame(this.raf);
     this.controller.abort();
     this.overlay?.destroy();
     document.documentElement.classList.remove('explorer-dragging');
-    suppressClickUntil = performance.now() + 500;
+    if (this.figure.hasPointerCapture(this.pointerId))
+      this.figure.releasePointerCapture(this.pointerId);
+    swallowNextClick();
     if (carrying === this) carrying = null;
   }
 
   /** Released before a drag began: leave it to the click handler. */
   private abandon() {
-    this.state = 'done';
     window.clearTimeout(this.longPress);
     this.controller.abort();
     if (carrying === this) carrying = null;
   }
 
-  cancel() {
-    if (this.state === 'pending') return this.abandon();
-    if (this.state !== 'dragging') return;
+  private cancel() {
     this.cleanup();
     const ghost = this.ghost;
     void (ghost ? ghost.flyTo(this.figure.getBoundingClientRect()) : Promise.resolve()).then(() => {
@@ -312,13 +339,7 @@ async function enter(figure: HTMLButtonElement, reading: PageReading, block: Blo
         vh: window.innerHeight,
       },
     };
-    let session: SessionModule;
-    try {
-      session = await loadSession();
-    } catch (error) {
-      showToast(labels.load_failed);
-      throw error;
-    }
+    const session = await loadSession();
     await session.enterExplorer(entry, { elements: reading.elements, labels, figure });
   } catch (error) {
     if (error instanceof Error && error.message === 'no-webgl') showToast(labels.no_webgl);
@@ -338,12 +359,11 @@ export function pressFigure(figure: HTMLButtonElement, event: PointerEvent) {
   carrying = new Carry(figure, event);
 }
 
-/** Called by bootstrap.ts on click: opens the hint, unless the click ended a drag. */
+/** Called by bootstrap.ts on click (a click that ended a drag never gets here): opens the hint. */
 export function clickFigure(figure: HTMLButtonElement, event: MouseEvent) {
-  if (performance.now() < suppressClickUntil || carrying || entering) {
-    event.preventDefault();
+  // Also while the street is opening or open: the hint must not appear over it.
+  if (carrying || entering || document.documentElement.classList.contains('explorer-active'))
     return;
-  }
   const labels = readLabels();
   void loadSession().catch(() => {});
   openHint(

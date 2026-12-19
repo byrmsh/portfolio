@@ -229,8 +229,12 @@
   }
 }
 
+/* Reduced motion: no dive, the page and the street cross-fade (plan R2.5). */
 @media (prefers-reduced-motion: reduce) {
-  .explorer-canvas,
+  .explorer-canvas {
+    transition-duration: 0.25s;
+  }
+
   .explorer-hud > * {
     transition-duration: 0.01s;
   }

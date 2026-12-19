@@ -6,7 +6,6 @@ export interface ExplorerLabels {
   hint: string;
   explore_here: string;
   drop_here: string;
-  loading: string;
   dialog: string;
   back: string;
   compass: string;

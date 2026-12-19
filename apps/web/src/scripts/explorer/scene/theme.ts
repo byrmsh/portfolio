@@ -51,7 +51,7 @@ const night: Omit<Palette, 'pageBg'> = {
   // Blue hour rather than pitch black: the street stays legible and the facades glow.
   sky: { zenith: '#0b1430', horizon: '#2a3552', glow: '#3a4670' },
   fog: { color: '#262f47', near: 45, far: 320 },
-  hemi: { sky: '#a3adc8', ground: '#3a4036', intensity: 2.6 },
+  hemi: { sky: '#b6bac8', ground: '#3e423a', intensity: 2.6 },
   sun: { color: '#d6defa', intensity: 1.7, direction: [0.45, 0.72, 0.53] },
   asphalt: '#2b2c33',
   paving: '#4b4c55',
@@ -59,7 +59,7 @@ const night: Omit<Palette, 'pageBg'> = {
   marking: '#c3c3ca',
   markingOpacity: 0.6,
   lawn: ['#34503c', '#2b4433'],
-  walls: ['#4a4c56', '#52494a', '#44504a', '#4f4a56', '#46505c', '#504c47'],
+  walls: ['#62646d', '#6b6061', '#5c6862', '#67626e', '#5e6873', '#68645e'],
   frame: '#16161a',
   roof: '#2e2f38',
   glass: '#f3cf8e',

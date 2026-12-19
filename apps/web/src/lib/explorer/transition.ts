@@ -5,15 +5,8 @@
 // camera never rolls. Yaw 0 looks north (-Z); pitch -PI/2 looks straight
 // down, where screen-up is north, i.e. the top of the page.
 
-import {
-  EYE_HEIGHT_M,
-  PAGE_FOV,
-  PITCH_LIMIT,
-  PLINTH_M,
-  PX_TO_M,
-  SIDEWALK_M,
-  ROAD_M,
-} from './constants';
+import { EYE_HEIGHT_M, PAGE_FOV, PITCH_LIMIT, PLINTH_M, PX_TO_M } from './constants';
+import { clamp, clamp01 } from './math';
 import type { Building, Rect } from './types';
 
 export interface Vec3 {
@@ -44,8 +37,6 @@ export interface PageMap {
 
 const DEG = Math.PI / 180;
 
-export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-export const clamp01 = (v: number) => clamp(v, 0, 1);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export function smoothstep(e0: number, e1: number, x: number): number {
@@ -143,9 +134,6 @@ export function facadeFocus(b: Building): Vec3 {
     z: b.zFront,
   };
 }
-
-/** Distance from a facade to its checkpoint on the avenue centreline. */
-export const FACADE_STANDOFF = SIDEWALK_M + ROAD_M / 2;
 
 function bezier(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const s = 1 - t;

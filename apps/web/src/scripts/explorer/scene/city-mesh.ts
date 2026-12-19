@@ -36,11 +36,12 @@ import {
   type PageMap,
 } from '../../../lib/explorer/transition';
 import {
-  blockPageRect,
+  liveBlockRect,
   type BlockSpec,
   type Building,
   type CityPlan,
 } from '../../../lib/explorer/types';
+import { seededRandom } from '../../../lib/explorer/math';
 import type { Disposer } from './disposer';
 import { pavingTexture } from './textures';
 import type { Palette } from './theme';
@@ -137,7 +138,7 @@ function upperWindows(b: Building): { x: number; y: number; z: number; side: -1 
  * daylight, self-lit (most of them, warm) at night.
  */
 function windowGeometry(b: Building, palette: Palette): BufferGeometry {
-  const random = seeded(b.id * 7919 + 13);
+  const random = seededRandom(b.id * 7919 + 13);
   const glass = new Color(palette.glass);
   const dark = new Color(palette.glassDark);
   const parts = upperWindows(b).map((w) => {
@@ -152,13 +153,6 @@ function windowGeometry(b: Building, palette: Palette): BufferGeometry {
   const merged = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return merged!;
-}
-
-function seeded(seed: number) {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  };
 }
 
 /** A CSS colour as an opaque three.js colour, compositing translucent ones over the page. */
@@ -251,6 +245,7 @@ export class CityMesh {
       const panel = new Mesh(geometry, material);
       panel.renderOrder = 2;
       panel.userData.buildingId = building.id;
+      panel.userData.panel = true;
       const pivot = new Group();
       pivot.add(panel);
 
@@ -346,9 +341,8 @@ export class CityMesh {
     for (const view of this.views) {
       const { building: b, block, body, pivot, delay } = view;
       const s = tileState(u, delay);
-      const page = blockPageRect(block);
-      const pageY = page.y + (block.fixed ? this.scrollY : 0);
-      const flat = pageToWorld(this.map, page.x + page.w / 2, pageY + page.h);
+      const page = liveBlockRect(block, this.scrollY);
+      const flat = pageToWorld(this.map, page.x + page.w / 2, page.y + page.h);
       const cx = (b.x0 + b.x1) / 2;
       const rise = Math.max(1e-4, s.rise);
       pivot.position.set(

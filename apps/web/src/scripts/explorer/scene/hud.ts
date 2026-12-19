@@ -1,7 +1,8 @@
 // The 3D view's overlay: the exit button, a compass, the place you are at,
 // a short help line and a live region for screen readers. It is the modal
 // dialog root (focus is moved in and trapped) and carries the test hooks
-// data-explorer-state and data-explorer-node.
+// data-explorer-state and data-explorer-node. While the street is loading or
+// being left it is inert: invisible, unclickable and hidden from assistive tech.
 //
 // Extension point (slice 1): `slots.panel` is an empty bottom-right container
 // for the guess-game panel. Mount into it; the HUD lays it out and removes
@@ -51,6 +52,7 @@ export class Hud {
     root.setAttribute('data-explorer-ui', '');
     root.setAttribute('data-no-gravity', '');
     root.tabIndex = -1;
+    root.inert = true;
     this.root = root;
 
     this.exitButton = document.createElement('button');
@@ -92,6 +94,7 @@ export class Hud {
 
   setState(state: HudState) {
     this.root.dataset.explorerState = state;
+    this.root.inert = state === 'loading' || state === 'exiting';
   }
 
   setNode(id: number) {
@@ -104,12 +107,17 @@ export class Hud {
     this.needle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
   }
 
+  /** The place chip; follows the view as it turns. */
   setPlace(label: string) {
     const text = label ? format(this.labels.near, { label }) : '';
     if (this.place.textContent === text) return;
     this.place.textContent = text;
     this.place.hidden = !text;
-    this.live.textContent = text;
+  }
+
+  /** Tells screen readers where the visitor arrived; called once per checkpoint. */
+  announce(label: string) {
+    this.live.textContent = label ? format(this.labels.near, { label }) : '';
   }
 
   showHelp() {

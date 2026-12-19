@@ -167,25 +167,27 @@ export function selectBlocks(roots: PageRoots, options: SelectOptions = {}): Blo
   const maxH = options.maxBlockHeight ?? MAX_BLOCK_H;
   const cap = options.maxBuildings ?? MAX_BUILDINGS;
 
-  let picked = dropNested(collect(roots.main));
-  // Keep the largest blocks when the page would make too many buildings.
-  const chunksOf = (p: Picked) => Math.max(1, Math.ceil(p.node.rect.h / maxH));
-  const reserved = (roots.nav ? 1 : 0) + (roots.footer ? 1 : 0);
-  picked.sort((a, b) => area(b.node.rect) - area(a.node.rect));
-  let budget = cap - reserved;
-  picked = picked.filter((p) => {
-    const n = chunksOf(p);
-    if (n > budget) return false;
-    budget -= n;
-    return true;
-  });
-
-  const all: Picked[] = [...picked];
-  if (roots.nav && !tooSmall(roots.nav.rect)) all.push({ node: roots.nav, kind: 'nav' });
+  const picked = dropNested(collect(roots.main));
+  const fixed: Picked[] = [];
+  if (roots.nav && !tooSmall(roots.nav.rect)) fixed.push({ node: roots.nav, kind: 'nav' });
   if (roots.footer && !tooSmall(roots.footer.rect))
-    all.push({ node: roots.footer, kind: 'footer' });
-  all.sort((a, b) => a.node.rect.y - b.node.rect.y || a.node.rect.x - b.node.rect.x);
-  return all.flatMap((p) => toBlocks(p, maxH));
+    fixed.push({ node: roots.footer, kind: 'footer' });
+
+  // Too many buildings: keep the largest blocks, counting the chunks each one
+  // really splits into. The largest (the article on a post) is always kept.
+  picked.sort((a, b) => area(b.node.rect) - area(a.node.rect));
+  let budget = cap - fixed.length;
+  const kept: { p: Picked; blocks: BlockSpec[] }[] = [];
+  picked.forEach((p, i) => {
+    const blocks = toBlocks(p, maxH);
+    if (i > 0 && blocks.length > budget) return;
+    budget -= blocks.length;
+    kept.push({ p, blocks });
+  });
+  for (const p of fixed) kept.push({ p, blocks: toBlocks(p, maxH) });
+
+  kept.sort((a, b) => a.p.node.rect.y - b.p.node.rect.y || a.p.node.rect.x - b.p.node.rect.x);
+  return kept.flatMap((k) => k.blocks);
 }
 
 /**

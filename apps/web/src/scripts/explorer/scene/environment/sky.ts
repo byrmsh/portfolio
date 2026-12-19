@@ -15,6 +15,7 @@ import {
   Vector3,
 } from 'three';
 import type { LayerFactory } from './index';
+import { seededRandom } from '../../../../lib/explorer/math';
 
 const vertexShader = /* glsl */ `
   varying vec3 vDir;
@@ -71,10 +72,7 @@ export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
   scene.background = new Color(palette.fog.color);
 
   if (palette.night) {
-    const random = (() => {
-      let s = 7;
-      return () => (s = (s * 16807) % 2147483647) / 2147483647;
-    })();
+    const random = seededRandom(7);
     const positions: number[] = [];
     for (let i = 0; i < 700; i++) {
       const theta = random() * Math.PI * 2;

@@ -8,11 +8,12 @@
 // and a lost WebGL context. The session owns one history entry
 // ({ explorer: 1 }) so browser back leaves the street rather than the page.
 
+import { clamp } from '../../../lib/explorer/math';
 import { EYE_FOV, FOV_MAX } from '../../../lib/explorer/constants';
 import { buildingInView } from '../../../lib/explorer/city';
+import { planExit, type ExitReason, type SessionState } from '../../../lib/explorer/lifecycle';
 import { frontNodeOf, nearestNode } from '../../../lib/explorer/streets';
 import {
-  clamp,
   divePose,
   eyeFov,
   facadeFocus,
@@ -27,6 +28,7 @@ import {
 } from '../../../lib/explorer/transition';
 import {
   blockPageRect,
+  liveBlockRect,
   type BlockSpec,
   type Building,
   type ExplorerEntry,
@@ -53,13 +55,11 @@ export interface SessionContext {
   figure: HTMLElement;
 }
 
-type State = 'loading' | 'entering' | 'active' | 'exiting' | 'closed';
-type ExitReason = 'button' | 'escape' | 'popstate' | 'pagehide' | 'lost';
-
 const ENTER_S = 2.4;
 const EXIT_S = 1.7;
-const REDUCED_S = 0.25;
+/** Canvas cross-fade (hud.css): 200 ms before the dive, 250 ms as the whole reduced-motion transition. */
 const FADE_MS = 200;
+const REDUCED_FADE_MS = 250;
 /** Blocks rasterised before the transition starts: the viewport, the drop and its neighbours. */
 const FIRST_BATCH = 10;
 const FIRST_BATCH_TIMEOUT_MS = 6000;
@@ -70,10 +70,6 @@ const PLACEHOLDER =
   );
 
 let current: Session | null = null;
-
-export function isExplorerOpen(): boolean {
-  return current !== null;
-}
 
 /**
  * Opens the street at `entry.buildingId`. Resolves once the transition has
@@ -87,7 +83,9 @@ export async function enterExplorer(entry: ExplorerEntry, ctx: SessionContext): 
   try {
     await session.open();
   } catch (error) {
-    session.close();
+    // Only a session that never covered the page is torn down here; one that
+    // did is already on its way out through exit().
+    if (session.isLoading) session.close();
     throw error;
   }
 }
@@ -101,7 +99,9 @@ const idle = () =>
   );
 
 class Session {
-  private state: State = 'loading';
+  private state: SessionState = 'loading';
+  /** Transition progress (0 = flat page, 1 = street), as last drawn. */
+  private progress = 0;
   private readonly disposer = new Disposer();
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly quality: Quality = detectQuality();
@@ -118,6 +118,8 @@ class Session {
   /** True once the canvas has covered the page; focus returns to the figure on close. */
   private covered = false;
   private readonly savedRestoration: ScrollRestoration = history.scrollRestoration;
+  /** Page elements made inert while the street is open, to be given back. */
+  private inerted: HTMLElement[] = [];
   private animation: {
     from: number;
     to: number;
@@ -135,6 +137,15 @@ class Session {
     const { plan } = entry;
     this.dropBuilding = plan.buildings[entry.buildingId];
     this.map = pageMapFor(blockPageRect(this.blockOf(this.dropBuilding)), this.dropBuilding);
+  }
+
+  get isLoading(): boolean {
+    return this.state === 'loading';
+  }
+
+  /** Read through a getter so checks after an await see the live state. */
+  private get isLeaving(): boolean {
+    return this.state === 'exiting' || this.state === 'closed';
   }
 
   private blockOf(b: Building): BlockSpec {
@@ -156,7 +167,19 @@ class Session {
   async open() {
     const { plan, origin } = this.entry;
     const { disposer, quality } = this;
+    const { signal } = disposer;
     const palette = readPalette();
+    // Escape and page hide work from the first moment, loading included.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        this.exit('escape');
+      },
+      { signal },
+    );
+    window.addEventListener('pagehide', () => this.exit('pagehide'), { signal });
 
     this.stage = new Stage(disposer, quality);
     const anisotropy = Math.min(8, this.stage.maxAnisotropy);
@@ -190,7 +213,10 @@ class Session {
       city: this.city,
       disposer,
       startNode,
-      onArrive: (id) => this.hud.setNode(id),
+      onArrive: (id) => {
+        this.hud.setNode(id);
+        this.hud.announce(this.placeInView());
+      },
       onInteract: () => this.hud.hideHelp(),
     });
     this.hud.setNode(startNode);
@@ -220,37 +246,43 @@ class Session {
       Promise.all(first.map((b) => this.rasterize(b))),
       wait(FIRST_BATCH_TIMEOUT_MS),
     ]);
-    this.ensureOpen();
+    // Left while loading: exit() has already torn everything down.
+    if (this.state !== 'loading') throw new Error('aborted');
 
+    const eye = this.eyePoseAt(startNode, this.dropBuilding);
     this.takeOverPage();
+    if (this.reducedMotion) {
+      // No dive: the street, already at eye level, cross-fades in over the page.
+      this.setProgress(1);
+      this.rig.pose = { ...eye };
+      this.rig.apply(this.stage.camera);
+    }
     this.stage.renderNow();
     this.stage.canvas.classList.add('is-visible');
     this.covered = true;
     this.hud.setState('entering');
-    await wait(this.reducedMotion ? 0 : FADE_MS);
-    this.ensureOpen();
+    await wait(this.reducedMotion ? REDUCED_FADE_MS : FADE_MS);
+    // From here on an exit plays out by itself; opening just stops.
+    if (this.isLeaving) return;
 
-    const eye = this.eyePoseAt(startNode, this.dropBuilding);
-    void this.animate(
-      0,
-      1,
-      this.reducedMotion ? REDUCED_S : ENTER_S,
-      pagePose(origin, this.map),
-      eye,
-    ).then(() => {
+    const arrive = () => {
       if (this.state !== 'entering') return;
       this.state = 'active';
       this.hud.setState('active');
       this.hud.showHelp();
       this.hud.focus();
+      this.hud.announce(this.placeInView());
       this.nav.enable();
       this.stage.shadowsDirty = true;
       void this.rasterizeRest(order.slice(FIRST_BATCH));
-    });
+    };
+    if (this.reducedMotion) arrive();
+    else void this.animate(0, 1, ENTER_S, pagePose(origin, this.map), eye).then(arrive);
   }
 
-  private ensureOpen() {
-    if (this.state === 'closed' || this.state === 'exiting') throw new Error('aborted');
+  /** Label of the building the camera is looking at. */
+  private placeInView(): string {
+    return this.blockOf(this.anchorInView()).label;
   }
 
   /** Buildings by priority: on screen first (nearest the drop), then by distance from the arrival checkpoint. */
@@ -258,11 +290,10 @@ class Session {
     const { plan } = this.entry;
     const eye = plan.graph.nodes[startNode];
     const onScreen = (b: Building) => {
-      const r = blockPageRect(this.blockOf(b));
-      const y = r.y + (this.blockOf(b).fixed ? view.scrollY : 0);
+      const r = liveBlockRect(this.blockOf(b), view.scrollY);
       return (
-        y < view.scrollY + view.vh &&
-        y + r.h > view.scrollY &&
+        r.y < view.scrollY + view.vh &&
+        r.y + r.h > view.scrollY &&
         r.x < view.scrollX + view.vw &&
         r.x + r.w > view.scrollX
       );
@@ -297,39 +328,34 @@ class Session {
     }
   }
 
-  /** Covers the page: history entry, scroll lock, gravity pause, exit keys. */
+  /** Covers the page: history entry, scroll lock, gravity pause, an inert page behind the dialog. */
   private takeOverPage() {
-    const { signal } = this.disposer;
     history.scrollRestoration = 'manual';
     history.pushState({ ...(history.state ?? {}), explorer: 1 }, '');
     this.ownsHistory = true;
     document.documentElement.classList.add('explorer-active');
     pauseGravity();
     this.state = 'entering';
-    window.addEventListener(
-      'popstate',
-      () => {
-        this.ownsHistory = false;
-        this.exit('popstate');
-      },
-      { signal },
-    );
-    window.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          this.exit('escape');
-        }
-      },
-      { signal },
-    );
-    window.addEventListener('pagehide', () => this.exit('pagehide'), { signal });
+    window.addEventListener('popstate', () => this.exit('popstate'), {
+      signal: this.disposer.signal,
+    });
+    // Focus and assistive tech stay inside the street; explorer UI (HUD, toast) stays live.
+    for (const el of document.body.children) {
+      if (!(el instanceof HTMLElement) || el.inert || el.matches('[data-explorer-ui]')) continue;
+      el.inert = true;
+      this.inerted.push(el);
+    }
+  }
+
+  private releasePage() {
+    for (const el of this.inerted) el.inert = false;
+    this.inerted = [];
   }
 
   // -- Animation -----------------------------------------------------------
 
   private setProgress(u: number) {
+    this.progress = u;
     this.city.applyTransition(u);
     this.env.setTransition(u);
   }
@@ -349,14 +375,8 @@ class Session {
     if (a) {
       a.t = Math.min(1, a.t + dt / a.duration);
       const u = a.from + (a.to - a.from) * a.t;
-      if (this.reducedMotion) {
-        // A plain crossfade: the canvas fade does the work, the scene snaps.
-        this.setProgress(a.to);
-        this.rig.pose = { ...(a.to === 1 ? a.eye : a.top) };
-      } else {
-        this.setProgress(u);
-        this.rig.pose = divePose(a.top, a.eye, timeline(u).camera);
-      }
+      this.setProgress(u);
+      this.rig.pose = divePose(a.top, a.eye, timeline(u).camera);
       this.stage.shadowsDirty = true;
       if (a.t >= 1) {
         this.animation = null;
@@ -364,19 +384,14 @@ class Session {
       }
       busy = true;
     }
-    busy = this.rig.update(dt) || busy;
+    // The transition owns the camera while it plays.
+    else busy = this.rig.update(dt) || busy;
     busy = this.nav.update(dt) || busy;
     busy = this.env.update(dt, this.stage.camera) || busy;
     this.rig.apply(this.stage.camera);
     this.hud.setHeading(this.rig.pose.yaw);
     if (this.state === 'active') {
-      const b = buildingInView(
-        this.entry.plan,
-        this.rig.pose.x,
-        this.rig.pose.z,
-        this.rig.pose.yaw,
-      );
-      this.hud.setPlace(this.blockOf(b).label);
+      this.hud.setPlace(this.placeInView());
     }
     return busy;
   }
@@ -385,25 +400,38 @@ class Session {
 
   /** Leaves the street. Safe to call any number of times, from any state. */
   exit(reason: ExitReason) {
-    if (this.state === 'exiting' || this.state === 'closed') return;
-    const wasShowing = this.state === 'entering' || this.state === 'active';
+    const plan = planExit(
+      {
+        state: this.state,
+        ownsHistory: this.ownsHistory,
+        progress: this.progress,
+        reducedMotion: this.reducedMotion,
+      },
+      reason,
+    );
+    if (!plan) return;
     this.state = 'exiting';
     this.nav.disable();
+    this.rig.halt();
     this.hud.setState('exiting');
-    if (this.ownsHistory && reason !== 'popstate' && reason !== 'pagehide') {
-      this.ownsHistory = false;
-      history.back();
-    }
-    if (!wasShowing || reason === 'pagehide' || reason === 'lost') {
+    if (plan.goBack || plan.releaseHistory) this.ownsHistory = false;
+    if (plan.goBack) history.back();
+    if (plan.mode === 'close') {
       this.close();
       return;
     }
 
     // Land on the block in view, centred, with the page scrolled underneath.
-    const pose = this.rig.pose;
-    const anchor = buildingInView(this.entry.plan, pose.x, pose.z, pose.yaw);
-    const scrollY = this.scrollFor(this.blockOf(anchor));
-    window.scrollTo({ top: scrollY, left: this.entry.origin.scrollX, behavior: 'instant' });
+    // Before the dive has begun the page never moved, so it stays where it is.
+    if (this.progress > 0) {
+      const scrollY = this.scrollFor(this.blockOf(this.anchorInView()));
+      window.scrollTo({ top: scrollY, left: this.entry.origin.scrollX, behavior: 'instant' });
+    }
+    if (plan.mode === 'fade') {
+      this.animation = null;
+      this.fadeOut(this.reducedMotion ? REDUCED_FADE_MS : FADE_MS);
+      return;
+    }
     const view: Viewport = {
       scrollX: window.scrollX,
       scrollY: window.scrollY,
@@ -412,22 +440,26 @@ class Session {
     };
     this.city.setPageScroll(view.scrollY);
     // The reverse dive starts where the camera is now; landing uses the drop block's page mapping.
-    const top = pagePose(view, this.map);
-    const start = this.rig.pose;
-    const u = this.animation ? this.currentProgress() : 1;
-    void this.animate(u, 0, this.reducedMotion ? REDUCED_S : EXIT_S * Math.max(0.4, u), top, {
-      ...start,
+    const u = this.progress;
+    void this.animate(u, 0, EXIT_S * Math.max(0.4, u), pagePose(view, this.map), {
+      ...this.rig.pose,
     }).then(() => {
       this.stage.renderNow();
-      document.documentElement.classList.remove('explorer-active');
-      this.stage.canvas.classList.remove('is-visible');
-      window.setTimeout(() => this.close(), FADE_MS + 20);
+      this.fadeOut(FADE_MS);
     });
   }
 
-  private currentProgress(): number {
-    const a = this.animation!;
-    return a.from + (a.to - a.from) * a.t;
+  private anchorInView(): Building {
+    const { x, z, yaw } = this.rig.pose;
+    return buildingInView(this.entry.plan, x, z, yaw);
+  }
+
+  /** Hands the page back under the canvas, fades the canvas out, then frees everything. */
+  private fadeOut(ms: number) {
+    document.documentElement.classList.remove('explorer-active');
+    this.releasePage();
+    this.stage.canvas.classList.remove('is-visible');
+    window.setTimeout(() => this.close(), ms + 20);
   }
 
   /** Scroll that centres a block (or its chunk) in the viewport, within the page. */
@@ -457,6 +489,7 @@ class Session {
       history.back();
     }
     document.documentElement.classList.remove('explorer-active');
+    this.releasePage();
     this.disposer.dispose();
     history.scrollRestoration = this.savedRestoration;
     resumeGravity();

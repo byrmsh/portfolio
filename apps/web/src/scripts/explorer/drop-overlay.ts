@@ -3,8 +3,7 @@
 // its name. A fixed full-viewport SVG; page blocks are shifted by the scroll
 // on every update, while the fixed nav stays put.
 
-import type { BlockSpec, Rect } from '../../lib/explorer/types';
-import { blockPageRect } from '../../lib/explorer/types';
+import { liveBlockRect, type BlockSpec } from '../../lib/explorer/types';
 
 const NS = 'http://www.w3.org/2000/svg';
 const PAD = 3;
@@ -16,11 +15,6 @@ function el<K extends keyof SVGElementTagNameMap>(
   const node = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   return node;
-}
-
-/** A block as drawn: element rect for single blocks, the crop for chunks of one tall element. */
-function drawRect(block: BlockSpec): Rect {
-  return block.part.count > 1 ? blockPageRect(block) : block.rect;
 }
 
 export class DropOverlay {
@@ -90,8 +84,8 @@ export class DropOverlay {
   private placeChip() {
     const block = this.active;
     if (!block) return;
-    const r = drawRect(block);
-    const top = r.y - (block.fixed ? 0 : window.scrollY);
+    const r = liveBlockRect(block, window.scrollY);
+    const top = r.y - window.scrollY;
     const left = r.x - window.scrollX;
     // Inside the block's top edge when it is above the viewport, else just above it.
     const y = Math.max(8, top < 40 ? top + 10 : top - 34);

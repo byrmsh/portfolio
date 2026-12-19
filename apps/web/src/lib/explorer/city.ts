@@ -20,10 +20,9 @@ import {
   SIDEWALK_M,
   TARGET_ROW_M,
 } from './constants';
+import { clamp } from './math';
 import { buildStreets, type RowLayout } from './streets';
 import type { BlockSpec, Building, CityPlan, Rect } from './types';
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Blocks grouped by source element, so the chunks of one element stay in order. */
 interface Unit {

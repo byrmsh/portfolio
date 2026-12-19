@@ -4,7 +4,7 @@
 
 export const PX_TO_M = 0.01;
 
-/** Blocks smaller than this in both axes are not buildings (px). */
+/** Blocks narrower than `w` or shorter than `h` are not buildings (px). */
 export const MIN_BLOCK = { w: 96, h: 40 };
 /** Taller blocks are split into consecutive shopfronts (px). */
 export const MAX_BLOCK_H = 1200;

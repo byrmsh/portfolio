@@ -2,10 +2,10 @@
 // with inertia, smooth turns and glides between checkpoints. Orientation is
 // Euler YXZ, so it never rolls.
 
+import { clamp } from '../../../lib/explorer/math';
 import { CatmullRomCurve3, Vector3, type PerspectiveCamera } from 'three';
 import { EYE_HEIGHT_M, FOV_MAX, FOV_MIN } from '../../../lib/explorer/constants';
 import {
-  clamp,
   clampPitch,
   easeInOutCubic,
   glideDuration,
@@ -65,10 +65,6 @@ export class CameraRig {
     }
   }
 
-  get gliding(): boolean {
-    return this.glide !== null;
-  }
-
   /** Drag-to-look by a pointer delta in CSS px. */
   look(dx: number, dy: number, viewHeight: number) {
     this.turn = null;
@@ -86,6 +82,15 @@ export class CameraRig {
 
   stop() {
     this.velocity = { yaw: 0, pitch: 0 };
+  }
+
+  /** Drops every glide, turn and look inertia where it is, so the pose is the caller's again. */
+  halt() {
+    const glide = this.glide;
+    this.glide = null;
+    this.turn = null;
+    this.stop();
+    glide?.resolve();
   }
 
   zoom(factor: number) {

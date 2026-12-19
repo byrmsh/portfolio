@@ -140,6 +140,20 @@ describe('selectBlocks', () => {
     expect(blocks).toHaveLength(10);
     expect(Math.min(...blocks.map((b) => b.rect.w))).toBe(220);
   });
+
+  it('never drops the main article for small cards, counting its real chunks', () => {
+    const article = box('article', { x: 0, y: 0, w: 700, h: 9000 }, { textLength: 50 }, [
+      box('p', { x: 0, y: 0, w: 700, h: 9000 }, { textLength: 5000 }),
+    ]);
+    const cards = Array.from({ length: 12 }, (_, i) => card(800, i * 200, 300, 150));
+    const blocks = selectBlocks(
+      { main: box('div', { x: 0, y: 0, w: 1100, h: 9000 }, {}, [article, ...cards]) },
+      { maxBuildings: 10 },
+    );
+    const parts = blocks.filter((b) => b.nodeId === article.id);
+    expect(parts.length).toBe(chunkCuts(article).length + 1);
+    expect(blocks.length).toBeLessThanOrEqual(Math.max(10, parts.length));
+  });
 });
 
 describe('blockAtPoint', () => {
