@@ -1,5 +1,5 @@
-// Device tier for the 3D view: phones and tablets get a lower pixel ratio,
-// smaller shadow maps and smaller facade rasters. (The adaptive frame-time
+// Device tier for the 3D view: phones and tablets get a lower pixel ratio
+// and smaller shadow maps. (The adaptive frame-time
 // governor is slice 3.)
 
 export interface Quality {
@@ -7,10 +7,6 @@ export interface Quality {
   /** Renderer pixel-ratio cap. */
   dpr: number;
   shadowMapSize: number;
-  /** Facade raster scale cap (texels per CSS px). */
-  rasterScale: number;
-  /** Largest facade raster in pixels (canvas memory on iOS is tight). */
-  rasterPixels: number;
 }
 
 export function detectQuality(): Quality {
@@ -22,7 +18,5 @@ export function detectQuality(): Quality {
     touch,
     dpr: Math.min(window.devicePixelRatio || 1, modest ? 1.5 : 2),
     shadowMapSize: modest ? 1024 : 2048,
-    rasterScale: Math.min(Math.max(window.devicePixelRatio || 1, 1.5), modest ? 1.5 : 2),
-    rasterPixels: modest ? 6e6 : 16e6,
   };
 }

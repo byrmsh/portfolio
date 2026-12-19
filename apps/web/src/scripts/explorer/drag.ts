@@ -1,11 +1,11 @@
-// Carrying the figure onto the page (plan 2.4): pick-up, drop highlighting,
+// Carrying the figure onto the page (plan 2.4, R3.4): pick-up, the town's
+// streets lit up over the page with the drop snapping to the nearest one,
 // edge auto-scroll, drop or cancel, and the click/keyboard path through the
 // hint. Loaded on first interaction with the figure; it starts loading the
 // 3D session as soon as a drag begins so three.js arrives during the drag.
 
 import './drag.css';
 import { edgeSpeed } from '../../lib/explorer/autoscroll';
-import { blockAtPoint } from '../../lib/explorer/blocks';
 import {
   carryStep,
   LONG_PRESS_MS,
@@ -13,12 +13,8 @@ import {
   type CarryState,
 } from '../../lib/explorer/carry';
 import { planCity } from '../../lib/explorer/city';
-import {
-  liveBlockRect,
-  type BlockSpec,
-  type ExplorerEntry,
-  type Rect,
-} from '../../lib/explorer/types';
+import { nearestNodeOnPage } from '../../lib/explorer/streets';
+import type { CityPlan, ExplorerEntry } from '../../lib/explorer/types';
 import { DropOverlay } from './drop-overlay';
 import { readLabels } from './labels';
 import { readPage, type PageReading } from './layout-reader';
@@ -35,8 +31,6 @@ function loadSession(): Promise<SessionModule> {
   });
   return sessionModule;
 }
-
-const DROP_REACH = 36;
 
 let carrying: Carry | null = null;
 let entering = false;
@@ -58,8 +52,13 @@ function swallowNextClick() {
   window.addEventListener('pointerdown', () => controller.abort(), { capture: true, signal });
 }
 
-/** Where a block is on the page right now. */
-const liveRect = (block: BlockSpec): Rect => liveBlockRect(block, window.scrollY);
+/** The town for what the page shows now. */
+function planPage(reading: PageReading): CityPlan {
+  return planCity(reading.blocks, {
+    pageWidth: document.documentElement.scrollWidth,
+    pageKey: location.pathname,
+  });
+}
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -83,8 +82,8 @@ class Ghost {
     this.figure.className = 'explorer-ghost__figure';
     this.figure.dataset.pose = 'carried';
     const art = source.cloneNode(true) as SVGSVGElement;
-    art.setAttribute('width', '36');
-    art.setAttribute('height', '48');
+    art.setAttribute('width', '30');
+    art.setAttribute('height', '42');
     this.figure.append(art);
     const shadow = document.createElement('div');
     shadow.className = 'explorer-ghost__shadow';
@@ -164,9 +163,11 @@ class Carry {
   /** Sub-pixel auto-scroll carried between frames, so slow speeds still move. */
   private scrollCarry = 0;
   private reading: PageReading | null = null;
+  private plan: CityPlan | null = null;
   private overlay: DropOverlay | null = null;
   private ghost: Ghost | null = null;
-  private target: BlockSpec | null = null;
+  /** The street checkpoint a drop would land on. */
+  private target: number | null = null;
 
   constructor(
     private readonly figure: HTMLButtonElement,
@@ -178,7 +179,7 @@ class Carry {
     this.coarse = event.pointerType === 'touch';
     const { signal } = this.controller;
     figure.addEventListener('pointermove', (e) => this.onMove(e), { signal });
-    const up = () => this.step({ type: 'up', overTarget: !!this.target });
+    const up = () => this.step({ type: 'up', overTarget: this.target !== null });
     figure.addEventListener('pointerup', up, { signal });
     figure.addEventListener('pointercancel', () => this.step({ type: 'cancel' }), { signal });
     figure.addEventListener('lostpointercapture', up, { signal });
@@ -220,6 +221,7 @@ class Carry {
       return;
     }
     this.reading = reading;
+    this.plan = planPage(reading);
     dismissHint();
     void loadSession().catch(() => {});
     if (this.coarse) navigator.vibrate?.(10);
@@ -229,7 +231,7 @@ class Carry {
     this.figure.toggleAttribute('data-carried', true);
     const art = this.figure.querySelector('svg');
     if (art) this.ghost = new Ghost(art);
-    this.overlay = new DropOverlay(reading.blocks, readLabels().drop_here);
+    this.overlay = new DropOverlay(this.plan.graph);
     const { signal } = this.controller;
     // Touch: keep the page from panning or pulling to refresh under the finger.
     document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false, signal });
@@ -267,12 +269,11 @@ class Carry {
       this.y <= overOrigin.bottom + 8;
     const docX = this.x + window.scrollX;
     const docY = this.y + window.scrollY;
-    this.target = onSlot
-      ? null
-      : blockAtPoint(this.reading!.blocks, docX, docY, DROP_REACH, liveRect);
+    // Anywhere on the page snaps to the nearest street; over a block, the street beside it.
+    this.target = onSlot ? null : nearestNodeOnPage(this.plan!.graph, docX, docY);
     this.overlay?.setActive(this.target);
     this.overlay?.sync();
-    this.ghost?.setTargeted(!!this.target);
+    this.ghost?.setTargeted(this.target !== null);
   }
 
   /** Ends a drag: listeners, overlay and pointer capture go, and the closing click is swallowed. */
@@ -303,14 +304,14 @@ class Carry {
     });
   }
 
-  private async drop(block: BlockSpec) {
+  private async drop(nodeId: number) {
     this.cleanup();
     const ghost = this.ghost;
     ghost?.setPose('landing');
     ghost?.setTargeted(false);
     ghost?.setBusy(true);
     try {
-      await enter(this.figure, this.reading!, block);
+      await enter(this.figure, this.reading!, this.plan!, nodeId);
       ghost?.remove();
       this.figure.removeAttribute('data-carried');
     } catch {
@@ -321,24 +322,18 @@ class Carry {
   }
 }
 
-/** Plans the city and opens the 3D session at the block's building. */
-async function enter(figure: HTMLButtonElement, reading: PageReading, block: BlockSpec) {
+/** Opens the 3D session at a street checkpoint. */
+async function enter(
+  figure: HTMLButtonElement,
+  reading: PageReading,
+  plan: CityPlan,
+  startNode: number,
+) {
   if (entering) return;
   entering = true;
   const labels = readLabels();
   try {
-    const plan = planCity(reading.blocks);
-    const building = plan.buildings.find((b) => b.blockId === block.id) ?? plan.buildings[0];
-    const entry: ExplorerEntry = {
-      plan,
-      buildingId: building.id,
-      origin: {
-        scrollX: window.scrollX,
-        scrollY: window.scrollY,
-        vw: window.innerWidth,
-        vh: window.innerHeight,
-      },
-    };
+    const entry: ExplorerEntry = { plan, startNode };
     const session = await loadSession();
     await session.enterExplorer(entry, { elements: reading.elements, labels, figure });
   } catch (error) {
@@ -375,17 +370,16 @@ export function clickFigure(figure: HTMLButtonElement, event: MouseEvent) {
   );
 }
 
-/** The keyboard path: enter at the block nearest the middle of the viewport. */
+/** The keyboard path: enter at the street nearest the middle of the viewport. */
 async function exploreFromViewport(figure: HTMLButtonElement) {
   const reading = readPage();
   if (!reading?.blocks.length) return;
+  const plan = planPage(reading);
   const cx = window.scrollX + window.innerWidth / 2;
   const cy = window.scrollY + window.innerHeight / 2;
-  const block = blockAtPoint(reading.blocks, cx, cy, Infinity, liveRect);
-  if (!block) return;
   figure.toggleAttribute('data-busy', true);
   try {
-    await enter(figure, reading, block);
+    await enter(figure, reading, plan, nearestNodeOnPage(plan.graph, cx, cy));
   } catch {
     // The toast already explains what went wrong.
   } finally {

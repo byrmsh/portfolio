@@ -1,5 +1,25 @@
 /* 3D view canvas and HUD. Loaded with the scene chunk only. */
 
+/* Entry (plan R3.3): a dark veil covers the page, then the street sharpens in
+   from a blur over it. Exit: the canvas and veil fade back to the page. */
+.explorer-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+  background: #06070a;
+  opacity: 0;
+  transition: opacity 0.09s ease;
+  pointer-events: none;
+}
+
+.explorer-veil.is-visible {
+  opacity: 1;
+}
+
+.explorer-veil.is-leaving {
+  transition-duration: 0.25s;
+}
+
 .explorer-canvas {
   position: fixed;
   inset: 0;
@@ -8,13 +28,40 @@
   touch-action: none;
   outline: none;
   opacity: 0;
+  filter: blur(14px) brightness(0.6);
+  transform: scale(1.025);
   cursor: grab;
-  transition: opacity 0.2s ease;
+  transition:
+    opacity 0.3s ease,
+    filter 0.38s ease,
+    transform 0.38s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .explorer-canvas.is-visible {
   opacity: 1;
+  filter: none;
+  transform: none;
+}
+
+.explorer-canvas.is-leaving {
+  filter: none;
+  transform: none;
+  transition: opacity 0.25s ease;
+}
+
+/* A cut to a far point on the minimap: a short dip and sharpen, like the entry. */
+.explorer-canvas.is-cut {
+  animation: explorer-cut 0.32s ease-out;
+}
+
+@keyframes explorer-cut {
+  from {
+    filter: blur(10px) brightness(0.45);
+  }
+  to {
+    filter: none;
+  }
 }
 
 .explorer-canvas.is-dragging {
@@ -139,62 +186,6 @@
   text-anchor: middle;
 }
 
-.explorer-hud__place {
-  position: absolute;
-  left: var(--hud-gap);
-  bottom: var(--hud-bottom);
-  max-width: min(420px, calc(100vw - 2 * var(--hud-gap) - 8px));
-  padding: 9px 14px 9px 12px;
-  border-radius: 12px;
-  font-size: 13px;
-  line-height: 1.35;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.explorer-hud__place::before {
-  content: '';
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: #facc15;
-  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.3);
-  vertical-align: 1px;
-}
-
-.explorer-hud__place[hidden] {
-  display: none;
-}
-
-.explorer-hud__help {
-  position: absolute;
-  left: 50%;
-  top: calc(var(--hud-top) + 4px);
-  transform: translate(-50%, -6px);
-  max-width: calc(100vw - 2 * 76px - 2 * var(--hud-gap));
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(10, 10, 12, 0.62);
-  color: #f5f5f5;
-  font-size: 12.5px;
-  line-height: 1.35;
-  text-align: center;
-  pointer-events: none;
-}
-
-.explorer-hud[data-explorer-state='active'] > .explorer-hud__help {
-  opacity: 0;
-}
-
-.explorer-hud[data-explorer-state='active'] > .explorer-hud__help.is-visible {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-
 .explorer-hud__slot {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
@@ -220,19 +211,19 @@
     padding: 0 14px 0 10px;
     font-size: 13px;
   }
-
-  .explorer-hud__help {
-    top: auto;
-    bottom: calc(var(--hud-bottom) + 52px);
-    max-width: calc(100vw - 2 * var(--hud-gap));
-    border-radius: 14px;
-  }
 }
 
-/* Reduced motion: no dive, the page and the street cross-fade (plan R2.5). */
+/* Reduced motion: the street fades in and out without the blur (plan R3.3). */
 @media (prefers-reduced-motion: reduce) {
-  .explorer-canvas {
-    transition-duration: 0.25s;
+  .explorer-canvas,
+  .explorer-canvas.is-visible {
+    filter: none;
+    transform: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .explorer-canvas.is-cut {
+    animation: none;
   }
 
   .explorer-hud > * {

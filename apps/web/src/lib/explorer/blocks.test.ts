@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockAtPoint, chunkCuts, selectBlocks } from './blocks';
+import { selectBlocks } from './blocks';
 import type { BoxNode, Rect } from './types';
 
 let nextId = 1;
@@ -61,7 +61,6 @@ describe('selectBlocks', () => {
     ]);
     expect(blocks[0].fixed).toBe(true);
     expect(blocks[1].label).toBe('Hero');
-    expect(blocks.every((b) => b.part.count === 1)).toBe(true);
   });
 
   it('keeps a card whole even when its inner widgets are big', () => {
@@ -92,45 +91,6 @@ describe('selectBlocks', () => {
     expect(blocks.map((b) => b.nodeId)).toEqual([ok.id]);
   });
 
-  it('splits a 9000 px article into chunks of at most 1200 px, breaking before headings', () => {
-    const children: BoxNode[] = [];
-    let y = 24;
-    for (let i = 0; i < 60; i++) {
-      const tag = i % 6 === 0 ? 'h2' : 'p';
-      const h = tag === 'h2' ? 32 : 110;
-      children.push(box(tag, { x: 24, y, w: 720, h }, { textLength: 50 }));
-      y += h + 24;
-    }
-    const height = y + 24;
-    const article = box(
-      'article',
-      { x: 0, y: 0, w: 768, h: height },
-      { hasBox: true, label: 'Post' },
-      children,
-    );
-    const blocks = selectBlocks({
-      main: box('div', { x: 0, y: 0, w: 768, h: height }, {}, [article]),
-    });
-    expect(blocks.length).toBeGreaterThan(1);
-    expect(blocks.every((b) => b.crop.y1 - b.crop.y0 <= 1200)).toBe(true);
-    // Contiguous crops that cover the whole article.
-    expect(blocks[0].crop.y0).toBe(0);
-    expect(blocks[blocks.length - 1].crop.y1).toBe(height);
-    for (let i = 1; i < blocks.length; i++) expect(blocks[i].crop.y0).toBe(blocks[i - 1].crop.y1);
-    // Every cut lands just above a heading.
-    const headingTops = children.filter((c) => c.tag === 'h2').map((c) => c.rect.y);
-    for (const b of blocks.slice(1))
-      expect(headingTops.some((t) => t - b.crop.y0 > 0 && t - b.crop.y0 <= 12)).toBe(true);
-    expect(blocks.map((b) => b.part)).toEqual(
-      blocks.map((_, index) => ({ index, count: blocks.length })),
-    );
-  });
-
-  it('cuts a single oversized child into even slices', () => {
-    const pre = box('pre', { x: 0, y: 0, w: 600, h: 3000 }, { hasBox: true });
-    expect(chunkCuts(pre)).toEqual([1000, 2000]);
-  });
-
   it('keeps the largest blocks under the building cap', () => {
     const cards = Array.from({ length: 30 }, (_, i) => card(0, i * 200, 200 + i, 150));
     const blocks = selectBlocks(
@@ -141,7 +101,7 @@ describe('selectBlocks', () => {
     expect(Math.min(...blocks.map((b) => b.rect.w))).toBe(220);
   });
 
-  it('never drops the main article for small cards, counting its real chunks', () => {
+  it('keeps a 9000 px article as one block even under a tight building cap', () => {
     const article = box('article', { x: 0, y: 0, w: 700, h: 9000 }, { textLength: 50 }, [
       box('p', { x: 0, y: 0, w: 700, h: 9000 }, { textLength: 5000 }),
     ]);
@@ -150,22 +110,7 @@ describe('selectBlocks', () => {
       { main: box('div', { x: 0, y: 0, w: 1100, h: 9000 }, {}, [article, ...cards]) },
       { maxBuildings: 10 },
     );
-    const parts = blocks.filter((b) => b.nodeId === article.id);
-    expect(parts.length).toBe(chunkCuts(article).length + 1);
-    expect(blocks.length).toBeLessThanOrEqual(Math.max(10, parts.length));
-  });
-});
-
-describe('blockAtPoint', () => {
-  const { main } = homePage();
-  const blocks = selectBlocks({ main });
-
-  it('returns the block under the point', () => {
-    expect(blockAtPoint(blocks, 900, 300)?.rect).toEqual({ x: 824, y: 292, w: 328, h: 152 });
-  });
-
-  it('snaps to the nearest block within reach and gives up beyond it', () => {
-    expect(blockAtPoint(blocks, 818, 300)?.rect.x).toBe(824);
-    expect(blockAtPoint(blocks, 20, 300)).toBeNull();
+    expect(blocks.filter((b) => b.nodeId === article.id)).toHaveLength(1);
+    expect(blocks).toHaveLength(10);
   });
 });

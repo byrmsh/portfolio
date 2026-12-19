@@ -1,5 +1,6 @@
-// The 3D view's overlay: the exit button, a compass, the place you are at,
-// a short help line and a live region for screen readers. It is the modal
+// The 3D view's overlay, essentials only (plan R3.5): the exit button, a
+// compass, the minimap (mounted by the session) and a live region that tells
+// screen readers where the visitor arrived. It is the modal
 // dialog root (focus is moved in and trapped) and carries the test hooks
 // data-explorer-state and data-explorer-node. While the street is loading or
 // being left it is inert: invisible, unclickable and hidden from assistive tech.
@@ -32,17 +33,13 @@ export class Hud {
   readonly root: HTMLDivElement;
   readonly slots: { panel: HTMLDivElement };
   private readonly needle: SVGGElement;
-  private readonly place: HTMLDivElement;
-  private readonly help: HTMLDivElement;
   private readonly live: HTMLDivElement;
   private readonly exitButton: HTMLButtonElement;
   private readonly compassButton: HTMLButtonElement;
-  private helpTimer = 0;
 
   constructor(
     private readonly labels: ExplorerLabels,
     handlers: { onExit: () => void; onCompass: () => void },
-    touch: boolean,
   ) {
     const root = document.createElement('div');
     root.className = 'explorer-hud';
@@ -71,13 +68,6 @@ export class Hud {
     this.compassButton.addEventListener('click', handlers.onCompass);
     this.needle = this.compassButton.querySelector('svg')!;
 
-    this.place = document.createElement('div');
-    this.place.className = 'explorer-hud__place explorer-hud__glass';
-
-    this.help = document.createElement('div');
-    this.help.className = 'explorer-hud__help';
-    this.help.textContent = touch ? labels.help_touch : labels.help_pointer;
-
     this.live = document.createElement('div');
     this.live.className = 'explorer-hud__live';
     this.live.setAttribute('aria-live', 'polite');
@@ -87,7 +77,7 @@ export class Hud {
     panel.dataset.explorerSlot = 'panel';
     this.slots = { panel };
 
-    root.append(this.exitButton, this.compassButton, this.place, this.help, panel, this.live);
+    root.append(this.exitButton, this.compassButton, panel, this.live);
     root.addEventListener('keydown', (event) => this.trapFocus(event));
     document.body.append(root);
   }
@@ -107,28 +97,9 @@ export class Hud {
     this.needle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
   }
 
-  /** The place chip; follows the view as it turns. */
-  setPlace(label: string) {
-    const text = label ? format(this.labels.near, { label }) : '';
-    if (this.place.textContent === text) return;
-    this.place.textContent = text;
-    this.place.hidden = !text;
-  }
-
   /** Tells screen readers where the visitor arrived; called once per checkpoint. */
   announce(label: string) {
     this.live.textContent = label ? format(this.labels.near, { label }) : '';
-  }
-
-  showHelp() {
-    this.help.classList.add('is-visible');
-    window.clearTimeout(this.helpTimer);
-    this.helpTimer = window.setTimeout(() => this.hideHelp(), 6000);
-  }
-
-  hideHelp() {
-    window.clearTimeout(this.helpTimer);
-    this.help.classList.remove('is-visible');
   }
 
   focus() {
@@ -154,7 +125,6 @@ export class Hud {
   }
 
   dispose() {
-    window.clearTimeout(this.helpTimer);
     this.root.remove();
   }
 }

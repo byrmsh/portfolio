@@ -3,11 +3,12 @@
 // place planning touches the DOM. Rects are in document px, except the fixed
 // nav's, which are viewport px (its place at scroll 0). Other fixed elements
 // are overlays and are skipped; sticky ones are measured where they sit in
-// the flow. `elements[id]` maps nodes back to elements for rasterising and
-// for the exit scroll.
+// the flow. Each selected block then gets the features its archetype is
+// chosen from (lib/explorer/archetype.ts). `elements[id]` maps nodes back to
+// elements for the exit scroll.
 
 import { selectBlocks, type PageRoots } from '../../lib/explorer/blocks';
-import type { BlockSpec, BoxNode } from '../../lib/explorer/types';
+import type { BlockFeatures, BlockSpec, BoxNode } from '../../lib/explorer/types';
 
 const SKIP =
   '[data-explorer-skip], [data-explorer-ui], script, style, template, noscript, link, meta';
@@ -35,6 +36,7 @@ function ownText(el: Element): number {
   return n;
 }
 
+const squash = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').trim() ?? '';
 const clip = (text: string, max: number) => {
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
@@ -48,7 +50,6 @@ const clip = (text: string, max: number) => {
  * so a card without heading tags is named by its title, not its date line.
  */
 function labelOf(el: Element): string | undefined {
-  const squash = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').trim() ?? '';
   const heading = el.matches('h1, h2, h3, h4') ? el : el.querySelector('h1, h2, h3, h4');
   const text = squash(heading?.textContent);
   if (text) return clip(text, 60);
@@ -68,6 +69,59 @@ function labelOf(el: Element): string | undefined {
     if (!best || score > best.score) best = { text: squash(node.textContent), score };
   }
   return best?.text ? clip(best.text, 60) : undefined;
+}
+
+const MAX_TEXTS = 8;
+
+/** The archetype a component declares: on the element, an ancestor, or a descendant that fills most of it. */
+function declaredKind(el: Element): string | undefined {
+  const own = el.closest('[data-explorer-kind]');
+  if (own) return own.getAttribute('data-explorer-kind') ?? undefined;
+  const inner = el.querySelector('[data-explorer-kind]');
+  if (!inner) return undefined;
+  const a = el.getBoundingClientRect();
+  const b = inner.getBoundingClientRect();
+  return b.width * b.height > 0.5 * a.width * a.height
+    ? (inner.getAttribute('data-explorer-kind') ?? undefined)
+    : undefined;
+}
+
+/** What a block's element contains, for choosing its building. */
+function featuresOf(el: Element): BlockFeatures {
+  const texts = (selector: string) =>
+    [...el.querySelectorAll(selector)]
+      .map((node) => clip(squash(node.textContent), 40))
+      .filter(Boolean);
+  const heading = el.matches('h1, h2, h3, h4') ? el : el.querySelector('h1, h2, h3, h4');
+  const hintNodes = [el, ...el.querySelectorAll(':scope > *, :scope > * > *')].slice(0, 12);
+  const hints = hintNodes
+    .flatMap((node) => [
+      node.id,
+      typeof node.className === 'string' ? node.className : '',
+      ...Object.keys((node as HTMLElement).dataset ?? {}),
+    ])
+    .join(' ')
+    .toLowerCase();
+  const graphics = [...el.querySelectorAll('canvas, svg')].filter((g) => {
+    const r = g.getBoundingClientRect();
+    return r.width >= 120 && r.height >= 80;
+  }).length;
+  return {
+    tag: el.tagName.toLowerCase(),
+    declared: declaredKind(el),
+    role: el.getAttribute('role') ?? undefined,
+    hints,
+    headingLevel: heading ? Number(heading.tagName[1]) : 0,
+    h2s: texts('h2').slice(0, MAX_TEXTS),
+    links: texts('a').slice(0, MAX_TEXTS),
+    linkCount: el.querySelectorAll('a').length,
+    listItems: el.querySelectorAll('li').length,
+    images: el.querySelectorAll('img, picture').length,
+    code: el.querySelectorAll('pre').length,
+    fields: el.querySelectorAll('input:not([type=hidden]), textarea, select').length,
+    graphics,
+    textLength: squash(el.textContent).length,
+  };
 }
 
 /** Runs `read` with a sticky element unstuck, so it and its subtree are measured where the flow puts them. */
@@ -166,5 +220,9 @@ export function readPage(): PageReading | null {
 
   const roots: PageRoots = { main: mainNode, nav, footer };
   if (footer) footer.label ||= 'Footer';
-  return { blocks: selectBlocks(roots), elements: reader.elements };
+  const blocks = selectBlocks(roots).map((block) => ({
+    ...block,
+    features: featuresOf(reader.elements[block.nodeId]),
+  }));
+  return { blocks, elements: reader.elements };
 }

@@ -1,6 +1,6 @@
-// Build check: the scripts a page loads up front must not contain three.js,
-// modern-screenshot or zod; those load lazily, through dynamic import(), when
-// the Street Explorer opens. Run after `astro build`.
+// Build check: the scripts a page loads up front must not contain three.js
+// or zod; three.js loads lazily, through dynamic import(), when the Street
+// Explorer opens, and zod is server-only. Run after `astro build`.
 //
 // Roots are taken from the serialised server manifest: every processed
 // <script> of an .astro component (emitted as a chunk, or inlined into the
@@ -19,7 +19,6 @@ const clientDir = join(root, 'client/_astro');
 const serverDir = join(root, 'server');
 const PATTERNS = {
   three: /WebGLRenderer|WebGLRenderTarget/,
-  'modern-screenshot': /modern-screenshot|destroyContext/,
   zod: /ZodError|ZodType/,
 };
 const STATIC_IMPORT = /(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.js)["']/g;
@@ -118,7 +117,7 @@ const sessionId = Object.keys(entryModules).find((id) =>
 const sessionFile = sessionId && clientEntry(sessionId);
 if (!sessionFile) fail('the explorer session chunk is missing from the manifest');
 const sessionCode = readFileSync(join(clientDir, sessionFile), 'utf8');
-for (const name of ['three', 'modern-screenshot'])
+for (const name of ['three'])
   if (!PATTERNS[name].test(sessionCode))
     fail(`positive control: the ${name} pattern no longer matches ${sessionFile}`);
 if (!serverCode.some((code) => PATTERNS.zod.test(code)))

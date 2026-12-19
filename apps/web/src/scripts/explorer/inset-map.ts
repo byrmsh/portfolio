@@ -1,0 +1,171 @@
+// A small map in a screen corner that grows while it is used (plan R3.5):
+// the street minimap at the bottom left, and later the guess-country map at
+// the bottom right. It owns only the box, its canvas and its input; what it
+// shows comes from a draw callback.
+//
+// Pointer: hovering grows it, leaving shrinks it, a click picks a point.
+// Touch: a tap on the small map grows it, a tap on the grown map picks, and a
+// tap anywhere outside shrinks it again. Keyboard: Enter or Space toggles the
+// size; picking stays a pointer action (the chevrons and keys cover moving).
+
+import './inset-map.css';
+
+export interface InsetMapOptions {
+  corner: 'bottom-left' | 'bottom-right';
+  /** Accessible name of the map. */
+  label: string;
+  /** Draws the map into a context already scaled to CSS px. */
+  draw(ctx: CanvasRenderingContext2D, width: number, height: number, view: InsetMapView): void;
+  /** A point picked on the grown map, in CSS px from the map's top left. */
+  onPick?(x: number, y: number, view: InsetMapView): void;
+}
+
+export interface InsetMapView {
+  expanded: boolean;
+  /** The pointer over the map, in CSS px, while it hovers. */
+  hover: { x: number; y: number } | null;
+}
+
+export class InsetMap {
+  readonly root: HTMLDivElement;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly controller = new AbortController();
+  private readonly view: InsetMapView = { expanded: false, hover: null };
+  private raf = 0;
+
+  constructor(
+    parent: HTMLElement,
+    private readonly o: InsetMapOptions,
+  ) {
+    const root = document.createElement('div');
+    root.className = `inset-map inset-map--${o.corner}`;
+    root.tabIndex = 0;
+    root.setAttribute('role', 'button');
+    root.setAttribute('aria-label', o.label);
+    root.setAttribute('aria-expanded', 'false');
+    root.setAttribute('data-explorer-ui', '');
+    this.canvas = document.createElement('canvas');
+    this.canvas.setAttribute('aria-hidden', 'true');
+    root.append(this.canvas);
+    parent.append(root);
+    this.root = root;
+    this.ctx = this.canvas.getContext('2d')!;
+
+    const { signal } = this.controller;
+    const fine = window.matchMedia('(hover: hover) and (pointer: fine)');
+    root.addEventListener(
+      'pointerenter',
+      (e) => e.pointerType === 'mouse' && fine.matches && this.setExpanded(true),
+      { signal },
+    );
+    root.addEventListener(
+      'pointerleave',
+      (e) => {
+        if (e.pointerType !== 'mouse') return;
+        this.view.hover = null;
+        if (fine.matches) this.setExpanded(false);
+        else this.redraw();
+      },
+      { signal },
+    );
+    root.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType !== 'mouse') return;
+        this.view.hover = this.local(e);
+        this.redraw();
+      },
+      { signal },
+    );
+    root.addEventListener(
+      'pointerdown',
+      (e) => {
+        // Keep the 3D view behind from treating this as a look-drag.
+        e.stopPropagation();
+      },
+      { signal },
+    );
+    root.addEventListener(
+      'click',
+      (e) => {
+        if (e.detail === 0) return; // keyboard: handled by keydown
+        if (!this.view.expanded) {
+          this.setExpanded(true);
+          return;
+        }
+        const p = this.local(e);
+        this.o.onPick?.(p.x, p.y, this.view);
+      },
+      { signal },
+    );
+    root.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        this.setExpanded(!this.view.expanded);
+      },
+      { signal },
+    );
+    root.addEventListener('blur', () => !root.matches(':hover') && this.setExpanded(false), {
+      signal,
+    });
+    // A tap outside the grown map shrinks it.
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.view.expanded && !root.contains(e.target as Node)) this.setExpanded(false);
+      },
+      { signal, capture: true },
+    );
+    new ResizeObserver(() => this.redraw()).observe(root);
+    signal.addEventListener('abort', () => cancelAnimationFrame(this.raf));
+  }
+
+  get expanded(): boolean {
+    return this.view.expanded;
+  }
+
+  setExpanded(on: boolean) {
+    if (this.view.expanded === on) return;
+    this.view.expanded = on;
+    this.root.classList.toggle('is-expanded', on);
+    this.root.setAttribute('aria-expanded', String(on));
+    this.redraw();
+  }
+
+  /** Schedules a redraw on the next frame (cheap to call often). */
+  redraw() {
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      this.paint();
+    });
+  }
+
+  private paint() {
+    const w = this.root.clientWidth;
+    const h = this.root.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
+      this.canvas.width = Math.round(w * dpr);
+      this.canvas.height = Math.round(h * dpr);
+    }
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ctx.clearRect(0, 0, w, h);
+    this.o.draw(this.ctx, w, h, this.view);
+  }
+
+  private local(e: MouseEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  dispose() {
+    this.controller.abort();
+    this.canvas.width = this.canvas.height = 0;
+    this.root.remove();
+  }
+}

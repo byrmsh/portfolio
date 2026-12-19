@@ -1,138 +1,90 @@
-// Block list to city plan: buildings on a street lattice (plan revision 2, R2.4).
+// Block list to town plan (plan revision 3, R3.2).
 //
-// The page's reading order is kept: blocks that share a page row stay
-// together, west to east, and page rows are packed into street rows of about
-// TARGET_ROW_M before wrapping to the next street south. A block's content is
-// its building's south facade at 1 px = 1 cm; chunks of a split block stand
-// side by side like successive shopfronts.
+// The town is the page's own grid: blocks that share a page row stand in one
+// row of buildings, west to east, and the rows follow each other south like
+// the page runs down. Footprints follow the page size (FOOTPRINT_PER_PX,
+// clamped) and keep the page's x positions where the lanes allow, so columns
+// line up across rows. Every building faces south, onto the avenue that
+// stands for the gap below its block.
 
-import {
-  CORNICE_M,
-  UPPER_STOREY_M,
-  DEPTH_MAX_M,
-  DEPTH_MIN_M,
-  DEPTH_PER_WIDTH,
-  FRAME_M,
-  LANE_GAP_M,
-  PLINTH_M,
-  PX_TO_M,
-  ROAD_M,
-  SIDEWALK_M,
-  TARGET_ROW_M,
-} from './constants';
+import { designFor } from './archetype';
+import { DEPTH_M, FOOTPRINT_PER_PX, LANE_GAP_M, ROAD_M, SIDEWALK_M, WIDTH_M } from './constants';
 import { clamp } from './math';
-import { buildStreets, type RowLayout } from './streets';
-import type { BlockSpec, Building, CityPlan, Rect } from './types';
+import { angleDelta, buildStreets, exitsOf, headingTo, type RowLayout } from './streets';
+import type { BlockSpec, Building, CityPlan } from './types';
 
-/** Blocks grouped by source element, so the chunks of one element stay in order. */
-interface Unit {
-  rect: Rect;
-  blocks: BlockSpec[];
-}
-
-function unitsOf(blocks: BlockSpec[]): Unit[] {
-  const byNode = new Map<number, Unit>();
-  for (const block of blocks) {
-    const unit = byNode.get(block.nodeId);
-    if (unit) unit.blocks.push(block);
-    else byNode.set(block.nodeId, { rect: block.rect, blocks: [block] });
-  }
-  for (const unit of byNode.values()) unit.blocks.sort((a, b) => a.part.index - b.part.index);
-  return [...byNode.values()];
-}
-
-/** Units that overlap vertically by more than a quarter of the shorter one share a page row. */
+/** Blocks that overlap vertically by more than a quarter of the shorter one share a page row. */
 export function pageRows(blocks: BlockSpec[]): BlockSpec[][] {
-  const units = unitsOf(blocks).sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
-  const bands: { bottom: number; units: Unit[] }[] = [];
-  for (const unit of units) {
+  const sorted = [...blocks].sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+  const bands: { top: number; bottom: number; blocks: BlockSpec[] }[] = [];
+  for (const block of sorted) {
     const band = bands[bands.length - 1];
-    const overlap = band ? band.bottom - unit.rect.y : -1;
-    if (band && overlap > 0.25 * Math.min(unit.rect.h, band.bottom - band.units[0].rect.y)) {
-      band.units.push(unit);
-      band.bottom = Math.max(band.bottom, unit.rect.y + unit.rect.h);
+    const overlap = band ? band.bottom - block.rect.y : -1;
+    if (band && overlap > 0.25 * Math.min(block.rect.h, band.bottom - band.top)) {
+      band.blocks.push(block);
+      band.bottom = Math.max(band.bottom, block.rect.y + block.rect.h);
     } else {
-      bands.push({ bottom: unit.rect.y + unit.rect.h, units: [unit] });
+      bands.push({ top: block.rect.y, bottom: block.rect.y + block.rect.h, blocks: [block] });
     }
   }
   return bands.map((band) =>
-    band.units.sort((a, b) => a.rect.x - b.rect.x || a.rect.y - b.rect.y).flatMap((u) => u.blocks),
+    band.blocks.sort((a, b) => a.rect.x - b.rect.x || a.rect.y - b.rect.y),
   );
 }
 
-export function facadeSize(block: BlockSpec) {
-  return { w: block.rect.w * PX_TO_M, h: (block.crop.y1 - block.crop.y0) * PX_TO_M };
-}
-
-export function footprintWidth(block: BlockSpec): number {
-  return facadeSize(block).w + 2 * FRAME_M;
-}
-
-const rowWidth = (items: BlockSpec[]) =>
-  items.reduce((sum, b) => sum + footprintWidth(b), 0) + Math.max(0, items.length - 1) * LANE_GAP_M;
-
-/** Greedy wrap of page rows into street rows; a page row wider than the target wraps by block. */
-export function packRows(rows: BlockSpec[][], target = TARGET_ROW_M): BlockSpec[][] {
-  const out: BlockSpec[][] = [];
-  let current: BlockSpec[] = [];
-  const flush = () => {
-    if (current.length) out.push(current);
-    current = [];
+export function footprintOf(block: BlockSpec): { width: number; depth: number } {
+  return {
+    width: clamp(block.rect.w * FOOTPRINT_PER_PX, WIDTH_M.min, WIDTH_M.max),
+    depth: clamp(block.rect.h * FOOTPRINT_PER_PX, DEPTH_M.min, DEPTH_M.max),
   };
-  for (const row of rows) {
-    if (current.length && rowWidth([...current, ...row]) <= target) {
-      current.push(...row);
-      continue;
-    }
-    flush();
-    if (rowWidth(row) <= target) {
-      current = [...row];
-      continue;
-    }
-    for (const block of row) {
-      if (current.length && rowWidth([...current, block]) > target) flush();
-      current.push(block);
-    }
-  }
-  flush();
-  return out;
 }
 
-export function planCity(blocks: BlockSpec[], target = TARGET_ROW_M): CityPlan {
+export interface PlanOptions {
+  /** Document width in px, for the east margin the east ring road stands for. */
+  pageWidth?: number;
+  /** Seeds building variety per page (the path). */
+  pageKey?: string;
+}
+
+/** Half a street: the avenue's centreline to the building line (m). */
+const HALF_STREET = SIDEWALK_M + ROAD_M / 2;
+
+export function planCity(blocks: BlockSpec[], options: PlanOptions = {}): CityPlan {
   if (!blocks.length) throw new Error('planCity needs at least one block');
-  const streetRows = packRows(pageRows(blocks), target);
+  const rowsOfBlocks = pageRows(blocks);
   const buildings: Building[] = [];
   const rows: RowLayout[] = [];
-  let zFront = 0;
+  const pageRight = Math.max(...blocks.map((b) => b.rect.x + b.rect.w));
+  const pageWidth = Math.max(options.pageWidth ?? pageRight + 32, pageRight);
 
-  streetRows.forEach((items, r) => {
-    let x = -rowWidth(items) / 2;
-    const placed = items.map((block) => {
-      const facade = facadeSize(block);
-      const width = footprintWidth(block);
+  // Avenue 0 runs north of the first row; each row then takes its deepest building.
+  let avenue = 0;
+  rowsOfBlocks.forEach((items, r) => {
+    const sizes = items.map(footprintOf);
+    const depth = Math.max(...sizes.map((s) => s.depth));
+    const zFront = avenue + HALF_STREET + depth;
+    let east = -Infinity;
+    const placed = items.map((block, i) => {
+      const x0 = Math.max(block.rect.x * FOOTPRINT_PER_PX, east + LANE_GAP_M);
       const building: Building = {
         id: buildings.length,
         blockId: block.id,
-        x0: x,
-        x1: x + width,
-        zFront: 0,
-        depth: clamp(width * DEPTH_PER_WIDTH, DEPTH_MIN_M, DEPTH_MAX_M),
-        facade,
-        height: PLINTH_M + facade.h + UPPER_STOREY_M + CORNICE_M,
+        x0,
+        x1: x0 + sizes[i].width,
+        zFront,
+        depth: sizes[i].depth,
         row: r,
+        design: designFor(block, options.pageKey),
       };
+      east = building.x1;
       buildings.push(building);
-      x += width + LANE_GAP_M;
       return building;
     });
-    const depth = Math.max(...placed.map((b) => b.depth));
-    // Each row stands a full street (two sidewalks and the road) south of the previous one.
-    zFront += r === 0 ? 0 : 2 * SIDEWALK_M + ROAD_M + depth;
-    for (const b of placed) b.zFront = zFront;
-    rows.push({ buildings: placed, zFront, depth });
+    rows.push({ buildings: placed, rects: items.map((b) => b.rect), zFront, depth });
+    avenue = zFront + HALF_STREET;
   });
 
-  const { segments, graph, ring } = buildStreets(rows);
+  const { segments, graph, ring } = buildStreets(rows, pageWidth);
   const edge = ROAD_M / 2;
   const zs = segments.flatMap((s) => [s.az, s.bz]);
   return {
@@ -149,15 +101,21 @@ export function planCity(blocks: BlockSpec[], target = TARGET_ROW_M): CityPlan {
   };
 }
 
-/** Centre of a building's content panel, in world metres. */
-export function facadeCenter(b: Building): { x: number; y: number; z: number } {
-  return { x: (b.x0 + b.x1) / 2, y: PLINTH_M + b.facade.h / 2, z: b.zFront };
+/** Centre of a building's footprint on the ground. */
+export function footprintCentre(b: Building): { x: number; z: number } {
+  return { x: (b.x0 + b.x1) / 2, z: b.zFront - b.depth / 2 };
+}
+
+/** Distance from a ground point to a building's footprint (0 inside), and the closest point on it. */
+export function toFootprint(b: Building, x: number, z: number) {
+  const cx = clamp(x, b.x0, b.x1);
+  const cz = clamp(z, b.zFront - b.depth, b.zFront);
+  return { distance: Math.hypot(x - cx, z - cz), x: cx, z: cz };
 }
 
 /**
- * The building a viewer at (x, z) looking along `yaw` is reading: the facade
- * in front of them that is nearest, weighting off-axis facades down.
- * Falls back to the nearest facade overall.
+ * The building a viewer at (x, z) looking along `yaw` is looking at: the
+ * nearest footprint in front of them, weighting off-axis ones down.
  */
 export function buildingInView(plan: CityPlan, x: number, z: number, yaw: number): Building {
   const fx = -Math.sin(yaw);
@@ -165,18 +123,63 @@ export function buildingInView(plan: CityPlan, x: number, z: number, yaw: number
   let best = plan.buildings[0];
   let bestScore = Infinity;
   for (const b of plan.buildings) {
-    const c = facadeCenter(b);
-    const dx = c.x - x;
-    const dz = c.z - z;
+    const p = toFootprint(b, x, z);
+    const dx = p.x - x;
+    const dz = p.z - z;
     const d = Math.hypot(dx, dz) || 1e-6;
     const cos = (dx * fx + dz * fz) / d;
-    // Facades face south: only those north of the viewer are readable.
-    const visible = z >= b.zFront - 0.5;
-    const score = d * (visible ? 1 : 3) * (cos > 0.5 ? 1 : 2.5 - cos);
+    const score = (d + 1) * (cos > 0.5 ? 1 : 2.5 - cos);
     if (score < bestScore) {
       best = b;
       bestScore = score;
     }
   }
   return best;
+}
+
+/** How far arrival before a facade turns off its normal, down the street (rad). */
+export const ARRIVAL_TURN = 0.45;
+
+/**
+ * Heading on arrival at a checkpoint. Before a facade: towards it, turned
+ * ARRIVAL_TURN down the street towards the longer side (east on a tie), so the
+ * facade recedes in perspective and the street shows beyond it instead of one
+ * flat wall filling the view. Elsewhere: down the street that runs closest
+ * to the nearest building, turned up to ARRIVAL_TURN towards it.
+ */
+export function arrivalYaw(plan: CityPlan, nodeId: number): number {
+  const node = plan.graph.nodes[nodeId];
+  const fronted = node.facing === undefined ? null : plan.buildings[node.facing];
+  if (fronted) {
+    const normal = headingTo((fronted.x0 + fronted.x1) / 2 - node.x, fronted.zFront - node.z);
+    // Within half a metre counts as a tie, so a centred checkpoint always turns east.
+    const east = fronted.x1 - node.x > node.x - fronted.x0 - 0.5;
+    // headingTo(1, 0) is -PI/2: turning east lowers the yaw.
+    return normal + (east ? -ARRIVAL_TURN : ARRIVAL_TURN);
+  }
+  let best = plan.buildings[0];
+  let bestD = Infinity;
+  for (const b of plan.buildings) {
+    const d = toFootprint(b, node.x, node.z).distance;
+    if (d < bestD) {
+      best = b;
+      bestD = d;
+    }
+  }
+  const p = toFootprint(best, node.x, node.z);
+  const toward = headingTo(p.x - node.x, p.z - node.z);
+  // Look down the street that runs closest to that building, turned towards
+  // it, rather than straight at a wall a lane's width away.
+  let along: number | null = null;
+  for (const exit of exitsOf(plan.graph, nodeId)) {
+    if (
+      along === null ||
+      Math.abs(angleDelta(exit.yaw, toward)) < Math.abs(angleDelta(along, toward))
+    ) {
+      along = exit.yaw;
+    }
+  }
+  if (along === null) return toward;
+  const delta = angleDelta(toward, along);
+  return along + Math.sign(delta) * Math.min(ARRIVAL_TURN, Math.abs(delta));
 }

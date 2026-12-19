@@ -4,8 +4,8 @@
 //
 // Coordinates:
 // - Page space is CSS pixels in the document (x right, y down).
-// - World space is metres, Y up. North (-Z) is the top of the page, so a
-//   facade that "hinges up" from a card lying on the ground faces south (+Z).
+// - World space is metres, Y up. North (-Z) is the top of the page; buildings
+//   face south (+Z), onto the street below their block.
 
 export interface Rect {
   x: number;
@@ -33,7 +33,35 @@ export interface BoxNode {
 
 export type BlockKind = 'nav' | 'footer' | 'content' | 'text';
 
-/** A page region that becomes one building (or a run of buildings when it is split). */
+/** What a block's element contains, read once it is selected; drives the building's archetype. */
+export interface BlockFeatures {
+  tag: string;
+  /** Archetype the component declares with data-explorer-kind, if any. */
+  declared?: string;
+  /** ARIA role or landmark, when set. */
+  role?: string;
+  /** Lower-cased id, classes and data-* names of the element and its first descendants. */
+  hints: string;
+  /** Level of the block's heading (1 for h1), 0 when it has none. */
+  headingLevel: number;
+  /** Texts of the h2s inside (chapters of a post), at most 8. */
+  h2s: string[];
+  /** Texts of the links inside, at most 8. */
+  links: string[];
+  linkCount: number;
+  listItems: number;
+  images: number;
+  /** Code blocks (pre). */
+  code: number;
+  /** Form fields (input, textarea, select). */
+  fields: number;
+  /** Canvas and sizeable svg graphics. */
+  graphics: number;
+  /** Characters of text in the whole block. */
+  textLength: number;
+}
+
+/** A page region that becomes one building. */
 export interface BlockSpec {
   id: string;
   kind: BlockKind;
@@ -41,30 +69,45 @@ export interface BlockSpec {
   nodeId: number;
   /** The element's rect in page px. For the fixed nav this is its rect at scroll 0. */
   rect: Rect;
-  /** Vertical crop of the element raster, in px relative to the element's top. */
-  crop: { y0: number; y1: number };
-  /** Chunk index within the element and the number of chunks. */
-  part: { index: number; count: number };
   label: string;
   bg?: string;
-  /** Fixed to the viewport (the nav): its tile starts at the current scroll. */
+  /** Fixed to the viewport (the nav). */
   fixed?: boolean;
+  features?: BlockFeatures;
 }
 
-/** The crop of a block expressed as a page rect. */
-export function blockPageRect(block: BlockSpec): Rect {
-  return {
-    x: block.rect.x,
-    y: block.rect.y + block.crop.y0,
-    w: block.rect.w,
-    h: block.crop.y1 - block.crop.y0,
-  };
-}
-
-/** The crop of a block on the page while it is scrolled to `scrollY`: the fixed nav moves with the scroll. */
+/** Where a block is on the page while it is scrolled to `scrollY`: the fixed nav moves with the scroll. */
 export function liveBlockRect(block: BlockSpec, scrollY: number): Rect {
-  const r = blockPageRect(block);
-  return block.fixed ? { ...r, y: r.y + scrollY } : r;
+  return block.fixed ? { ...block.rect, y: block.rect.y + scrollY } : block.rect;
+}
+
+export type Archetype =
+  | 'gate'
+  | 'tower'
+  | 'library'
+  | 'workshop'
+  | 'record-shop'
+  | 'plant'
+  | 'office'
+  | 'observatory'
+  | 'kiosk'
+  | 'post-office'
+  | 'park'
+  | 'factory'
+  | 'gallery'
+  | 'shop'
+  | 'house';
+
+/** What a building is, independent of where it stands (scene/buildings turns it into geometry). */
+export interface BuildingDesign {
+  archetype: Archetype;
+  /** Main sign text; may be ''. */
+  name: string;
+  /** Secondary signs: nav items, chapter names, tags; at most 8. */
+  signs: string[];
+  /** Hint, 1 to 6. */
+  storeys: number;
+  seed: number;
 }
 
 export interface Building {
@@ -76,11 +119,8 @@ export interface Building {
   /** Z of the street-facing (south) wall. */
   zFront: number;
   depth: number;
-  /** Content panel size on the front wall (m), at true aspect: 1 px = 1 cm. */
-  facade: { w: number; h: number };
-  /** Total wall height (m): plinth + facade + cornice. */
-  height: number;
   row: number;
+  design: BuildingDesign;
 }
 
 export type StreetKind = 'avenue' | 'lane';
@@ -100,6 +140,9 @@ export interface StreetNode {
   id: number;
   x: number;
   z: number;
+  /** The same point on the page (document px): the middle of the gap the street stands for. */
+  px: number;
+  py: number;
   /** Building whose facade this checkpoint looks at, if any. */
   facing?: number;
 }
@@ -128,7 +171,6 @@ export interface CityPlan {
 /** Everything the 3D session needs from the 2D drop. */
 export interface ExplorerEntry {
   plan: CityPlan;
-  /** Building the visitor dropped onto; the camera lands at its checkpoint. */
-  buildingId: number;
-  origin: { scrollX: number; scrollY: number; vw: number; vh: number };
+  /** Street node the visitor dropped onto. */
+  startNode: number;
 }

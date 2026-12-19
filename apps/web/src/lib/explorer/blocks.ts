@@ -1,9 +1,9 @@
 // Block selection: reduces the page's box tree to the regions that become
-// buildings (cards, text runs, the nav and the footer), then splits very tall
-// regions into consecutive chunks that sit side by side like shopfronts.
+// buildings (cards, text runs, the nav and the footer). A tall region stays
+// one building; its footprint gets deeper instead (lib/explorer/city.ts).
 
-import { CONTAINER_COVERAGE, MAX_BLOCK_H, MAX_BUILDINGS, MIN_BLOCK } from './constants';
-import { blockPageRect, type BlockKind, type BlockSpec, type BoxNode, type Rect } from './types';
+import { CONTAINER_COVERAGE, MAX_BUILDINGS, MIN_BLOCK } from './constants';
+import type { BlockKind, BlockSpec, BoxNode, Rect } from './types';
 
 /** Elements kept whole whatever they contain. */
 const ATOMIC = new Set([
@@ -18,7 +18,6 @@ const ATOMIC = new Set([
   'canvas',
   'video',
 ]);
-const BREAK_BEFORE = new Set(['h2', 'h3']);
 
 export interface PageRoots {
   nav?: BoxNode | null;
@@ -85,86 +84,24 @@ function dropNested(picked: Picked[]): Picked[] {
   return kept;
 }
 
-/** The children that a tall block is cut between: descends through a lone wrapper. */
-function flowChildren(node: BoxNode): BoxNode[] {
-  let current = node;
-  for (let depth = 0; depth < 4; depth++) {
-    const visible = current.children.filter((c) => c.rect.h > 0);
-    if (visible.length === 1 && visible[0].rect.h >= 0.9 * current.rect.h) current = visible[0];
-    else return visible.sort((a, b) => a.rect.y - b.rect.y);
-  }
-  return current.children;
-}
-
-/**
- * Cut positions (px from the block top) that split a block into chunks no
- * taller than `max`. Cuts fall in the gaps between children, preferring the
- * gap before an h2/h3; a single child taller than `max` is cut evenly.
- */
-export function chunkCuts(node: BoxNode, max = MAX_BLOCK_H): number[] {
-  const height = node.rect.h;
-  if (height <= max) return [];
-  const top = node.rect.y;
-  const children = flowChildren(node);
-  const gaps: { at: number; beforeHeading: boolean }[] = [];
-  for (let i = 1; i < children.length; i++) {
-    const prevBottom = Math.max(...children.slice(0, i).map((c) => c.rect.y + c.rect.h));
-    const next = children[i];
-    if (next.rect.y < prevBottom - 1) continue; // overlapping siblings: no clean gap
-    gaps.push({
-      at: (prevBottom + next.rect.y) / 2 - top,
-      beforeHeading: BREAK_BEFORE.has(next.tag),
-    });
-  }
-
-  const cuts: number[] = [];
-  const minChunk = max * 0.35;
-  let start = 0;
-  while (height - start > max) {
-    const options = gaps.filter((g) => g.at > start + minChunk && g.at <= start + max);
-    let cut: number;
-    if (!options.length) {
-      // No gap in reach: slice evenly through the oversized child.
-      const remaining = height - start;
-      cut = start + remaining / Math.ceil(remaining / max);
-    } else {
-      const headed = options.filter((g) => g.beforeHeading && g.at >= start + max * 0.5);
-      cut = (headed.length ? headed : options).reduce((best, g) => (g.at > best.at ? g : best)).at;
-    }
-    cuts.push(cut);
-    start = cut;
-  }
-  // A sliver at the end reads badly as a building; fold it into the previous chunk.
-  if (cuts.length && height - cuts[cuts.length - 1] < minChunk * 0.5) cuts.pop();
-  return cuts;
-}
-
-function toBlocks(p: Picked, maxH: number): BlockSpec[] {
-  const { node, kind } = p;
-  const cuts = kind === 'nav' ? [] : chunkCuts(node, maxH);
-  const edges = [0, ...cuts, node.rect.h];
-  const count = edges.length - 1;
-  return edges.slice(0, -1).map((y0, index) => ({
-    id: count > 1 ? `b${node.id}.${index}` : `b${node.id}`,
+function toBlock({ node, kind }: Picked): BlockSpec {
+  return {
+    id: `b${node.id}`,
     kind,
     nodeId: node.id,
     rect: node.rect,
-    crop: { y0, y1: edges[index + 1] },
-    part: { index, count },
     label: node.label ?? '',
     bg: node.bg,
     fixed: kind === 'nav' || undefined,
-  }));
+  };
 }
 
 export interface SelectOptions {
-  maxBlockHeight?: number;
   maxBuildings?: number;
 }
 
 /** Page roots to blocks in reading order (top to bottom, then left to right). */
 export function selectBlocks(roots: PageRoots, options: SelectOptions = {}): BlockSpec[] {
-  const maxH = options.maxBlockHeight ?? MAX_BLOCK_H;
   const cap = options.maxBuildings ?? MAX_BUILDINGS;
 
   const picked = dropNested(collect(roots.main));
@@ -173,45 +110,9 @@ export function selectBlocks(roots: PageRoots, options: SelectOptions = {}): Blo
   if (roots.footer && !tooSmall(roots.footer.rect))
     fixed.push({ node: roots.footer, kind: 'footer' });
 
-  // Too many buildings: keep the largest blocks, counting the chunks each one
-  // really splits into. The largest (the article on a post) is always kept.
+  // Too many buildings: keep the largest blocks (the article on a post is the largest).
   picked.sort((a, b) => area(b.node.rect) - area(a.node.rect));
-  let budget = cap - fixed.length;
-  const kept: { p: Picked; blocks: BlockSpec[] }[] = [];
-  picked.forEach((p, i) => {
-    const blocks = toBlocks(p, maxH);
-    if (i > 0 && blocks.length > budget) return;
-    budget -= blocks.length;
-    kept.push({ p, blocks });
-  });
-  for (const p of fixed) kept.push({ p, blocks: toBlocks(p, maxH) });
-
-  kept.sort((a, b) => a.p.node.rect.y - b.p.node.rect.y || a.p.node.rect.x - b.p.node.rect.x);
-  return kept.flatMap((k) => k.blocks);
-}
-
-/**
- * The block a drop at page point (x, y) lands on: the block under the point,
- * else the nearest block within `reach` px, else null (the drop is cancelled).
- */
-export function blockAtPoint(
-  blocks: BlockSpec[],
-  x: number,
-  y: number,
-  reach = 40,
-  pageRect: (b: BlockSpec) => Rect = blockPageRect,
-): BlockSpec | null {
-  let best: BlockSpec | null = null;
-  let bestDistance = Infinity;
-  for (const block of blocks) {
-    const r = pageRect(block);
-    const dx = Math.max(r.x - x, 0, x - (r.x + r.w));
-    const dy = Math.max(r.y - y, 0, y - (r.y + r.h));
-    const distance = Math.hypot(dx, dy);
-    if (distance < bestDistance) {
-      best = block;
-      bestDistance = distance;
-    }
-  }
-  return bestDistance <= reach ? best : null;
+  const kept = [...picked.slice(0, Math.max(1, cap - fixed.length)), ...fixed];
+  kept.sort((a, b) => a.node.rect.y - b.node.rect.y || a.node.rect.x - b.node.rect.x);
+  return kept.map(toBlock);
 }

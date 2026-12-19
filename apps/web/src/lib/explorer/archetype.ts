@@ -1,0 +1,109 @@
+// What kind of building a block becomes (plan revision 3, R3.1).
+//
+// Site components declare their archetype with data-explorer-kind, which the
+// layout reader copies into the block's features. Anything else is classified
+// by what it contains, so every page still gets a coherent street: code makes
+// a factory, pictures a gallery, a form a post office, a big graphic an
+// observatory, long text with chapters a library, link lists a shop, and the
+// rest houses.
+
+import { clamp } from './math';
+import type { Archetype, BlockFeatures, BlockSpec, BuildingDesign } from './types';
+
+export const ARCHETYPES: readonly Archetype[] = [
+  'gate',
+  'tower',
+  'library',
+  'workshop',
+  'record-shop',
+  'plant',
+  'office',
+  'observatory',
+  'kiosk',
+  'post-office',
+  'park',
+  'factory',
+  'gallery',
+  'shop',
+  'house',
+];
+
+export const isArchetype = (value: unknown): value is Archetype =>
+  typeof value === 'string' && (ARCHETYPES as readonly string[]).includes(value);
+
+const MAX_SIGNS = 8;
+
+/** Word hints in ids and classes, for markup without a declared kind. */
+const HINTS: [RegExp, Archetype][] = [
+  [/\b(blog|post|article|writing|prose)\b/, 'library'],
+  [/\bproject/, 'workshop'],
+  [/\b(lyric|playlist|music|song)/, 'record-shop'],
+  [/\b(contact|mail|newsletter)/, 'post-office'],
+  [/\b(status|health|infra|uptime)/, 'plant'],
+  [/\b(gallery|photo)/, 'gallery'],
+  [/\b(changelog|updates|news|commits)\b/, 'kiosk'],
+];
+
+/** Archetype from content alone. */
+export function classifyContent(f: BlockFeatures): Archetype {
+  const prose = f.textLength - 40 * f.linkCount;
+  if (f.code >= 2 || (f.code >= 1 && prose < 600)) return 'factory';
+  if (f.fields >= 2 || f.tag === 'form') return 'post-office';
+  if (f.images >= 3 && prose < 800) return 'gallery';
+  if (f.graphics >= 1 && f.textLength < 400) return 'observatory';
+  if (f.h2s.length >= 3 || prose > 3000) return 'library';
+  if (f.listItems >= 4 || f.linkCount >= 6) return 'shop';
+  return 'house';
+}
+
+export function classify(block: BlockSpec): Archetype {
+  if (block.kind === 'nav') return 'gate';
+  if (block.kind === 'footer') return 'park';
+  const f = block.features;
+  if (!f) return 'house';
+  if (f.declared && isArchetype(f.declared)) return f.declared;
+  if (f.headingLevel === 1 && f.textLength < 1500) return 'tower';
+  for (const [pattern, archetype] of HINTS) if (pattern.test(f.hints)) return archetype;
+  return classifyContent(f);
+}
+
+/** A small stable hash (FNV-1a) for seeds. */
+export function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+const unique = (items: string[]) => [...new Set(items.map((s) => s.trim()).filter(Boolean))];
+
+function signsFor(archetype: Archetype, f: BlockFeatures | undefined): string[] {
+  if (!f) return [];
+  const pick =
+    archetype === 'gate' || archetype === 'shop' || archetype === 'park'
+      ? f.links
+      : f.h2s.length
+        ? f.h2s
+        : f.links;
+  return unique(pick).slice(0, MAX_SIGNS);
+}
+
+/** The building a block becomes: archetype, signs, a storey hint and a seed. */
+export function designFor(block: BlockSpec, pageKey = ''): BuildingDesign {
+  const archetype = classify(block);
+  const storeys =
+    archetype === 'tower'
+      ? 6
+      : archetype === 'gate' || archetype === 'park' || archetype === 'kiosk'
+        ? 1
+        : clamp(Math.round(block.rect.h / 260), 1, 5);
+  return {
+    archetype,
+    name: block.label,
+    signs: signsFor(archetype, block.features),
+    storeys,
+    seed: hash(`${pageKey}#${block.id}`),
+  };
+}

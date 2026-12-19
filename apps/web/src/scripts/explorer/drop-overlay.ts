@@ -1,12 +1,13 @@
-// Drop highlighting while the figure is carried: every block that can become
-// a building lights up, and the one under the figure lights up strongly with
-// its name. A fixed full-viewport SVG; page blocks are shifted by the scroll
-// on every update, while the fixed nav stays put.
+// The town's streets drawn over the page while the figure is carried (plan
+// R3.4), the way Street View lights up its streets in blue: every street
+// edge between its checkpoints' page points (the midlines of the gaps between
+// blocks), and a dot on the checkpoint a drop would land on. A fixed
+// full-viewport SVG whose street layer is shifted by the scroll.
 
-import { liveBlockRect, type BlockSpec } from '../../lib/explorer/types';
+import { edgesOf } from '../../lib/explorer/streets';
+import type { StreetGraph } from '../../lib/explorer/types';
 
 const NS = 'http://www.w3.org/2000/svg';
-const PAD = 3;
 
 function el<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -19,81 +20,55 @@ function el<K extends keyof SVGElementTagNameMap>(
 
 export class DropOverlay {
   readonly root: SVGSVGElement;
-  private page: SVGGElement;
-  private shapes = new Map<string, SVGRectElement>();
-  private chip: HTMLDivElement;
-  private active: BlockSpec | null = null;
+  private readonly page: SVGGElement;
+  private readonly marker: SVGGElement;
+  private active: number | null = null;
 
-  constructor(
-    blocks: BlockSpec[],
-    private dropLabel: string,
-  ) {
+  constructor(private readonly graph: StreetGraph) {
     this.root = el('svg', { class: 'explorer-drop', 'aria-hidden': 'true' });
     this.root.setAttribute('data-explorer-ui', '');
     this.page = el('g');
-    const fixed = el('g');
+    const d = edgesOf(graph)
+      .map(([a, b]) => {
+        const [p, q] = [graph.nodes[a], graph.nodes[b]];
+        return `M${p.px.toFixed(1)} ${p.py.toFixed(1)}L${q.px.toFixed(1)} ${q.py.toFixed(1)}`;
+      })
+      .join('');
+    this.marker = el('g', { class: 'explorer-drop__marker' });
+    this.marker.append(
+      el('circle', { class: 'explorer-drop__halo', r: 13 }),
+      el('circle', { class: 'explorer-drop__dot', r: 6.5 }),
+    );
+    this.page.append(
+      el('path', { class: 'explorer-drop__casing', d }),
+      el('path', { class: 'explorer-drop__street', d }),
+      this.marker,
+    );
     this.root.append(
       el('rect', { class: 'explorer-drop__tint', width: '100%', height: '100%' }),
       this.page,
-      fixed,
     );
-    // One element can be several chunks; draw it once.
-    const seen = new Set<number>();
-    for (const block of blocks) {
-      if (block.part.count > 1 && seen.has(block.nodeId)) continue;
-      seen.add(block.nodeId);
-      const r = block.rect;
-      const shape = el('rect', {
-        class: 'explorer-drop__block',
-        x: r.x - PAD,
-        y: r.y - PAD,
-        width: r.w + 2 * PAD,
-        height: r.h + 2 * PAD,
-        rx: 14,
-      });
-      (block.fixed ? fixed : this.page).append(shape);
-      this.shapes.set(`n${block.nodeId}`, shape);
-    }
-    this.chip = document.createElement('div');
-    this.chip.className = 'explorer-drop__chip';
-    this.chip.setAttribute('data-explorer-ui', '');
-    this.chip.setAttribute('aria-hidden', 'true');
-    document.body.append(this.root, this.chip);
+    document.body.append(this.root);
     requestAnimationFrame(() => this.root.classList.add('is-visible'));
     this.sync();
   }
 
-  /** Re-anchors page blocks after scrolling. */
+  /** Re-anchors the streets after scrolling. */
   sync() {
     this.page.setAttribute('transform', `translate(${-window.scrollX} ${-window.scrollY})`);
-    this.placeChip();
   }
 
-  setActive(block: BlockSpec | null) {
-    if (block?.id === this.active?.id) return;
-    if (this.active) this.shapes.get(`n${this.active.nodeId}`)?.classList.remove('is-active');
-    this.active = block;
-    if (block) this.shapes.get(`n${block.nodeId}`)?.classList.add('is-active');
-    this.chip.textContent = block
-      ? `${this.dropLabel}${block.label ? ` · ${block.label}` : ''}`
-      : '';
-    this.chip.classList.toggle('is-visible', !!block);
-    this.placeChip();
-  }
-
-  private placeChip() {
-    const block = this.active;
-    if (!block) return;
-    const r = liveBlockRect(block, window.scrollY);
-    const top = r.y - window.scrollY;
-    const left = r.x - window.scrollX;
-    // Inside the block's top edge when it is above the viewport, else just above it.
-    const y = Math.max(8, top < 40 ? top + 10 : top - 34);
-    this.chip.style.transform = `translate(${Math.max(8, left + 10)}px, ${Math.min(y, window.innerHeight - 40)}px)`;
+  /** Marks the checkpoint a drop would land on (null: none). */
+  setActive(nodeId: number | null) {
+    if (nodeId === this.active) return;
+    this.active = nodeId;
+    this.marker.classList.toggle('is-visible', nodeId !== null);
+    if (nodeId === null) return;
+    const n = this.graph.nodes[nodeId];
+    this.marker.setAttribute('transform', `translate(${n.px.toFixed(1)} ${n.py.toFixed(1)})`);
   }
 
   destroy() {
     this.root.remove();
-    this.chip.remove();
   }
 }

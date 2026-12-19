@@ -4,46 +4,47 @@
 //   in a small overlay scene whose camera shares the view's heading but keeps
 //   a fixed downward tilt, so they stay at the bottom of the screen however
 //   far up or down the viewer looks. The arrow nearest the heading is
-//   highlighted; one drawn over a facade's content is dimmed so it never hides text.
+//   highlighted.
 // - Tap or click: a chevron walks one checkpoint that way; a building walks
-//   to the checkpoint in front of it and turns to its facade; the ground
-//   walks towards that point along the street.
+//   to the checkpoint in front of it and turns to it; the ground walks
+//   towards that point along the street. The cursor turns into a pointer
+//   over anything that acts.
+// - goTo (the minimap): glides to a checkpoint when it is near by street,
+//   otherwise cuts there.
 // - Drag looks around (with inertia); wheel and pinch zoom the field of view.
 // - Keys: arrows turn and walk, + and - zoom, N faces north.
 //
 // One move can be queued while a glide is running; it starts on arrival.
 
 import {
-  DoubleSide,
+  CircleGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
   Plane,
   Raycaster,
-  RingGeometry,
   Scene,
   Shape,
   ShapeGeometry,
-  CircleGeometry,
   Vector2,
   Vector3,
-  type Object3D,
 } from 'three';
-import { SIDEWALK_M } from '../../../lib/explorer/constants';
+import { arrivalYaw } from '../../../lib/explorer/city';
+import { eyePose } from '../../../lib/explorer/camera';
 import {
   exitsOf,
   exitToward,
   angleDelta,
   frontNodeOf,
+  routeLength,
   shortestPath,
   walkToward,
   type Exit,
 } from '../../../lib/explorer/streets';
-import { facadeFocus, lookAtPose } from '../../../lib/explorer/transition';
 import type { CityPlan } from '../../../lib/explorer/types';
 import type { CameraRig } from './camera-rig';
-import type { CityMesh } from './city-mesh';
+import { buildingIdOf, type CityMesh } from './city-mesh';
 import type { Disposer } from './disposer';
 import type { Stage } from './stage';
 
@@ -58,11 +59,12 @@ const TAP_SLOP_PX = 7;
 const TAP_MS = 450;
 /** Where the ring's centre sits, as a share of the way from the screen middle to the bottom edge. */
 const RING_SCREEN_Y = 0.84;
-/** Opacity factor for a chevron drawn over a content panel. */
-const OVER_CONTENT = 0.35;
+/** goTo glides along streets up to this route length and cuts beyond it (m). */
+const GLIDE_MAX_M = 40;
 
 type Action =
   | { kind: 'exit'; exit: Exit }
+  | { kind: 'node'; id: number }
   | { kind: 'building'; id: number }
   | { kind: 'ground'; x: number; z: number };
 
@@ -92,8 +94,8 @@ export interface NavigationOptions {
   startNode: number;
   /** Called after every arrival at a checkpoint. */
   onArrive(nodeId: number): void;
-  /** Called on the first deliberate input, to dismiss the help line. */
-  onInteract(): void;
+  /** Called just before a cut to a far checkpoint, to soften the jump. */
+  onCut(): void;
 }
 
 function chevronShape(): Shape {
@@ -116,10 +118,8 @@ export class Navigation {
   private readonly overlayCamera = new PerspectiveCamera(OVERLAY_FOV, 1, 0.1, 20);
   private readonly chevronRoot = new Group();
   private chevrons: Chevron[] = [];
-  private readonly ring: Mesh<RingGeometry, MeshBasicMaterial>;
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
-  private readonly scratch = new Vector3();
   private readonly ground = new Plane(new Vector3(0, 1, 0), 0);
   private readonly pointers = new Map<number, PointerTrack>();
   private pinch: { distance: number } | null = null;
@@ -127,7 +127,8 @@ export class Navigation {
   private queued: Action | null = null;
   private moving = false;
   private hover: { x: number; y: number } | null = null;
-  private interacted = false;
+  /** Counts travels, so a glide cut short by goTo does not arrive afterwards. */
+  private travels = 0;
   private readonly geometries: { chevron: ShapeGeometry; hit: CircleGeometry };
   private readonly materials: { shadow: MeshBasicMaterial; hit: MeshBasicMaterial };
   private overlayOpacity = 0;
@@ -162,24 +163,6 @@ export class Navigation {
     this.overlayScene.add(this.chevronRoot);
     this.overlayScene.visible = false;
     stage.overlay = { scene: this.overlayScene, camera: this.overlayCamera };
-
-    // The cursor ring on the ground, desktop only.
-    this.ring = new Mesh(
-      disposer.track(new RingGeometry(0.3, 0.4, 40).rotateX(-Math.PI / 2)),
-      disposer.track(
-        new MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.8,
-          depthWrite: false,
-          toneMapped: false,
-          side: DoubleSide,
-        }),
-      ),
-    );
-    this.ring.visible = false;
-    this.ring.renderOrder = 3;
-    stage.scene.add(this.ring);
 
     const canvas = stage.canvas;
     const { signal } = disposer;
@@ -252,17 +235,11 @@ export class Navigation {
         best = c;
       }
     }
-    if (this.overlayOpacity > 0) {
-      this.overlayScene.updateMatrixWorld();
-      cam.updateMatrixWorld();
-      stage.camera.updateMatrixWorld();
-    }
     for (const c of this.chevrons) {
       const lead = c === best && bestDelta < Math.PI / 3;
-      const dim = this.overlayOpacity > 0 && this.overContent(c) ? OVER_CONTENT : 1;
-      c.face.opacity = this.overlayOpacity * (lead ? 1 : 0.72) * dim;
+      c.face.opacity = this.overlayOpacity * (lead ? 1 : 0.72);
       (c.group.children[0] as Mesh<ShapeGeometry, MeshBasicMaterial>).material.opacity =
-        this.overlayOpacity * 0.28 * dim;
+        this.overlayOpacity * 0.28;
       c.group.scale.setScalar(lead ? 1.12 : 1);
     }
     this.overlayScene.visible = this.overlayOpacity > 0.01;
@@ -270,14 +247,6 @@ export class Navigation {
   }
 
   // -- Chevrons ------------------------------------------------------------
-
-  /** Whether a chevron is drawn on top of a facade's content panel. */
-  private overContent(c: Chevron): boolean {
-    const p = c.group.getWorldPosition(this.scratch).project(this.overlayCamera);
-    this.raycaster.setFromCamera(this.ndc.set(p.x, p.y), this.o.stage.camera);
-    const [first] = this.raycaster.intersectObjects(this.o.city.pickables, false);
-    return first?.object.userData.panel === true;
-  }
 
   private clearChevrons() {
     for (const c of this.chevrons) {
@@ -325,15 +294,17 @@ export class Navigation {
     const g = plan.graph;
     let path: number[] | null = null;
     let look: { yaw: number; pitch: number } | undefined;
+    if (action.kind === 'node') {
+      this.goTo(action.id);
+      return;
+    }
     if (action.kind === 'exit') {
       path = [this.node, action.exit.to];
     } else if (action.kind === 'building') {
       const front = frontNodeOf(g, action.id);
       if (front === null) return;
       path = front === this.node ? [this.node] : shortestPath(g, this.node, front);
-      const building = plan.buildings[action.id];
-      const node = g.nodes[front];
-      const pose = lookAtPose(node, facadeFocus(building), this.o.rig.pose.fov);
+      const pose = eyePose(g.nodes[front], arrivalYaw(plan, front), this.o.rig.pose.fov);
       look = { yaw: pose.yaw, pitch: pose.pitch };
       if (path && path.length === 1) {
         this.o.rig.turnTo(look.yaw, look.pitch);
@@ -347,18 +318,44 @@ export class Navigation {
     this.travel(path, look);
   }
 
+  /** Moves to a checkpoint picked on the minimap: a glide when it is near by street, else a cut. */
+  goTo(nodeId: number) {
+    if (!this.enabled || nodeId === this.node) return;
+    const g = this.o.plan.graph;
+    const path = shortestPath(g, this.node, nodeId);
+    const pose = eyePose(g.nodes[nodeId], arrivalYaw(this.o.plan, nodeId), this.o.rig.pose.fov);
+    if (routeLength(g, path) <= GLIDE_MAX_M && path) {
+      if (this.moving) this.queued = { kind: 'node', id: nodeId };
+      else this.travel(path, { yaw: pose.yaw, pitch: pose.pitch });
+      return;
+    }
+    this.queued = null;
+    this.travels++;
+    this.o.rig.halt();
+    this.moving = false;
+    this.o.onCut();
+    this.o.rig.pose = { ...pose };
+    this.arrive(nodeId);
+  }
+
+  private arrive(nodeId: number) {
+    this.node = nodeId;
+    this.buildChevrons();
+    this.o.onArrive(this.node);
+    this.o.stage.invalidate();
+  }
+
   private travel(path: number[], look?: { yaw: number; pitch: number }) {
     const g = this.o.plan.graph;
     this.moving = true;
     this.clearHover();
     const points = path.slice(1).map((id) => g.nodes[id]);
+    const token = ++this.travels;
     void this.o.rig.glideThrough(points, look).then(() => {
       this.moving = false;
-      if (!this.enabled) return; // halted by an exit
-      this.node = path[path.length - 1];
-      this.buildChevrons();
-      this.o.onArrive(this.node);
-      this.o.stage.invalidate();
+      if (!this.enabled) return; // halted by an exit or a cut
+      if (token !== this.travels) return; // superseded by a cut
+      this.arrive(path[path.length - 1]);
       const next = this.queued;
       this.queued = null;
       if (next) this.act(next);
@@ -390,10 +387,15 @@ export class Navigation {
     const { stage, city } = this.o;
     stage.camera.updateMatrixWorld();
     this.setRay(clientX, clientY, stage.camera);
-    const first = this.raycaster.intersectObjects(city.pickables as Object3D[], false)[0];
+    const first = this.raycaster.intersectObjects(city.pickables, true)[0];
     const point = this.raycaster.ray.intersectPlane(this.ground, new Vector3());
-    if (first && (!point || first.distance < this.raycaster.ray.origin.distanceTo(point))) {
-      return { kind: 'building', id: first.object.userData.buildingId as number };
+    const id = first ? buildingIdOf(first.object) : null;
+    if (
+      first &&
+      id !== null &&
+      (!point || first.distance < this.raycaster.ray.origin.distanceTo(point))
+    ) {
+      return { kind: 'building', id };
     }
     if (point && point.distanceTo(this.raycaster.ray.origin) < 160)
       return { kind: 'ground', x: point.x, z: point.z };
@@ -402,45 +404,16 @@ export class Navigation {
 
   private clearHover() {
     this.hover = null;
-    if (this.ring.visible) {
-      this.ring.visible = false;
-      this.o.stage.invalidate();
-    }
     this.o.stage.canvas.classList.remove('is-actionable');
   }
 
   private updateHover() {
     if (!this.hover || !this.enabled || this.moving || this.pointers.size) return;
     const action = this.pick(this.hover.x, this.hover.y);
-    const canvas = this.o.stage.canvas;
-    canvas.classList.toggle(
-      'is-actionable',
-      action?.kind === 'exit' || action?.kind === 'building',
-    );
-    const showRing = action?.kind === 'ground';
-    if (showRing) {
-      const onSidewalk = this.o.plan.buildings.some(
-        (b) =>
-          action.x > b.x0 - SIDEWALK_M &&
-          action.x < b.x1 + SIDEWALK_M &&
-          action.z < b.zFront + SIDEWALK_M &&
-          action.z > b.zFront - b.depth - SIDEWALK_M,
-      );
-      this.ring.position.set(action.x, onSidewalk ? 0.165 : 0.02, action.z);
-    }
-    if (showRing !== this.ring.visible || showRing) {
-      this.ring.visible = showRing;
-      this.o.stage.invalidate();
-    }
+    this.o.stage.canvas.classList.toggle('is-actionable', !!action);
   }
 
   // -- Input ---------------------------------------------------------------
-
-  private noteInteraction() {
-    if (this.interacted) return;
-    this.interacted = true;
-    this.o.onInteract();
-  }
 
   private onPointerDown(e: PointerEvent) {
     if (!this.enabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -489,14 +462,12 @@ export class Navigation {
       const distance = Math.hypot(a.x - b.x, a.y - b.y);
       if (distance > 0 && this.pinch.distance > 0) this.o.rig.zoom(this.pinch.distance / distance);
       this.pinch.distance = distance;
-      this.noteInteraction();
       this.o.stage.invalidate();
       return;
     }
     if (!this.dragged && Math.hypot(p.x - p.startX, p.y - p.startY) > TAP_SLOP_PX) {
       this.dragged = true;
       this.o.stage.canvas.classList.add('is-dragging');
-      this.noteInteraction();
     }
     if (this.dragged) {
       this.o.rig.look(dx, dy, window.innerHeight);
@@ -529,7 +500,6 @@ export class Navigation {
     if (now - p.startT > TAP_MS) return;
     const action = this.pick(e.clientX, e.clientY);
     if (action) {
-      this.noteInteraction();
       this.act(action);
     }
     if (e.pointerType === 'mouse') {
@@ -549,7 +519,6 @@ export class Navigation {
     e.preventDefault();
     const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     this.o.rig.zoom(Math.exp(delta * 0.0012));
-    this.noteInteraction();
     this.o.stage.invalidate();
   }
 
@@ -596,7 +565,6 @@ export class Navigation {
     }
     if (handled) {
       e.preventDefault();
-      this.noteInteraction();
       this.o.stage.invalidate();
     }
   }

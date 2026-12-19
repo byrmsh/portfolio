@@ -11,9 +11,6 @@ export interface ExitInput {
   state: SessionState;
   /** The session pushed a history entry that is still current. */
   ownsHistory: boolean;
-  /** Transition progress: 0 = flat page, 1 = street. */
-  progress: number;
-  reducedMotion: boolean;
 }
 
 export interface ExitPlan {
@@ -23,10 +20,9 @@ export interface ExitPlan {
   releaseHistory: boolean;
   /**
    * close: tear down at once, nothing to animate.
-   * fade: cross-fade the canvas out over the page.
-   * reverse: play the pop-up transition backwards from `progress`.
+   * fade: fade the canvas out over the page.
    */
-  mode: 'close' | 'fade' | 'reverse';
+  mode: 'close' | 'fade';
 }
 
 /** What an exit does, or null when the session is already leaving. */
@@ -38,9 +34,6 @@ export function planExit(input: ExitInput, reason: ExitReason): ExitPlan | null 
   const goBack = input.ownsHistory && !keepEntry;
   const releaseHistory = input.ownsHistory && keepEntry;
   const covered = input.state === 'entering' || input.state === 'active';
-  let mode: ExitPlan['mode'];
-  if (!covered || reason === 'pagehide' || reason === 'lost') mode = 'close';
-  else if (input.reducedMotion || input.progress <= 0) mode = 'fade';
-  else mode = 'reverse';
+  const mode = !covered || reason === 'pagehide' || reason === 'lost' ? 'close' : 'fade';
   return { goBack, releaseHistory, mode };
 }

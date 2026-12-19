@@ -1,8 +1,8 @@
 /* Self-hosted IBM Plex (the weights the site uses), from @fontsource, with the
    latin, latin-ext, cyrillic, cyrillic-ext and greek subsets (lyrics and
    titles can carry them; the browser only fetches a subset a page uses).
-   Same-origin files let the Street Explorer embed them in its facade rasters
-   under the production CSP (connect-src 'self'). */
+   Same-origin files load under the production CSP (connect-src 'self'), and
+   the Street Explorer paints its building signs with them. */
 
 /* ibm-plex-sans-cyrillic-ext-400-normal */
 @font-face {

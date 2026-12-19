@@ -1,25 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { buildingInView, packRows, pageRows, planCity } from './city';
-import { LANE_GAP_M, NODE_SPACING_M, PX_TO_M, ROAD_M, SIDEWALK_M } from './constants';
-import { exitsOf, frontNodeOf, nearestNode, shortestPath, walkToward } from './streets';
+import { ARRIVAL_TURN, arrivalYaw, buildingInView, footprintOf, pageRows, planCity } from './city';
+import { FOOTPRINT_PER_PX, LANE_GAP_M, NODE_SPACING_M, ROAD_M, SIDEWALK_M } from './constants';
+import {
+  angleDelta,
+  edgesOf,
+  exitsOf,
+  frontNodeOf,
+  headingTo,
+  nearestNode,
+  nearestNodeOnPage,
+  shortestPath,
+  walkToward,
+} from './streets';
 import type { BlockSpec, CityPlan } from './types';
 
 let nextId = 1;
-function block(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  crop?: { y0: number; y1: number; index: number; count: number },
-): BlockSpec {
-  const nodeId = crop && crop.index > 0 ? nextId - 1 : nextId++;
+function block(x: number, y: number, w: number, h: number): BlockSpec {
+  const nodeId = nextId++;
   return {
-    id: `b${nodeId}${crop ? `.${crop.index}` : ''}`,
+    id: `b${nodeId}`,
     kind: 'content',
     nodeId,
     rect: { x, y, w, h },
-    crop: crop ? { y0: crop.y0, y1: crop.y1 } : { y0: 0, y1: h },
-    part: crop ? { index: crop.index, count: crop.count } : { index: 0, count: 1 },
     label: `block ${nodeId}`,
   };
 }
@@ -40,7 +42,7 @@ function connected(plan: CityPlan) {
   return seen.size === plan.graph.nodes.length;
 }
 
-describe('pageRows and packRows', () => {
+describe('pageRows', () => {
   it('groups blocks that share a page row and keeps x order', () => {
     const blocks = grid();
     const rows = pageRows([...blocks].reverse());
@@ -49,36 +51,28 @@ describe('pageRows and packRows', () => {
       [128, 478, 828],
     ]);
   });
-
-  it('keeps the chunks of one element together and in order', () => {
-    const parts = [0, 1, 2].map((i) =>
-      block(0, 0, 700, 3000, { y0: i * 1000, y1: (i + 1) * 1000, index: i, count: 3 }),
-    );
-    const rows = pageRows([parts[2], parts[0], parts[1]]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].map((b) => b.part.index)).toEqual([0, 1, 2]);
-  });
-
-  it('packs page rows into street rows up to the target width', () => {
-    const rows = pageRows(grid());
-    // Each page row is 3 x 3.9 m + 2 lanes, about 22 m: two do not fit in 34 m.
-    expect(packRows(rows, 34)).toHaveLength(2);
-    expect(packRows(rows, 60)).toHaveLength(1);
-  });
 });
 
 describe('planCity', () => {
   const plan = planCity(grid());
 
-  it('makes one building per block at 1 px = 1 cm', () => {
+  it('makes one building per block, its footprint following the page size', () => {
     expect(plan.buildings).toHaveLength(6);
     for (const b of plan.buildings) {
-      expect(b.facade.w).toBeCloseTo(330 * PX_TO_M);
-      expect(b.facade.h).toBeCloseTo(240 * PX_TO_M);
-      expect(b.height).toBeGreaterThan(b.facade.h);
-      expect(b.depth).toBeGreaterThanOrEqual(3);
-      expect(b.depth).toBeLessThanOrEqual(8);
+      expect(b.x1 - b.x0).toBeCloseTo(330 * FOOTPRINT_PER_PX);
+      expect(b.depth).toBeCloseTo(240 * FOOTPRINT_PER_PX);
+      expect(b.design.archetype).toBe('house');
     }
+  });
+
+  it('clamps footprints so a long post stays walkable', () => {
+    expect(footprintOf(block(0, 0, 700, 9000))).toEqual({ width: 21, depth: 60 });
+    expect(footprintOf(block(0, 0, 1280, 56))).toEqual({ width: 38.4, depth: 6 });
+  });
+
+  it('keeps columns aligned across rows', () => {
+    const xs = (r: number) => plan.buildings.filter((b) => b.row === r).map((b) => b.x0);
+    expect(xs(0)).toEqual(xs(1));
   });
 
   it('never overlaps footprints and leaves at least a lane between neighbours', () => {
@@ -92,7 +86,7 @@ describe('planCity', () => {
       for (let j = i + 1; j < fp.length; j++) expect(overlaps(fp[i], fp[j])).toBe(false);
     const row0 = plan.buildings.filter((b) => b.row === 0);
     for (let i = 1; i < row0.length; i++)
-      expect(row0[i].x0 - row0[i - 1].x1).toBeCloseTo(LANE_GAP_M);
+      expect(row0[i].x0 - row0[i - 1].x1).toBeGreaterThanOrEqual(LANE_GAP_M - 1e-9);
   });
 
   it('leaves a full street (two sidewalks and the road) between rows', () => {
@@ -102,7 +96,7 @@ describe('planCity', () => {
     expect(back - a.zFront).toBeCloseTo(2 * SIDEWALK_M + ROAD_M);
   });
 
-  it('builds a connected street graph with a checkpoint in front of every facade', () => {
+  it('builds a connected street graph with a checkpoint in front of every building', () => {
     expect(connected(plan)).toBe(true);
     for (const b of plan.buildings) {
       const id = frontNodeOf(plan.graph, b.id);
@@ -139,11 +133,11 @@ describe('planCity', () => {
     }
   });
 
-  it('gives a single column page a boulevard of shopfronts', () => {
+  it('gives a single column page one building per row between ring roads', () => {
     const column = [0, 1, 2, 3].map((i) => block(16, i * 300, 358, 280));
-    const boulevard = planCity(column);
-    expect(new Set(boulevard.buildings.map((b) => b.row)).size).toBe(1);
-    expect(connected(boulevard)).toBe(true);
+    const town = planCity(column);
+    expect(new Set(town.buildings.map((b) => b.row)).size).toBe(4);
+    expect(connected(town)).toBe(true);
   });
 
   it('plans a 1500 m page as one connected street network', () => {
@@ -153,6 +147,58 @@ describe('planCity', () => {
     const big = planCity(blocks);
     expect(big.buildings).toHaveLength(60);
     expect(connected(big)).toBe(true);
+  });
+});
+
+describe('page coordinates of the streets', () => {
+  const blocks = grid();
+  const plan = planCity(blocks, { pageWidth: 1280 });
+
+  it('puts the avenue between the two page rows on the gap midline', () => {
+    const avenue1 = plan.graph.nodes.filter(
+      (n) => Math.abs(n.z - (plan.buildings[0].zFront + SIDEWALK_M + ROAD_M / 2)) < 1e-6,
+    );
+    expect(avenue1.length).toBeGreaterThan(3);
+    for (const n of avenue1) expect(n.py).toBeCloseTo((540 + 560) / 2);
+  });
+
+  it('puts lanes in the gaps between cards and ring roads in the margins', () => {
+    const pxs = new Set(plan.graph.nodes.map((n) => Math.round(n.px)));
+    expect(pxs).toContain(468); // between the cards at 128 + 330 and 478
+    expect(pxs).toContain(64); // the west margin's midline
+    expect(pxs).toContain(1219); // the east margin's midline
+  });
+
+  it('never draws a street through a block', () => {
+    for (const [a, b] of edgesOf(plan.graph)) {
+      const [p, q] = [plan.graph.nodes[a], plan.graph.nodes[b]];
+      for (let t = 0.05; t < 1; t += 0.1) {
+        const x = p.px + (q.px - p.px) * t;
+        const y = p.py + (q.py - p.py) * t;
+        const inside = blocks.some(
+          (r) => x > r.rect.x && x < r.rect.x + r.rect.w && y > r.rect.y && y < r.rect.y + r.rect.h,
+        );
+        expect(inside).toBe(false);
+      }
+    }
+  });
+
+  it('snaps a drop on a card to the street in front of it, facing the card', () => {
+    const card = plan.buildings[4];
+    const r = blocks[4].rect;
+    const node = nearestNodeOnPage(plan.graph, r.x + r.w / 2, r.y + r.h - 10);
+    expect(node).toBe(frontNodeOf(plan.graph, card.id));
+    expect(arrivalYaw(plan, node)).toBeCloseTo(-ARRIVAL_TURN);
+  });
+
+  it('looks down a ring road, turned towards the nearest building', () => {
+    const west = plan.graph.nodes.reduce((a, n) => (n.x < a.x ? n : a));
+    const ring = plan.graph.nodes.find(
+      (n) => n.x === west.x && n.z > plan.buildings[0].zFront - 2 && n.z < plan.buildings[0].zFront,
+    );
+    expect(ring).toBeDefined();
+    const off = Math.abs(angleDelta(arrivalYaw(plan, ring!.id), headingTo(1, 0)));
+    expect(off).toBeCloseTo(Math.PI / 2 - ARRIVAL_TURN);
   });
 });
 

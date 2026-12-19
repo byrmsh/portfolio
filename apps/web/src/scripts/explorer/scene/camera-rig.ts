@@ -14,7 +14,7 @@ import {
   lerpAngle,
   lookDelta,
   type Pose,
-} from '../../../lib/explorer/transition';
+} from '../../../lib/explorer/camera';
 
 interface Glide {
   curve: CatmullRomCurve3 | null;

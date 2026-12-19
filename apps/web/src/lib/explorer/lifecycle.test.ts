@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planExit, type ExitInput } from './lifecycle';
 
-const active: ExitInput = { state: 'active', ownsHistory: true, progress: 1, reducedMotion: false };
+const active: ExitInput = { state: 'active', ownsHistory: true };
 
 describe('planExit', () => {
   it('is idempotent: a second exit does nothing', () => {
@@ -9,11 +9,11 @@ describe('planExit', () => {
     expect(planExit({ ...active, state: 'closed' }, 'escape')).toBeNull();
   });
 
-  it('pops its history entry for the button and Escape, and plays the transition backwards', () => {
+  it('pops its history entry for the button and Escape, and fades out', () => {
     expect(planExit(active, 'button')).toEqual({
       goBack: true,
       releaseHistory: false,
-      mode: 'reverse',
+      mode: 'fade',
     });
     expect(planExit(active, 'escape')?.goBack).toBe(true);
   });
@@ -22,7 +22,7 @@ describe('planExit', () => {
     expect(planExit(active, 'popstate')).toEqual({
       goBack: false,
       releaseHistory: true,
-      mode: 'reverse',
+      mode: 'fade',
     });
   });
 
@@ -35,24 +35,15 @@ describe('planExit', () => {
   });
 
   it('tears down at once while still loading (the page was never covered)', () => {
-    expect(
-      planExit({ ...active, state: 'loading', ownsHistory: false, progress: 0 }, 'escape'),
-    ).toEqual({
+    expect(planExit({ ...active, state: 'loading', ownsHistory: false }, 'escape')).toEqual({
       goBack: false,
       releaseHistory: false,
       mode: 'close',
     });
   });
 
-  it('cross-fades when the dive has not started yet, and always under reduced motion', () => {
-    expect(planExit({ ...active, state: 'entering', progress: 0 }, 'escape')?.mode).toBe('fade');
-    expect(planExit({ ...active, reducedMotion: true }, 'escape')?.mode).toBe('fade');
-  });
-
-  it('reverses from mid-dive', () => {
-    expect(planExit({ ...active, state: 'entering', progress: 0.4 }, 'button')?.mode).toBe(
-      'reverse',
-    );
+  it('fades out while the street is still fading in', () => {
+    expect(planExit({ ...active, state: 'entering' }, 'escape')?.mode).toBe('fade');
   });
 
   it('closes at once when the WebGL context is lost', () => {

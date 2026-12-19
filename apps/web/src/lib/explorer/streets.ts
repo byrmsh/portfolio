@@ -1,17 +1,24 @@
-// The street lattice and its checkpoints (plan revision 2, R2.6).
+// The street lattice and its checkpoints (plan revisions 2 and 3, R2.6, R3.2).
 //
 // Rows of buildings face south onto east-west avenues. Every row also has a
 // paved lane in each gap between neighbouring buildings and at its ends, and a
-// ring road closes the city on the west and east. Checkpoints (graph nodes)
-// sit where these streets cross, in front of every facade, and at most
+// ring road closes the town on the west and east. Checkpoints (graph nodes)
+// sit where these streets cross, in front of every building, and at most
 // NODE_SPACING_M apart; edges join neighbours along each street.
+//
+// Each street stands for a gap on the page: an avenue for the gap between two
+// page rows, a lane for the gap between two blocks, a ring road for a page
+// margin. Every checkpoint carries its page point (px, py) on that gap's
+// midline, which the 2D drop overlay draws and snaps to.
 
 import { LANE_GAP_M, NODE_MERGE_M, NODE_SPACING_M, ROAD_M, SIDEWALK_M } from './constants';
-import type { Building, StreetGraph, StreetNode, StreetSegment } from './types';
+import type { Building, Rect, StreetGraph, StreetNode, StreetSegment } from './types';
 
 export interface RowLayout {
   /** Buildings in the row, west to east. */
   buildings: Building[];
+  /** Their blocks' page rects, in the same order. */
+  rects: Rect[];
   zFront: number;
   /** Deepest building in the row (m). */
   depth: number;
@@ -20,6 +27,8 @@ export interface RowLayout {
 interface Stop {
   /** Position along the street: x for east-west streets, z for north-south ones. */
   at: number;
+  /** The same position on the page: px for east-west streets, py for north-south ones. */
+  page: number;
   junction: boolean;
   facing?: number;
 }
@@ -48,7 +57,10 @@ function mergeStops(stops: Stop[]): Stop[] {
     const last = out[out.length - 1];
     if (last && stop.at - last.at < NODE_MERGE_M) {
       // Keep the junction's position; carry over whichever facade is faced.
-      if (stop.junction && !last.junction) last.at = stop.at;
+      if (stop.junction && !last.junction) {
+        last.at = stop.at;
+        last.page = stop.page;
+      }
       last.junction ||= stop.junction;
       last.facing ??= stop.facing;
       continue;
@@ -66,8 +78,14 @@ function densify(stops: Stop[]): Stop[] {
     if (!next) break;
     const gap = next.at - stops[i].at;
     const extra = Math.ceil(gap / NODE_SPACING_M) - 1;
-    for (let k = 1; k <= extra; k++)
-      out.push({ at: stops[i].at + (gap * k) / (extra + 1), junction: false });
+    for (let k = 1; k <= extra; k++) {
+      const t = k / (extra + 1);
+      out.push({
+        at: stops[i].at + gap * t,
+        page: stops[i].page + (next.page - stops[i].page) * t,
+        junction: false,
+      });
+    }
   }
   return out;
 }
@@ -76,14 +94,16 @@ class GraphBuilder {
   nodes: StreetNode[] = [];
   adj: Set<number>[] = [];
 
-  nodeAt(x: number, z: number, facing?: number): number {
+  nodeAt(x: number, z: number, px: number, py: number, facing?: number): number {
     const existing = this.nodes.find((n) => Math.hypot(n.x - x, n.z - z) < NODE_MERGE_M);
     if (existing) {
       if (facing !== undefined) existing.facing ??= facing;
       return existing.id;
     }
     const id = this.nodes.length;
-    this.nodes.push(facing === undefined ? { id, x, z } : { id, x, z, facing });
+    const node: StreetNode = { id, x, z, px, py };
+    if (facing !== undefined) node.facing = facing;
+    this.nodes.push(node);
     this.adj.push(new Set());
     return id;
   }
@@ -95,10 +115,10 @@ class GraphBuilder {
   }
 
   /** Adds a straight street's checkpoints and joins consecutive ones. */
-  addLine(stops: Stop[], place: (at: number) => [number, number]) {
+  addLine(stops: Stop[], place: (at: number, page: number) => [number, number, number, number]) {
     const ids = densify(mergeStops(stops)).map((s) => {
-      const [x, z] = place(s.at);
-      return this.nodeAt(x, z, s.facing);
+      const [x, z, px, py] = place(s.at, s.page);
+      return this.nodeAt(x, z, px, py, s.facing);
     });
     for (let i = 1; i < ids.length; i++) this.link(ids[i - 1], ids[i]);
   }
@@ -115,15 +135,43 @@ export interface Streets {
   ring: { west: number; east: number };
 }
 
-export function buildStreets(rows: RowLayout[]): Streets {
+/** Page midlines of the gaps the streets stand for. */
+function pageGaps(rows: RowLayout[], pageWidth: number) {
+  const tops = rows.map((r) => Math.min(...r.rects.map((q) => q.y)));
+  const bottoms = rows.map((r) => Math.max(...r.rects.map((q) => q.y + q.h)));
+  const avenues = rows.map((_, a) =>
+    a === 0 ? Math.max(2, tops[0] - 16) : (bottoms[a - 1] + tops[a]) / 2,
+  );
+  avenues.push(bottoms[bottoms.length - 1] + 16);
+  const all = rows.flatMap((r) => r.rects);
+  const west = Math.max(2, Math.min(...all.map((q) => q.x)) / 2);
+  const right = Math.max(...all.map((q) => q.x + q.w));
+  const east = Math.min(pageWidth - 2, (right + pageWidth) / 2);
+  const lanes = rows.map(({ rects }) => {
+    const xs = [(west + rects[0].x) / 2];
+    for (let i = 1; i < rects.length; i++)
+      xs.push((rects[i - 1].x + rects[i - 1].w + rects[i].x) / 2);
+    const last = rects[rects.length - 1];
+    xs.push((last.x + last.w + east) / 2);
+    return xs;
+  });
+  return { avenues, west, east, lanes };
+}
+
+export function buildStreets(rows: RowLayout[], pageWidth: number): Streets {
   const all = rows.flatMap((r) => r.buildings);
   const half = SIDEWALK_M + ROAD_M / 2;
   const west = Math.min(...all.map((b) => b.x0)) - half;
   const east = Math.max(...all.map((b) => b.x1)) + half;
   const avenues = rows.map((_, r) => avenueZ(rows, r)).concat(avenueZ(rows, rows.length));
   const laneWidth = LANE_GAP_M - 2 * SIDEWALK_M;
+  const page = pageGaps(rows, pageWidth);
   // A row's end lane right beside the ring road would double it; drop it.
-  const rowLanes = rows.map((row) => laneXs(row).filter((x) => x - west > half && east - x > half));
+  const rowLanes = rows.map((row, r) =>
+    laneXs(row)
+      .map((x, i) => ({ x, px: page.lanes[r][i] }))
+      .filter(({ x }) => x - west > half && east - x > half),
+  );
 
   const segments: StreetSegment[] = [];
   for (const z of avenues)
@@ -139,7 +187,7 @@ export function buildStreets(rows: RowLayout[]): Streets {
     });
   }
   rows.forEach((_, r) => {
-    for (const x of rowLanes[r]) {
+    for (const { x } of rowLanes[r]) {
       segments.push({
         kind: 'lane',
         ax: x,
@@ -154,27 +202,36 @@ export function buildStreets(rows: RowLayout[]): Streets {
   const g = new GraphBuilder();
   avenues.forEach((z, a) => {
     const stops: Stop[] = [
-      { at: west, junction: true },
-      { at: east, junction: true },
+      { at: west, page: page.west, junction: true },
+      { at: east, page: page.east, junction: true },
     ];
     // Lanes of the row north (a - 1) end here from above; lanes of row a start here.
     for (const r of [a - 1, a])
-      for (const x of rowLanes[r] ?? []) stops.push({ at: x, junction: true });
-    // Facades of the row north of this avenue face it.
-    for (const b of rows[a - 1]?.buildings ?? [])
-      stops.push({ at: (b.x0 + b.x1) / 2, junction: false, facing: b.id });
-    g.addLine(stops, (x) => [x, z]);
+      for (const lane of rowLanes[r] ?? [])
+        stops.push({ at: lane.x, page: lane.px, junction: true });
+    // Buildings of the row north of this avenue face it.
+    (rows[a - 1]?.buildings ?? []).forEach((b, i) => {
+      const rect = rows[a - 1].rects[i];
+      stops.push({
+        at: (b.x0 + b.x1) / 2,
+        page: rect.x + rect.w / 2,
+        junction: false,
+        facing: b.id,
+      });
+    });
+    g.addLine(stops, (x, px) => [x, z, px, page.avenues[a]]);
   });
-  const ringStops = avenues.map((z) => ({ at: z, junction: true }));
-  for (const x of [west, east]) g.addLine(ringStops, (z) => [x, z]);
+  const ringStops = avenues.map((z, a) => ({ at: z, page: page.avenues[a], junction: true }));
+  g.addLine(ringStops, (z, py) => [west, z, page.west, py]);
+  g.addLine(ringStops, (z, py) => [east, z, page.east, py]);
   rows.forEach((_, r) => {
-    for (const x of rowLanes[r]) {
+    for (const lane of rowLanes[r]) {
       g.addLine(
         [
-          { at: avenues[r], junction: true },
-          { at: avenues[r + 1], junction: true },
+          { at: avenues[r], page: page.avenues[r], junction: true },
+          { at: avenues[r + 1], page: page.avenues[r + 1], junction: true },
         ],
-        (z) => [x, z],
+        (z, py) => [lane.x, z, lane.px, py],
       );
     }
   });
@@ -303,4 +360,39 @@ export function shortestPath(graph: StreetGraph, from: number, to: number): numb
   const path = [to];
   while (path[0] !== from) path.unshift(prev[path[0]]);
   return path;
+}
+
+/** The checkpoint nearest a page point (document px), by its page position. */
+export function nearestNodeOnPage(graph: StreetGraph, x: number, y: number): number {
+  let best = 0;
+  let bestD = Infinity;
+  for (const n of graph.nodes) {
+    const d = (n.px - x) ** 2 + (n.py - y) ** 2;
+    if (d < bestD) {
+      best = n.id;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Every street edge once, as node id pairs. */
+export function edgesOf(graph: StreetGraph): [number, number][] {
+  const out: [number, number][] = [];
+  graph.adj.forEach((list, a) => {
+    for (const b of list) if (a < b) out.push([a, b]);
+  });
+  return out;
+}
+
+/** Length of the shortest street route between two checkpoints (m), or Infinity. */
+export function routeLength(graph: StreetGraph, path: number[] | null): number {
+  if (!path) return Infinity;
+  let length = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = graph.nodes[path[i - 1]];
+    const b = graph.nodes[path[i]];
+    length += Math.hypot(a.x - b.x, a.z - b.z);
+  }
+  return length;
 }

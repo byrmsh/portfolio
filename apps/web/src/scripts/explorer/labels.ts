@@ -5,13 +5,11 @@ export interface ExplorerLabels {
   figure: string;
   hint: string;
   explore_here: string;
-  drop_here: string;
   dialog: string;
   back: string;
   compass: string;
+  map: string;
   near: string;
-  help_pointer: string;
-  help_touch: string;
   no_webgl: string;
   load_failed: string;
   lost_context: string;
