@@ -137,46 +137,59 @@ export function buildingInView(plan: CityPlan, x: number, z: number, yaw: number
   return best;
 }
 
-/** How far arrival before a facade turns off its normal, down the street (rad). */
-export const ARRIVAL_TURN = 0.45;
+/** The most an arrival heading turns off the street axis towards its building (rad). */
+export const ARRIVAL_TURN = 0.18;
+/** Half-angle of the cone, and its reach, in which buildings count as ahead. */
+const AHEAD_COS = Math.cos((40 * Math.PI) / 180);
+const AHEAD_M = 120;
+
+/** Buildings whose footprint centre lies within the cone ahead along `yaw`. */
+export function buildingsAhead(plan: CityPlan, x: number, z: number, yaw: number): number {
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  let count = 0;
+  for (const b of plan.buildings) {
+    const c = footprintCentre(b);
+    const dx = c.x - x;
+    const dz = c.z - z;
+    const d = Math.hypot(dx, dz);
+    if (d > 1e-6 && d < AHEAD_M && (dx * fx + dz * fz) / d > AHEAD_COS) count++;
+  }
+  return count;
+}
 
 /**
- * Heading on arrival at a checkpoint. Before a facade: towards it, turned
- * ARRIVAL_TURN down the street towards the longer side (east on a tie), so the
- * facade recedes in perspective and the street shows beyond it instead of one
- * flat wall filling the view. Elsewhere: down the street that runs closest
- * to the nearest building, turned up to ARRIVAL_TURN towards it.
+ * Heading on arrival at a checkpoint, the way Street View opens: down the
+ * street axis from the road centreline, in whichever direction has more
+ * buildings ahead (closer to the building on a tie), turned at most
+ * ARRIVAL_TURN towards the building the checkpoint fronts, else the nearest
+ * one, so it sits at the edge of the view without filling it.
  */
 export function arrivalYaw(plan: CityPlan, nodeId: number): number {
   const node = plan.graph.nodes[nodeId];
-  const fronted = node.facing === undefined ? null : plan.buildings[node.facing];
-  if (fronted) {
-    const normal = headingTo((fronted.x0 + fronted.x1) / 2 - node.x, fronted.zFront - node.z);
-    // Within half a metre counts as a tie, so a centred checkpoint always turns east.
-    const east = fronted.x1 - node.x > node.x - fronted.x0 - 0.5;
-    // headingTo(1, 0) is -PI/2: turning east lowers the yaw.
-    return normal + (east ? -ARRIVAL_TURN : ARRIVAL_TURN);
-  }
-  let best = plan.buildings[0];
-  let bestD = Infinity;
-  for (const b of plan.buildings) {
-    const d = toFootprint(b, node.x, node.z).distance;
-    if (d < bestD) {
-      best = b;
-      bestD = d;
+  let target = node.facing === undefined ? null : plan.buildings[node.facing];
+  if (!target) {
+    let bestD = Infinity;
+    for (const b of plan.buildings) {
+      const d = toFootprint(b, node.x, node.z).distance;
+      if (d < bestD) {
+        target = b;
+        bestD = d;
+      }
     }
   }
-  const p = toFootprint(best, node.x, node.z);
+  const p = toFootprint(target!, node.x, node.z);
   const toward = headingTo(p.x - node.x, p.z - node.z);
-  // Look down the street that runs closest to that building, turned towards
-  // it, rather than straight at a wall a lane's width away.
   let along: number | null = null;
+  let bestAhead = -1;
   for (const exit of exitsOf(plan.graph, nodeId)) {
-    if (
-      along === null ||
-      Math.abs(angleDelta(exit.yaw, toward)) < Math.abs(angleDelta(along, toward))
-    ) {
+    const ahead = buildingsAhead(plan, node.x, node.z, exit.yaw);
+    const closer =
+      along !== null &&
+      Math.abs(angleDelta(exit.yaw, toward)) < Math.abs(angleDelta(along, toward));
+    if (ahead > bestAhead || (ahead === bestAhead && closer)) {
       along = exit.yaw;
+      bestAhead = ahead;
     }
   }
   if (along === null) return toward;

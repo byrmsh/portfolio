@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ARRIVAL_TURN, arrivalYaw, buildingInView, footprintOf, pageRows, planCity } from './city';
+import {
+  ARRIVAL_TURN,
+  arrivalYaw,
+  buildingsAhead,
+  buildingInView,
+  footprintOf,
+  pageRows,
+  planCity,
+} from './city';
 import { FOOTPRINT_PER_PX, LANE_GAP_M, NODE_SPACING_M, ROAD_M, SIDEWALK_M } from './constants';
 import {
   angleDelta,
@@ -183,12 +191,24 @@ describe('page coordinates of the streets', () => {
     }
   });
 
-  it('snaps a drop on a card to the street in front of it, facing the card', () => {
+  it('snaps a drop on a card to the street in front of it', () => {
     const card = plan.buildings[4];
     const r = blocks[4].rect;
     const node = nearestNodeOnPage(plan.graph, r.x + r.w / 2, r.y + r.h - 10);
     expect(node).toBe(frontNodeOf(plan.graph, card.id));
-    expect(arrivalYaw(plan, node)).toBeCloseTo(-ARRIVAL_TURN);
+  });
+
+  it('arrives looking down the street, towards more buildings, turned slightly to the card', () => {
+    const node = frontNodeOf(plan.graph, plan.buildings[4].id)!;
+    const n = plan.graph.nodes[node];
+    const yaw = arrivalYaw(plan, node);
+    // The card is due north (yaw 0); the avenue runs east-west.
+    expect(Math.abs(angleDelta(yaw, 0))).toBeCloseTo(Math.PI / 2 - ARRIVAL_TURN);
+    const along = yaw + Math.sign(angleDelta(yaw, 0)) * ARRIVAL_TURN;
+    const back = along + Math.PI;
+    expect(buildingsAhead(plan, n.x, n.z, along)).toBeGreaterThanOrEqual(
+      buildingsAhead(plan, n.x, n.z, back),
+    );
   });
 
   it('looks down a ring road, turned towards the nearest building', () => {

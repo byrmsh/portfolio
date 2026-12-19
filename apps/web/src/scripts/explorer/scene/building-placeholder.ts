@@ -67,24 +67,27 @@ const TINT: Record<Archetype, string> = {
 
 const STOREY_M = 3.1;
 
+/** Sign board height (m): a fascia over the door, not a billboard. */
+const SIGN_H = 0.62;
+const SIGN_PX_H = 128;
+
+/** A board just wide enough for its text; the canvas aspect is the board's. */
 function signTexture(text: string, accent: string): CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
+  const font = `600 68px "IBM Plex Sans", system-ui, sans-serif`;
+  ctx.font = font;
+  canvas.width = Math.min(2048, Math.ceil(ctx.measureText(text).width) + 72);
+  canvas.height = SIGN_PX_H;
   ctx.fillStyle = '#1f2937';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = accent;
-  ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+  ctx.fillRect(0, canvas.height - 8, canvas.width, 8);
   ctx.fillStyle = '#f8fafc';
+  ctx.font = font; // resizing the canvas reset the context
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  let size = 84;
-  do {
-    ctx.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`;
-    size -= 4;
-  } while (ctx.measureText(text).width > canvas.width - 60 && size > 28);
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2 - 4);
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 - 4, canvas.width - 48);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return texture;
@@ -129,13 +132,16 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
   if (spec.name && !flat) {
     const texture = signTexture(spec.name, theme.accent);
     textures.push(texture);
-    const w = Math.min(spec.width - 0.6, 7.5);
+    const image = texture.image as HTMLCanvasElement;
+    // At most half the facade and 4.5 m wide; a long name shrinks the board.
+    const natural = SIGN_H * (image.width / image.height);
+    const w = Math.min(natural, spec.width * 0.5, 4.5);
     const sign = add(
-      new PlaneGeometry(w, w * (160 / 1024)),
+      new PlaneGeometry(w, w * (image.height / image.width)),
       new MeshBasicMaterial({ map: texture, toneMapped: false }),
     );
     sign.castShadow = false;
-    sign.position.set(0, Math.min(height - 0.5, 3.4), spec.depth / 2 + 0.03);
+    sign.position.set(0, Math.min(height - 0.6, 3.2), spec.depth / 2 + 0.03);
   }
 
   return {
