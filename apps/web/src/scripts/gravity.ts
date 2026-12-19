@@ -152,9 +152,7 @@ function ensureOverlay() {
 
   resetButton = document.createElement('button');
   resetButton.type = 'button';
-  resetButton.textContent =
-    document.querySelector<HTMLElement>('[data-gravity-hint]')?.dataset.gravityReset ??
-    'Put everything back';
+  resetButton.textContent = 'Put everything back';
   resetButton.className = 'gravity-reset';
   resetButton.addEventListener('click', reset);
   document.body.appendChild(resetButton);
@@ -234,7 +232,6 @@ async function drop(el: HTMLElement | SVGElement) {
 
 export function initGravity() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  document.documentElement.classList.add('gravity-on');
   document.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

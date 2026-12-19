@@ -93,8 +93,6 @@ const enTranslations = {
     pronunciation: '/bajˈɾam ʃaˈhin/',
     pronunciation_simple: 'bye-RAHM sha-HEEN',
     subtitle: 'Full-Stack Developer & DevOps Practitioner',
-    gravity_hint: "Click anything that isn't a link and it falls. Drag the pieces around.",
-    gravity_reset: 'Put everything back',
   },
   activity: {
     title: 'Activity Monitor',

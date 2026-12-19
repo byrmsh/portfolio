@@ -236,16 +236,7 @@ html[data-theme='dark'] {
   -webkit-backdrop-filter: blur(12px);
 }
 
-/* Click-to-fall gravity effect (src/scripts/gravity.ts). The hint shows only
-   once the script has run, so reduced-motion visitors never see it. */
-.gravity-hint {
-  display: none;
-}
-
-.gravity-on .gravity-hint {
-  display: block;
-}
-
+/* Reset button for the click-to-fall gravity effect (src/scripts/gravity.ts). */
 .gravity-reset {
   position: fixed;
   top: 5rem;
