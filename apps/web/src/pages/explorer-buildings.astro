@@ -1,0 +1,36 @@
+---
+// Dev-only gallery of the Street Explorer building archetypes. Production
+// answers 404, and the gallery module is only imported behind
+// import.meta.env.DEV, so the build drops it (see buildings/gallery.ts).
+import '../styles/fonts.css';
+
+if (!import.meta.env.DEV) return new Response(null, { status: 404 });
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Building archetypes (dev)</title>
+    <style is:global>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #e9eef2;
+        font-family: 'IBM Plex Sans', sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      if (import.meta.env.DEV) void import('../scripts/explorer/scene/buildings/gallery');
+    </script>
+  </body>
+</html>
