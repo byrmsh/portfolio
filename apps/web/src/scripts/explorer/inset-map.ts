@@ -33,6 +33,7 @@ export class InsetMap {
   private readonly controller = new AbortController();
   private readonly view: InsetMapView = { expanded: false, hover: null };
   private raf = 0;
+  private readonly resizes: ResizeObserver;
 
   constructor(
     parent: HTMLElement,
@@ -119,7 +120,8 @@ export class InsetMap {
       },
       { signal, capture: true },
     );
-    new ResizeObserver(() => this.redraw()).observe(root);
+    this.resizes = new ResizeObserver(() => this.redraw());
+    this.resizes.observe(root);
     signal.addEventListener('abort', () => cancelAnimationFrame(this.raf));
   }
 
@@ -165,6 +167,7 @@ export class InsetMap {
 
   dispose() {
     this.controller.abort();
+    this.resizes.disconnect();
     this.canvas.width = this.canvas.height = 0;
     this.root.remove();
   }
