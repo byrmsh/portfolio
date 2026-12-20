@@ -3,7 +3,9 @@ import {
   autoScrollStep,
   carryStep,
   frameDelta,
+  FIGURE_REACH,
   MOUSE_SLOP,
+  overFigure,
   overSlot,
   SLOT_MARGIN,
   TOUCH_SLOP,
@@ -118,5 +120,35 @@ describe('autoScrollStep', () => {
   it('resets the carry outside the edge zones and on the first frame', () => {
     expect(autoScrollStep(0.7, 0, 0.016)).toEqual({ scroll: 0, carry: 0, moving: false });
     expect(autoScrollStep(0.7, 30, 0)).toEqual({ scroll: 0, carry: 0, moving: false });
+  });
+});
+
+describe('the crowbar carried to the figure', () => {
+  // The footer row: the figure, then the crowbar 8 px to its right.
+  const figure = { left: 100, right: 130, top: 200, bottom: 234 };
+  const crowbar = { left: 138, right: 168, top: 200, bottom: 234 };
+  /** What the carry resolves at a point: its own slot first, then the figure. */
+  const lands = (x: number, y: number) => !overSlot(crowbar, x, y) && overFigure(figure, x, y);
+
+  it('lands on the figure and within the reach around it', () => {
+    expect(lands(115, 217)).toBe(true);
+    expect(lands(100 - FIGURE_REACH, 200 - FIGURE_REACH)).toBe(true);
+    expect(lands(115, 234 + FIGURE_REACH)).toBe(true);
+  });
+
+  it('is put back over its own slot, even inside the figure reach', () => {
+    expect(lands(135, 217)).toBe(false);
+    expect(lands(150, 217)).toBe(false);
+  });
+
+  it('drops over the figure and flies home released anywhere else', () => {
+    expect(lands(100 - FIGURE_REACH - 1, 217)).toBe(false);
+    expect(lands(115, 200 - FIGURE_REACH - 1)).toBe(false);
+    const begun = carryStep('pending', { type: 'move', distance: MOUSE_SLOP + 1, coarse: false });
+    expect(carryStep(begun.state, { type: 'up', overTarget: lands(115, 217) }).action).toBe('drop');
+    expect(carryStep(begun.state, { type: 'up', overTarget: lands(400, 50) }).action).toBe(
+      'cancel',
+    );
+    expect(carryStep(begun.state, { type: 'cancel' }).action).toBe('cancel');
   });
 });

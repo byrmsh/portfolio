@@ -73,6 +73,19 @@ export function overSlot(slot: SlotRect, x: number, y: number): boolean {
   );
 }
 
+/** How far around the figure (px) a carried crowbar still lands on it. */
+export const FIGURE_REACH = 16;
+
+/** Whether a crowbar released here lands on the figure: over it, or within FIGURE_REACH of it. */
+export function overFigure(figure: SlotRect, x: number, y: number): boolean {
+  return (
+    x >= figure.left - FIGURE_REACH &&
+    x <= figure.right + FIGURE_REACH &&
+    y >= figure.top - FIGURE_REACH &&
+    y <= figure.bottom + FIGURE_REACH
+  );
+}
+
 /** Seconds since the last animation frame, capped so a stalled tab does not jump; 0 on the first. */
 export function frameDelta(lastFrame: number, t: number): number {
   return lastFrame ? Math.min(0.05, (t - lastFrame) / 1000) : 0;

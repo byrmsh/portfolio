@@ -16,6 +16,8 @@ import { readLabels } from './labels';
 import { readPage, type PageReading } from './layout-reader';
 import { dismissHint, openHint, showToast } from './ui';
 
+export { clickCrowbar, pressCrowbar } from './crowbar';
+
 type SessionModule = typeof import('./scene/session');
 
 let sessionModule: Promise<SessionModule> | null = null;

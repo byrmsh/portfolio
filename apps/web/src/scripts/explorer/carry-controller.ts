@@ -101,6 +101,13 @@ class Ghost {
     this.render();
   }
 
+  /** Puts the ghost at a slot (feet at its bottom centre) with no swing. */
+  placeAt(rect: DOMRect) {
+    this.x = rect.left + rect.width / 2;
+    this.y = rect.bottom - 2;
+    this.render();
+  }
+
   settle() {
     this.swing *= 0.85;
     this.render();
@@ -141,6 +148,16 @@ class Ghost {
   remove() {
     this.el.remove();
   }
+}
+
+/**
+ * Flies a copy of `art` from one slot to another (260 ms, none with reduced
+ * motion), for moves made without a drag: the crowbar button's toggle.
+ */
+export function flyArt(art: SVGSVGElement, from: DOMRect, to: DOMRect, tilt = 0): Promise<void> {
+  const ghost = new Ghost(art, tilt);
+  ghost.placeAt(from);
+  return ghost.flyTo(to);
 }
 
 /** The one carry in progress, from the press until it drops, cancels or is abandoned. */

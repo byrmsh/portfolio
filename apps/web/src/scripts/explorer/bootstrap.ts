@@ -1,7 +1,9 @@
 // Eager entry for the Street Explorer, loaded on every page with the footer.
-// It only arms the footer figure: the drag code loads on the first hover,
-// focus or press, and the 3D scene (three.js) only once a drag starts.
+// It only arms the footer figure (and the crowbar beside it, when the page
+// has one): the drag code loads on the first hover, focus or press, and the
+// 3D scene (three.js) only once a drag starts.
 
+import { readArmed, showArmed } from '../../lib/arena/armed';
 import { LAND_KEY, samePage } from '../../lib/explorer/pages';
 
 type DragModule = typeof import('./drag');
@@ -73,24 +75,30 @@ export function initExplorer() {
   // Restored from the back/forward cache after leaving while the street was open.
   window.addEventListener('pageshow', (event) => event.persisted && dropStaleEntry());
 
-  const warm = () => void loadDrag().catch(() => {});
-  figure.addEventListener('pointerenter', warm, { once: true });
-  figure.addEventListener('focus', warm, { once: true });
-  figure.addEventListener('contextmenu', (event) => event.preventDefault());
+  const crowbar = document.querySelector<HTMLButtonElement>('[data-explorer-crowbar]');
+  // The crowbar the figure held earlier in this tab, unless signed out since.
+  if (crowbar && !crowbar.hasAttribute('data-locked') && readArmed(() => sessionStorage))
+    showArmed(figure, crowbar, true);
 
-  figure.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !event.isPrimary) return;
-    // Keep the pointer's events on the figure while the drag code loads.
-    figure.setPointerCapture(event.pointerId);
-    loadDrag().then(
-      (drag) => drag.pressFigure(figure, event),
-      () => {},
-    );
-  });
-  figure.addEventListener('click', (event) => {
-    loadDrag().then(
-      (drag) => drag.clickFigure(figure, event),
-      () => {},
-    );
-  });
+  const warm = () => void loadDrag().catch(() => {});
+  for (const button of crowbar ? [figure, crowbar] : [figure]) {
+    button.addEventListener('pointerenter', warm, { once: true });
+    button.addEventListener('focus', warm, { once: true });
+    button.addEventListener('contextmenu', (event) => event.preventDefault());
+    button.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      // Keep the pointer's events on the button while the drag code loads.
+      button.setPointerCapture(event.pointerId);
+      loadDrag().then(
+        (drag) => (button === figure ? drag.pressFigure : drag.pressCrowbar)(button, event),
+        () => {},
+      );
+    });
+    button.addEventListener('click', (event) => {
+      loadDrag().then(
+        (drag) => (button === figure ? drag.clickFigure : drag.clickCrowbar)(button, event),
+        () => {},
+      );
+    });
+  }
 }

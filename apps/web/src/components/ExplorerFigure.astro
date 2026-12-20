@@ -7,8 +7,17 @@
 //
 // Both label sets go out as JSON for the lazily loaded chunks: the explorer
 // labels for the street, and every arena label for the arena chunks.
+//
+// Beside the figure, when the arena is enabled (ARENA_ENABLED=1, or admin with
+// the arena_preview cookie), the crowbar button: dragged onto the figure, or
+// toggled with a click, Enter or Space, it puts the crowbar in the figure's
+// hand. Signed out (no arena_in hint cookie) it carries a padlock and opens
+// the sign-in popover instead. bootstrap.ts applies the tab's remembered
+// state; the drag chunk does the rest.
 
 import { DEFAULT_LOCALE, translations } from '../i18n/translations';
+import { arenaConfig } from '../lib/arena-auth/config';
+import { HINT_COOKIE } from '../lib/arena-auth/session';
 
 interface Props {
   t: (path: string, vars?: Record<string, string | number>) => string;
@@ -60,6 +69,12 @@ const arenaKeys = Object.keys(translations[DEFAULT_LOCALE].arena);
 const arenaLabelsJson = toJson(
   Object.fromEntries(arenaKeys.map((key) => [key, t(`arena.${key}`)])),
 );
+// Read per request (pages are server-rendered), never at build time.
+const mode = arenaConfig().mode;
+const showCrowbar =
+  mode === '1' || (mode === 'admin' && Astro.cookies.get('arena_preview')?.value === '1');
+const locked = Astro.cookies.get(HINT_COOKIE)?.value !== '1';
+const crowbarLabel = t(locked ? 'arena.crowbar_locked' : 'arena.crowbar_give');
 ---
 
 <button
@@ -75,11 +90,83 @@ const arenaLabelsJson = toJson(
   <svg viewBox="0 0 20 28" width="16" height="23" aria-hidden="true" focusable="false">
     <rect x="6.3" y="19" width="3.2" height="8" rx="1.6" fill="#eab308"></rect>
     <rect x="10.5" y="19" width="3.2" height="8" rx="1.6" fill="#eab308"></rect>
+    {
+      showCrowbar && (
+        <g class="explorer-figure__reach">
+          <rect
+            x="14"
+            y="4.4"
+            width="2.4"
+            height="8"
+            rx="1.2"
+            fill="#facc15"
+            transform="rotate(18 15.2 12)"
+          />
+        </g>
+      )
+    }
+    {
+      showCrowbar && (
+        <g class="explorer-figure__armed">
+          <path
+            d="M16.4 17.2V28.4q0 1.5-1.6 1.3"
+            fill="none"
+            stroke="#dc2626"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+          <rect x="14.6" y="12" width="2.4" height="7" rx="1.2" fill="#facc15" />
+        </g>
+      )
+    }
     <rect x="4.8" y="11" width="10.4" height="11" rx="5.2" fill="#facc15"></rect>
     <circle cx="10" cy="5.6" r="4.4" fill="#facc15"></circle>
   </svg>
   <span class="explorer-figure__spinner" aria-hidden="true"></span>
 </button>
+{
+  showCrowbar && (
+    <button
+      type="button"
+      class="explorer-crowbar"
+      title={crowbarLabel}
+      aria-label={crowbarLabel}
+      aria-pressed={locked ? undefined : 'false'}
+      aria-haspopup={locked ? 'dialog' : undefined}
+      aria-expanded={locked ? 'false' : undefined}
+      data-explorer-crowbar
+      data-explorer-ui
+      data-no-gravity
+      data-locked={locked ? '' : undefined}
+      data-label-give={t('arena.crowbar_give')}
+      data-label-take={t('arena.crowbar_take')}
+    >
+      <svg viewBox="0 0 20 28" width="16" height="23" aria-hidden="true" focusable="false">
+        <g transform="rotate(35 10 14)">
+          <path
+            d="M10 4.5V23.5q0 2.4-2.6 2.1M10 4.5l2.2-1.6"
+            fill="none"
+            stroke="#dc2626"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </g>
+        {locked && (
+          <g class="explorer-crowbar__lock">
+            <path
+              d="M12 18.5v-2.2a3 3 0 0 1 6 0v2.2"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            />
+            <rect x="10.8" y="18.2" width="8.4" height="7" rx="1.6" fill="currentColor" />
+          </g>
+        )}
+      </svg>
+    </button>
+  )
+}
 <script is:inline type="application/json" data-explorer-labels set:html={labelsJson} />
 <script is:inline type="application/json" data-arena-labels set:html={arenaLabelsJson} />
 

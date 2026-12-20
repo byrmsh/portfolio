@@ -333,6 +333,95 @@ html[data-theme='dark'] {
   }
 }
 
+/* The figure's arena poses: the crowbar in hand (armed), and the raised hand
+   while the crowbar is carried over it (reach). Only rendered with the crowbar. */
+.explorer-figure__armed,
+.explorer-figure__reach {
+  display: none;
+}
+
+.explorer-figure[data-crowbar] .explorer-figure__armed,
+.explorer-figure[data-pose='reach'] .explorer-figure__reach {
+  display: inline;
+}
+
+/* The crowbar beside the figure (ExplorerFigure.astro), the same control. */
+.explorer-crowbar {
+  display: none;
+  position: relative;
+  z-index: 61;
+  width: 30px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  color: var(--text-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.explorer-on .explorer-crowbar {
+  display: inline-flex;
+}
+
+.explorer-crowbar::before {
+  content: '';
+  position: absolute;
+  inset: -5px -6px;
+}
+
+.explorer-crowbar svg {
+  overflow: visible;
+  transition:
+    transform 0.22s cubic-bezier(0.3, 1.6, 0.5, 1),
+    opacity 0.16s ease;
+}
+
+.explorer-crowbar:hover svg,
+.explorer-crowbar:focus-visible svg {
+  transform: translateY(-2px);
+}
+
+.explorer-crowbar:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Signed out: a padlock over a dimmed crowbar; a press opens the sign-in popover. */
+.explorer-crowbar[data-locked] {
+  cursor: pointer;
+}
+
+.explorer-crowbar[data-locked] svg > g:first-child {
+  opacity: 0.45;
+}
+
+/* In the figure's hand, or being carried: the slot keeps a dashed outline. */
+.explorer-crowbar[aria-pressed='true'] svg,
+.explorer-crowbar[data-carried] svg {
+  opacity: 0;
+}
+
+.explorer-crowbar[aria-pressed='true']::after,
+.explorer-crowbar[data-carried]::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 6px;
+}
+
+.explorer-crowbar[aria-pressed='true'] {
+  cursor: pointer;
+}
+
 html.explorer-dragging {
   overscroll-behavior: none;
 }

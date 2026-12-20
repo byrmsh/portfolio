@@ -253,3 +253,18 @@ html[data-theme='dark'] .explorer-drop {
     animation: none;
   }
 }
+
+/* The signed-out crowbar's popover (crowbar.ts): the hint bubble with a title, a line and the sign-in link. */
+.explorer-unlock .explorer-unlock__title {
+  margin-bottom: 4px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.explorer-unlock .explorer-unlock__body {
+  color: var(--text-subtle);
+}
+
+.explorer-unlock a.explorer-hint__button {
+  text-decoration: none;
+}
