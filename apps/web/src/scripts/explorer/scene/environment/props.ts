@@ -250,9 +250,9 @@ export const propsLayer: LayerFactory = ({
         disposer.track(
           new PointsMaterial({
             map: disposer.track(poolTexture(c.glow)),
-            size: 1.5,
+            size: 1.1,
             transparent: true,
-            opacity: 0.55,
+            opacity: 0.45,
             blending: AdditiveBlending,
             depthWrite: false,
           }),
