@@ -143,6 +143,42 @@ export class Sfx {
     this.play('gaussZing', at, { rate: rateIn(0.9, 1.15) });
   }
 
+  /** A bomb's pin pulled, at `at` for another player (none for our own hand). */
+  bombPin(at?: Vec3): void {
+    this.play('bombPin', at, { rate: rateIn(0.95, 1.05) });
+  }
+
+  /** A bomb leaving the hand. */
+  bombThrow(at?: Vec3): void {
+    this.play('bombThrow', at, { rate: rateIn(0.9, 1.1) });
+  }
+
+  /** A bomb hitting the ground or a wall; `speed` (m/s) sets how loud, quieter as it settles. */
+  bombBounce(at: Vec3, speed = 6): void {
+    const gain = Math.max(0.15, Math.min(1, speed / 8));
+    this.play('bombBounce', at, { gain, rate: rateIn(0.9, 1.12) });
+  }
+
+  /** The frag's blast. */
+  grenadeExplode(at: Vec3): void {
+    this.play('grenadeExplode', at, { rate: rateIn(0.92, 1.05) });
+  }
+
+  /** The smoke canister's 3 s vent. */
+  smokeHiss(at: Vec3): void {
+    this.play('smokeHiss', at, { rate: rateIn(0.96, 1.04) });
+  }
+
+  /** The flash going off. */
+  flashBang(at: Vec3): void {
+    this.play('flashBang', at, { rate: rateIn(0.95, 1.05) });
+  }
+
+  /** The ringing in our own ears after a flash; `strength` (0 to 1) scales it with how hard we were flashed. */
+  flashRing(strength = 1): void {
+    this.play('flashRing', undefined, { gain: Math.max(0, Math.min(1, strength)), rate: 1 });
+  }
+
   /** Starts our own gun's spin-up loop at its starting pitch; a no-op while it runs. */
   gaussChargeStart(): void {
     if (this.ctx.state === 'closed' || this.spin) return;
