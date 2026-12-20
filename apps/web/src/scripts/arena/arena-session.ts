@@ -636,6 +636,7 @@ export class ArenaSession {
     const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
     const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
     if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
+    if (shot?.dry) this.sfx?.gaussEmpty();
     if (this.alive) {
       const pump = shotgunInput(this.shotgun, s.buttons, this.weapon);
       this.shotgun = pump.next;

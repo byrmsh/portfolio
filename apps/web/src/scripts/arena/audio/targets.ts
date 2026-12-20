@@ -74,6 +74,12 @@ export const ONE_SHOT_TARGETS = {
     source: 'measured',
     note: 'both barrels (inferred): two blasts 0.15 s apart, a longer tail',
   },
+  gaussEmpty: {
+    duration: 0.05,
+    centroid: 3000,
+    source: 'design',
+    note: 'gauss dry fire: one dry 3.2 kHz click, no ring',
+  },
   shotgunPump: {
     duration: 0.465,
     centroid: 2118,
