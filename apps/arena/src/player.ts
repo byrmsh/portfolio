@@ -1,7 +1,8 @@
 // One player in the room: simulation state, the input queue with its token
-// bucket and simulation budget (plan section 3.8, INPUT), idle and ping.
+// bucket and jitter buffer (plan section 3.8, INPUT), idle and ping.
 
 import {
+  Buttons,
   GAUSS_IDLE,
   LIMITS,
   MATCH,
@@ -16,6 +17,19 @@ import {
 import type { Conn } from './conn.ts';
 
 const RATE_DROPS_PER_S = 30;
+/** Jitter buffer limits (ticks): most inputs held back, most repeats of the last command. */
+const MAX_DEPTH = 2;
+const MAX_REPEATS = 2;
+/** A dry spell this short (ticks) is jitter and deepens the hold-back. */
+const SHORT_GAP = 3;
+/** Past this many dry ticks the client had stopped: inputs a repeat stood in for are kept. */
+const COVER_GAP = 6;
+/** Ticks without a dry queue before the hold-back shrinks by one. */
+const CALM_TICKS = 150;
+/** Ticks the queue may stay deeper than the hold-back before one input is caught up. */
+const DEEP_TICKS = 90;
+/** Press-edge buttons: never repeated, carried over from a dropped input. */
+const EDGE = Buttons.Fire | Buttons.Alt;
 
 export type OfferResult = 'queued' | 'dropped' | 'rate';
 
@@ -85,7 +99,19 @@ export class Player {
   private lastQueuedSeq = -1;
   /** Seq of the last consumed input, echoed in every snapshot. */
   ackSeq = 0;
-  budget = 0;
+  /** Jitter buffer (takeInputs): inputs held back, whether consumption runs, and its counters. */
+  depth = 0;
+  private primed = true;
+  private repeats = 0;
+  private lastInput: InputMsg | null = null;
+  /** Repeats stood in for seqs up to this one; their real inputs are dropped. */
+  private coveredSeq = -1;
+  /** Fire and Alt of dropped inputs, pressed with the next consumed one. */
+  private carry = 0;
+  private calmTicks = 0;
+  private deepTicks = 0;
+  /** Consecutive ticks the queue was empty. */
+  private dry = 0;
   private tokens: number = LIMITS.inputBurst;
   private tokensAt: number;
   /** Messages refused by the bucket in the current one-second window. */
@@ -170,30 +196,89 @@ export class Player {
     return 'queued';
   }
 
-  /** The inputs to simulate this tick: queued ones within the budget, or one neutral input after 15 starved ticks. */
-  takeInputs(): { inputs: InputMsg[]; neutral: boolean } {
-    this.budget = Math.min(LIMITS.simBudgetMax, this.budget + 1);
+  /**
+   * The inputs to simulate this tick, through a small jitter buffer. Inputs
+   * that arrive unevenly (a websocket over Cloudflare) would otherwise leave a
+   * player still for a tick and moving twice the next, which every other
+   * client draws as a stutter. The buffer holds back `depth` inputs (0 to
+   * MAX_DEPTH), grown by one when inputs resume after a short dry spell (at
+   * most SHORT_GAP ticks: jitter, not a client that stopped sending) and shrunk
+   * by one after CALM_TICKS without one, and consumes one input per tick.
+   * On a dry tick a moving player's last command repeats for at most
+   * MAX_REPEATS ticks, Fire and Alt cleared, standing in for the next seqs: it
+   * is acked as them, so the client's reconciliation lines up, and the real
+   * inputs for those seqs are dropped when they come (their Fire and Alt
+   * carried to the next input). A gap past COVER_GAP means the client had
+   * stopped, so later inputs are no longer dropped. Each tick simulates at most
+   * one input or one repeat, so nothing outruns 30 inputs a second; a burst
+   * past depth + 2 drops its oldest inputs, and a queue deeper than depth for
+   * DEEP_TICKS catches one input up. After LIMITS.neutralAfter ticks with
+   * nothing to simulate, one neutral input runs per tick.
+   */
+  takeInputs(): { inputs: InputMsg[]; neutral: boolean; repeat: boolean } {
+    const q = this.queue;
+    if (q.length && this.dry > 0) {
+      if (this.lastInput && this.dry <= SHORT_GAP && this.depth < MAX_DEPTH) {
+        this.depth++;
+        this.primed = false;
+      }
+      if (this.dry > COVER_GAP) this.coveredSeq = -1;
+      this.calmTicks = 0;
+      this.dry = 0;
+    }
+    while (q.length && this.coveredSeq >= 0 && !seqNewer(q[0].seq, this.coveredSeq))
+      this.carry |= q.shift()!.buttons & EDGE;
+    while (q.length > this.depth + 2) this.carry |= q.shift()!.buttons & EDGE;
+    if (!this.primed && q.length > this.depth) this.primed = true;
     const inputs: InputMsg[] = [];
-    while (this.budget >= 1 && this.queue.length) {
-      inputs.push(this.queue.shift()!);
-      this.budget -= 1;
+    if (this.primed && q.length) {
+      const first = q.shift()!;
+      inputs.push(this.carry ? { ...first, buttons: first.buttons | this.carry } : first);
+      this.carry = 0;
+      if (q.length > this.depth) {
+        if (++this.deepTicks >= DEEP_TICKS) {
+          inputs.push(q.shift()!);
+          this.deepTicks = 0;
+        }
+      } else this.deepTicks = 0;
+      if (++this.calmTicks >= CALM_TICKS && this.depth > 0) {
+        this.depth--;
+        this.calmTicks = 0;
+      }
     }
     this.consumedLastTick = inputs.length;
     if (inputs.length) {
       this.starved = 0;
-      return { inputs, neutral: false };
+      this.repeats = 0;
+      this.coveredSeq = -1;
+      this.lastInput = inputs[inputs.length - 1];
+      return { inputs, neutral: false, repeat: false };
     }
+    if (!q.length) this.dry++;
     this.starved++;
+    const last = this.lastInput;
+    if (
+      last &&
+      this.repeats < MAX_REPEATS &&
+      (last.forward || last.side) &&
+      !(last.buttons & Buttons.Paused)
+    ) {
+      this.repeats++;
+      const seq = (this.ackSeq + 1) & 0xffff;
+      this.coveredSeq = seq;
+      const buttons = last.buttons & ~EDGE;
+      return { inputs: [{ ...last, seq, buttons }], neutral: false, repeat: true };
+    }
     if (this.starved > LIMITS.neutralAfter) {
-      this.budget -= 1;
       this.synth = true;
       this.neutralTicks++;
       return {
         inputs: [neutralInput(this.ackSeq, this.yaw, this.pitch, this.weapon)],
         neutral: true,
+        repeat: false,
       };
     }
-    return { inputs, neutral: false };
+    return { inputs, neutral: false, repeat: false };
   }
 
   record(tick: number, box: Aabb, alive: boolean): void {

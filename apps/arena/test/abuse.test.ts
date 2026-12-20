@@ -239,7 +239,7 @@ describe('abuse', () => {
     expect(Math.abs(dc - dh) / dh).toBeLessThan(0.02);
   });
 
-  it('speed hack, burst: 30 inputs after 300 ms consume at most 3 in the next tick', async () => {
+  it('speed hack, burst: 30 inputs after 300 ms consume one per tick, the excess dropped', async () => {
     h = await Harness.start();
     const bot = await h.joined();
     const p = h.serverConn(bot)!.player!;
@@ -249,13 +249,13 @@ describe('abuse', () => {
     await h.step(9);
     for (let i = 0; i < 30; i++) bot.input({ forward: 127 });
     await h.step(1);
-    expect(p.consumedLastTick).toBe(3);
+    expect(p.consumedLastTick).toBe(1);
     expect(p.neutralTicks).toBe(0);
     await h.step(1);
     expect(p.consumedLastTick).toBe(1);
+    expect(bot.last!.ackSeq).toBe(bot.seq);
     await h.step(1);
     expect(p.consumedLastTick).toBe(0);
-    expect(bot.last!.ackSeq).toBe(bot.seq);
   });
 
   it('forged session: 4001, and 20 failures from one IP get HTTP 429', async () => {

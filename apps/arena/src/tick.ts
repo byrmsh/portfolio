@@ -71,9 +71,14 @@ export function runTick(room: Room, limits: TickLimits): void {
     const p = order[(first + k) % order.length];
     if (room.players[p.id] !== p) continue; // left during this loop
     if (!p.conn) botInput(room, p);
-    const { inputs, neutral } = p.takeInputs();
+    const { inputs, neutral, repeat } = p.takeInputs();
     for (const input of inputs) {
-      simulate(room, p, input, neutral);
+      const prev = p.prevButtons;
+      // A repeat steps the guns as a neutral input: with Alt cleared it would otherwise
+      // release a gauss charge, and its stand-in seq is dropped, so it adds no charge tick.
+      simulate(room, p, input, neutral || repeat);
+      // A repeat presses nothing new: the next real input's presses count from before it.
+      if (repeat) p.prevButtons = prev;
       if (!neutral) p.ackSeq = input.seq;
     }
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
