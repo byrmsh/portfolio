@@ -38,8 +38,7 @@ spec:
               command:
                 {{- toYaml $job.command | nindent 16 }}
               env:
-                - name: REDIS_URL
-                  value: {{ $.Values.collectorCronJobs.sharedEnv.redisUrl | quote }}
+{{- include "portfolio.redisEnv" (list $ $.Values.collectorCronJobs.sharedEnv.redisUrl) | trim | nindent 16 }}
                 - name: REDIS_EVENTS_STREAM
                   value: {{ $.Values.collectorCronJobs.sharedEnv.eventsStream | quote }}
                 {{- if $job.env }}

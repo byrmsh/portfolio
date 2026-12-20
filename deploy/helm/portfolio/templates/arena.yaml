@@ -60,8 +60,7 @@ spec:
               value: '3100'
             - name: METRICS_PORT
               value: '3101'
-            - name: REDIS_URL
-              value: {{ .Values.arena.env.redisUrl | quote }}
+{{- include "portfolio.redisEnv" (list . .Values.arena.env.redisUrl) | trim | nindent 12 }}
             - name: ARENA_ALLOWED_ORIGIN
               value: {{ default (include "portfolio.siteOrigin" .) .Values.arena.env.allowedOrigin | quote }}
             - name: ARENA_SESSION_COOKIE

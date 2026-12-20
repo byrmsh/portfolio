@@ -35,6 +35,14 @@ Some web widgets fetch JSON endpoints during SSR (for example `/system-status.js
 - `web.geoRoundSecret.name` and `.key` name an existing Secret and key that feed `GEO_ROUND_SECRET`, the key that signs the guess game's round tokens. The chart creates no Secret; with no name set (the default) the variable is left out and each web process signs with a random key, so rounds in progress end when a pod restarts. The reference is `optional`, so a missing Secret does not block the pod.
 - The guess game endpoints (`/api/geo/*`) rate-limit each client address (`cf-connecting-ip`, else the socket address) in the web process's memory, which holds while `web.replicas` is 1.
 
+## Dragonfly
+
+`db-deployment` runs Dragonfly, configured through `DFLY_<flag>` environment variables (Dragonfly aborts on an unknown one).
+
+- `db.maxMemory` (`384mb`) caps the data under the 512Mi limit; `cache_mode` is off, so a write past the cap fails with an OOM error and nothing is evicted. `db.proactorThreads` (1) is pinned with it, because Dragonfly refuses to start with less than 256MiB per thread.
+- `db.auth.secretName` names an existing Secret whose `db.auth.secretKey` (default `REDIS_PASSWORD`) holds the password; it must be letters and digits, since it goes into a URL. Empty (the default, for PR previews and local installs) means no password anywhere. When set, every Redis client (web, api, arena and the CronJobs) gets `REDIS_PASSWORD` from the Secret and `REDIS_URL=redis://:$(REDIS_PASSWORD)@host:port/db`, which the kubelet expands. `db.auth.require: true` then passes it to Dragonfly as `DFLY_requirepass`.
+- Rollout order, so no client is ever refused: create the Secret; set `db.auth.secretName` (clients send `AUTH`, which a server without a password accepts, as ioredis and redis-py both do); once every client has rolled, set `db.auth.require: true`. Rollback runs the same steps in reverse.
+
 ## Arena
 
 The arena (`apps/arena`) is the realtime game server behind `wss://<domain>/arena/ws`. Two values blocks drive it.

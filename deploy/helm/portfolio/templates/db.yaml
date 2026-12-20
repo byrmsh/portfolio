@@ -45,6 +45,13 @@ spec:
               value: 'false'
             - name: DFLY_proactor_threads
               value: {{ .Values.db.proactorThreads | quote }}
+            {{- if and .Values.db.auth.secretName .Values.db.auth.require }}
+            - name: DFLY_requirepass
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.db.auth.secretName | quote }}
+                  key: {{ .Values.db.auth.secretKey | quote }}
+            {{- end }}
           ports:
             - name: redis
               containerPort: 6379

@@ -31,8 +31,7 @@ spec:
           image: '{{ .Values.api.image.repository }}:{{ default (include "portfolio.imageTag" .) .Values.api.image.tag }}'
           imagePullPolicy: {{ default (include "portfolio.imagePullPolicy" .) .Values.api.image.pullPolicy }}
           env:
-            - name: REDIS_URL
-              value: {{ .Values.api.env.redisUrl | quote }}
+{{- include "portfolio.redisEnv" (list . .Values.api.env.redisUrl) | trim | nindent 12 }}
             - name: PORT
               value: {{ .Values.api.env.port | quote }}
           ports:

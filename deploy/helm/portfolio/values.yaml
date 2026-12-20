@@ -32,6 +32,16 @@ db:
   # 256MiB per proactor thread, so the thread count is pinned with it.
   maxMemory: 384mb
   proactorThreads: 1
+  # The Dragonfly password. Empty secretName (the default, previews and local installs) means
+  # no password anywhere. With a secretName every Redis client (web, api, arena, the
+  # CronJobs) gets REDIS_PASSWORD from that Secret and a REDIS_URL carrying it; the password
+  # must be URL-safe (letters and digits). `require` then makes the server demand it.
+  # Roll out in this order so Redis never refuses a client: create the Secret, set
+  # secretName (clients send AUTH; an open server accepts that), then set require: true.
+  auth:
+    secretName: ''
+    secretKey: REDIS_PASSWORD
+    require: false
 
 api:
   replicas: 1

@@ -60,8 +60,7 @@ spec:
                   optional: true
             {{- end }}
             {{- end }}
-            - name: REDIS_URL
-              value: {{ .Values.web.env.redisUrl | quote }}
+{{- include "portfolio.redisEnv" (list . .Values.web.env.redisUrl) | trim | nindent 12 }}
             - name: ARENA_ENABLED
               value: {{ .Values.arena.mode | quote }}
             - name: ARENA_PUBLIC_ORIGIN
