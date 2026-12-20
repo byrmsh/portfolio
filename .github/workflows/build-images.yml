@@ -46,6 +46,13 @@ jobs:
             web:
               - apps/web/**
               - packages/schema/**
+              - packages/arena-core/**
+            arena:
+              - apps/arena/**
+              - packages/arena-core/**
+              - pnpm-lock.yaml
+              - pnpm-workspace.yaml
+              - package.json
             collector:
               - apps/collector/**
               - packages/schema-py/**
@@ -76,6 +83,7 @@ jobs:
           shared="${{ steps.filter.outputs.shared }}"
           api="${{ steps.filter.outputs.api }}"
           web="${{ steps.filter.outputs.web }}"
+          arena="${{ steps.filter.outputs.arena }}"
           collector="${{ steps.filter.outputs.collector }}"
           ankiworker="${{ steps.filter.outputs.ankiworker }}"
           lyricist="${{ steps.filter.outputs.lyricist }}"
@@ -84,6 +92,7 @@ jobs:
             shared="true"
             api="true"
             web="true"
+            arena="true"
             collector="true"
             ankiworker="true"
             lyricist="true"
@@ -102,6 +111,7 @@ jobs:
             shared="true"
             api="true"
             web="true"
+            arena="true"
             collector="true"
             ankiworker="true"
             lyricist="true"
@@ -113,6 +123,7 @@ jobs:
             shared="true"
             api="true"
             web="true"
+            arena="true"
             collector="true"
             ankiworker="true"
             lyricist="true"
@@ -123,6 +134,11 @@ jobs:
           fi
           if [[ "$shared" == "true" || "$web" == "true" ]]; then
             add_target "web" "portfolio-web" "apps/web/Dockerfile"
+          fi
+          # The arena is not in `shared`: a workflow-only edit must not end live games.
+          # Its filter already lists the root manifests and the lockfile.
+          if [[ "$arena" == "true" ]]; then
+            add_target "arena" "portfolio-arena" "apps/arena/Dockerfile"
           fi
           if [[ "$shared" == "true" || "$collector" == "true" ]]; then
             add_target "collector" "portfolio-collector" "apps/collector/Dockerfile"
