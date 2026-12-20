@@ -86,6 +86,7 @@ export class ArenaSession {
   private players!: PlayerBoxes;
   private propsView!: PropBoxes;
   private readonly buffer = new SnapshotBuffer();
+  private lastSpawnTick = -1;
   private readonly sampled = { players: [] as PlayerView[], props: [] as PropView[] };
   private net: Net | null = null;
   private status: ArenaStatus | null = null;
@@ -206,6 +207,8 @@ export class ArenaSession {
           open: this.net?.isOpen ?? false,
           you: this.you,
           tick: this.latest?.tick ?? -1,
+          spawnTick: this.lastSpawnTick,
+          yaw: this.ctrl.view.yaw,
         }),
       });
       this.disposer.add(() => this.debug?.remove());
@@ -327,11 +330,11 @@ export class ArenaSession {
     this.buffer.push(m);
     const first = this.latest === null;
     this.latest = m;
+    this.onEvents(m);
     if (!first) return;
     this.failingSince = null;
     this.connectingDetail = undefined;
     this.predictor.reset(m.self.state);
-    this.faceSpawn(m.self.state.x, m.self.state.z);
     this.alive = m.self.alive;
     this.seq = 0;
     this.acc = 0;
@@ -502,22 +505,21 @@ export class ArenaSession {
     if (self.alive !== this.alive) {
       this.alive = self.alive;
       if (!self.alive) this.diedAt = now;
-      else this.faceSpawn(self.state.x, self.state.z);
       if (this.ui === 'playing' || this.ui === 'dead') this.setUi(self.alive ? 'playing' : 'dead');
     }
     this.hud.setVitals(self.health, self.armour);
     this.hud.crosshair(self.protected ? 'protected' : 'idle');
   }
 
-  /** The server does not send the spawn's yaw, so face the yaw of the nearest spawn point. */
-  private faceSpawn(x: number, z: number) {
-    let best = this.map.spawns[0];
-    let d = Infinity;
-    for (const sp of this.map.spawns) {
-      const e = (sp.x - x) ** 2 + (sp.z - z) ** 2;
-      if (e < d) [best, d] = [sp, e];
+  /** Game events this slice acts on; the combat slice adds the rest. */
+  private onEvents(m: SnapshotMsg) {
+    for (const e of m.events) {
+      // The server's spawn yaw: the join snapshot and the next one both carry it.
+      if (e.kind === 'spawn' && e.player === this.you && e.tick > this.lastSpawnTick) {
+        this.lastSpawnTick = e.tick;
+        this.ctrl.view = { yaw: e.yaw, pitch: 0 };
+      }
     }
-    this.ctrl.view = { yaw: best.yaw, pitch: 0 };
   }
 
   private tags() {
