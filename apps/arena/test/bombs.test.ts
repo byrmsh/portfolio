@@ -54,7 +54,7 @@ async function start(map: ArenaMap = OPEN_MAP): Promise<{ a: Bot; b: Bot }> {
 }
 
 describe('bombs', () => {
-  it('pops a frag grenade 3 s after the throw, hurting a player beside it more than one farther off', async () => {
+  it('pops a frag grenade 3 s after the throw, killing the players around it', async () => {
     const { a, b } = await start();
     const c = await h.joined();
     place(a, 0, 0);
@@ -87,8 +87,9 @@ describe('bombs', () => {
     const hurtB = 100 - player(b).health;
     const hurtC = 100 - player(c).health;
     const hurtA = 100 - player(a).health;
-    expect(hurtB).toBeGreaterThan(hurtC);
-    expect(hurtC).toBeGreaterThan(0);
+    // At ten times HL's damage both bystanders die.
+    expect(hurtB).toBe(100);
+    expect(hurtC).toBe(100);
     // The thrower stood on it: full damage would kill, the self share leaves them alive.
     expect(player(a).alive).toBe(true);
     expect(hurtA).toBeLessThanOrEqual(Math.ceil(BOMBS.grenade.damage * BOMBS.grenade.selfFactor));
@@ -96,8 +97,8 @@ describe('bombs', () => {
     expect(es).toContainEqual(
       expect.objectContaining({ kind: 'hit', attacker: a.you, victim: b.you, weapon: 'grenade' }),
     );
-    // The blast pushes the victims away from it.
-    expect(player(b).state.vx).toBeGreaterThan(0);
+    expect(player(b).alive).toBe(false);
+    expect(player(c).alive).toBe(false);
   });
 
   it('does not reach a player behind a wall', async () => {

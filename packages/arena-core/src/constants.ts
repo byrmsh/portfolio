@@ -167,7 +167,7 @@ export const SHOTGUN = {
  */
 export const BOMBS = {
   /** Carried at spawn: grenades, smoke, flash. */
-  ammo: [3, 2, 2] as readonly [number, number, number],
+  ammo: [5, 3, 3] as readonly [number, number, number],
   /** Ticks from the throw to the pop (3 s, HL's fuse). */
   fuse: 90,
   /** Inputs after a throw before the next pin (0.5 s). */
@@ -206,18 +206,19 @@ export const BOMBS = {
   bounceEventSpeed: 1.5,
   /** HL hand grenade: 100 damage, radius 2.5 × damage = 250 units. */
   grenade: {
-    damage: 100,
-    radius: 6.35,
+    // Ten times HL's 100 over twice its radius (owner's call): a kill well past arm's reach.
+    damage: 1000,
+    radius: 12.7,
     /** The thrower takes this share of their own blast (design). */
-    selfFactor: 0.5,
+    selfFactor: 0.05,
     /** A prop in the blast gains this many m/s per point of damage, times 15 kg / its mass (design). */
     propPush: 0.08,
   },
   smoke: {
     /** Ticks the cloud lasts after the pop (15 s). */
-    life: 450,
+    life: 900,
     /** Full radius of the cloud (m). */
-    radius: 4,
+    radius: 10,
     /** Seconds it takes to billow to full size. */
     growS: 2,
     /** Seconds it thins out over at the end. */
@@ -225,18 +226,18 @@ export const BOMBS = {
   },
   flash: {
     /** No effect past this (m). */
-    range: 30,
+    range: 60,
     /** Full strength within this (m). */
-    near: 3,
+    near: 10,
     /** Strength seen side-on (90 degrees off the view). */
-    sideOn: 0.35,
+    sideOn: 0.8,
     /** How far past side-on (as a cosine) the strength reaches 0: 0.5 is 120 degrees off. */
-    behind: 0.5,
+    behind: 0.9,
     /** Seconds the screen stays fully white at full strength. */
-    holdS: 0.6,
+    holdS: 3,
     /** Fade seconds at full strength, and at the weakest. */
-    fadeS: 2.6,
-    fadeMinS: 0.8,
+    fadeS: 5,
+    fadeMinS: 2,
   },
 } as const;
 

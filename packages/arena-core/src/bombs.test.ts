@@ -146,7 +146,7 @@ describe('the hand', () => {
     const tap = run([...hold(1), { buttons: 0 }]);
     expect(tap.pins).toBe(1);
     expect(tap.throws).toEqual([{ at: 1, kind: 0, power: 0, lob: false }]);
-    expect(tap.h.ammo).toEqual([2, 2, 2]);
+    expect(tap.h.ammo).toEqual([4, 3, 3]);
     const long = run([...hold(BOMBS.holdFull + 20), { buttons: 0 }]);
     expect(long.throws[0].power).toBe(1);
     const half = run([...hold(BOMBS.holdFull / 2 + 1), { buttons: 0 }]);
@@ -168,7 +168,7 @@ describe('the hand', () => {
       [0, 2, true],
       [BOMBS.refire + 1, 2, true],
     ]);
-    expect(r.h.ammo).toEqual([3, 2, 0]);
+    expect(r.h.ammo).toEqual([5, 3, 1]);
   });
 
   it('keeps the pinned kind even if the selection changes mid-hold', () => {
@@ -178,7 +178,7 @@ describe('the hand', () => {
       { buttons: 0, kind: 2 },
     ]);
     expect(r.throws[0].kind).toBe(1);
-    expect(r.h.ammo).toEqual([3, 1, 2]);
+    expect(r.h.ammo).toEqual([5, 2, 3]);
   });
 
   it('throws nothing without ammo, and puts the pin back on a switch', () => {
@@ -187,7 +187,7 @@ describe('the hand', () => {
     const sw = run([...hold(5), { buttons: Buttons.Fire, weapon: 1 }, { buttons: 0, weapon: 1 }]);
     expect(sw.throws).toEqual([]);
     expect(sw.h.hold).toBe(0);
-    expect(sw.h.ammo).toEqual([3, 2, 2]);
+    expect(sw.h.ammo).toEqual([5, 3, 3]);
   });
 
   it('freezes on a neutral input', () => {
@@ -240,7 +240,7 @@ describe('grenade blast', () => {
     const hits = blastTargets(
       openWorld(),
       [],
-      [target(1, 0.405), target(2, 2), target(3, 4), target(4, 6.8 + 0.405)],
+      [target(1, 0.405), target(2, 2), target(3, 4), target(4, 13.2 + 0.405)],
       at,
       G.damage,
       G.radius,
@@ -276,8 +276,8 @@ describe('flash', () => {
       1 - (15 - BOMBS.flash.near) / (BOMBS.flash.range - BOMBS.flash.near),
       6,
     );
-    expect(flashStrength(world, [], eye, north, at(-29))).toBeLessThan(mid);
-    expect(flashStrength(world, [], eye, north, at(-31))).toBe(0);
+    expect(flashStrength(world, [], eye, north, at(-59))).toBeLessThan(mid);
+    expect(flashStrength(world, [], eye, north, at(-61))).toBe(0);
   });
 
   it('is weaker side-on and nothing when looking away', () => {
@@ -297,12 +297,12 @@ describe('flash', () => {
     expect(flashStrength(world, [box(-0.5, 0, -3, 0.5, 3, -2.5)], eye, north, at(-5))).toBe(0);
   });
 
-  it('holds white, then fades over 2 to 3 s at full strength', () => {
+  it('holds white, then fades over 5 to 9 s at full strength', () => {
     expect(flashOpacity(1, 0)).toBe(1);
     expect(flashOpacity(1, BOMBS.flash.holdS)).toBe(1);
     const end = BOMBS.flash.holdS + BOMBS.flash.fadeS;
-    expect(end).toBeGreaterThanOrEqual(2);
-    expect(end).toBeLessThanOrEqual(3.5);
+    expect(end).toBeGreaterThanOrEqual(5);
+    expect(end).toBeLessThanOrEqual(9);
     expect(flashOpacity(1, end - 0.5)).toBeGreaterThan(0);
     expect(flashOpacity(1, end + 0.01)).toBe(0);
     expect(flashOpacity(0.3, 0.5)).toBeLessThan(flashOpacity(1, 0.5));

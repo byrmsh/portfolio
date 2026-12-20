@@ -22,7 +22,7 @@ import type { Disposer } from '../explorer/scene/disposer';
 import { flashBody, grenadeBody, smokeBody } from './models/bombs';
 
 /** Sprites in one smoke cloud. */
-const PUFFS = 26;
+const PUFFS = 48;
 /** Peak opacity of one puff; overlapping puffs make the cloud opaque. */
 const PUFF_OPACITY = 0.72;
 /** A cloud thinner than this no longer hides a name tag. */
