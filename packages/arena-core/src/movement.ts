@@ -263,8 +263,8 @@ export function stepPlayer(
     duckTicks = 0;
   }
 
-  // Jump: fresh presses only, from the ground; the bunny-hop cap cuts the take-off speed.
-  if (jump && !s.jumpHeld && onGround) {
+  // Jump whenever it is held on the ground (auto bunny hop); the bunny-hop cap cuts the take-off speed.
+  if (jump && onGround) {
     const hs = Math.hypot(b.vx, b.vz);
     if (hs > MOVE.bhopCap) {
       const k = MOVE.bhopCut / hs;

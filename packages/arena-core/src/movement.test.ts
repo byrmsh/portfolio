@@ -76,12 +76,12 @@ describe('jumping', () => {
     expect(landed).toBeGreaterThan(18);
   });
 
-  it('jumps only on a fresh press', () => {
+  it('keeps jumping on every landing while jump is held (auto bunny hop)', () => {
     let jumps = 0;
-    run(standing(), cmd({ buttons: Buttons.Jump }), 90, world, [], (r, i) => {
-      if (i > 0 && r.state.vy > 6) jumps++;
+    run(standing(), cmd({ buttons: Buttons.Jump }), 90, world, [], (r) => {
+      if (r.state.vy > 6) jumps++;
     });
-    expect(jumps).toBe(0);
+    expect(jumps).toBeGreaterThanOrEqual(3);
   });
 
   it('reports the landing speed', () => {
