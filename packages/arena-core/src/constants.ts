@@ -80,6 +80,10 @@ export const GRABBER = {
   holdLagDrop: 1.5,
   puntSpin: 4,
   heldLaunchFactor: 1.25,
+  /** A held prop that has carried its holder this long is dropped (Revision 3 prop flying). */
+  standDropMs: 500,
+  /** Alt with nothing to grab or pull waits this long (ticks). */
+  altDryCooldown: 3,
 } as const;
 
 export const PROPS = {

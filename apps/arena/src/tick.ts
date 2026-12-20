@@ -1,16 +1,18 @@
-// One server tick in the order of plan section 2.3. Rapier joins steps 2
-// and 3 with the gravity gun.
+// One server tick in the order of plan section 2.3.
 
 import {
   Buttons,
   Close,
   LIMITS,
   moveCmdOf,
+  MOVE,
+  PROPS,
   roundState,
   stepPlayer,
   type InputMsg,
 } from '@portfolio/arena-core';
 import { afterMoves, attack, landed, recordHistory } from './combat.ts';
+import { propStep } from './grabber.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -24,11 +26,19 @@ export function simulate(room: Room, p: Player, input: InputMsg): void {
   p.yaw = input.yaw;
   p.pitch = input.pitch;
   p.weapon = input.weapon;
-  if (!p.alive) return;
-  const r = stepPlayer(p.state, moveCmdOf(input), room.world, room.propBoxes);
+  // Switching to the crowbar lets go of the held prop.
+  if (p.weapon !== 2) room.releaseHeld(p);
+  if (!p.alive) {
+    p.prevButtons = input.buttons;
+    return;
+  }
+  const heavy = p.held >= 0 && PROPS[room.props[p.held].kind].mass >= 50;
+  const cmd = moveCmdOf(input, heavy ? MOVE.heavyPropSpeedFactor : 1);
+  const r = stepPlayer(p.state, cmd, room.world, room.propBoxes);
   p.state = roundState(r.state);
   landed(room, p, r.landingSpeed);
   attack(room, p, input);
+  p.prevButtons = input.buttons;
 }
 
 /** Test-mode bots wander: a new random heading and stride every second. */
@@ -65,7 +75,9 @@ export function runTick(room: Room, limits: TickLimits): void {
     }
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
   }
-  // Step 3 arrives with the gravity gun. Steps 4 and 5.
+  // Steps 3 and 4: props, the players they carry, impacts; then respawns and pickups.
+  propStep(room);
+  for (const p of room.each()) if (p.alive) p.state = roundState(p.state);
   afterMoves(room);
   recordHistory(room);
   if (room.scoreChanged) {

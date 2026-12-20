@@ -13,6 +13,7 @@ import {
   MATCH,
   PICKUPS,
   pickupGain,
+  PROPS,
   playerBox,
   viewDir,
   type Aabb,
@@ -21,6 +22,7 @@ import {
   type KillWeapon,
   type Target,
 } from '@portfolio/arena-core';
+import { grabberAttack } from './grabber.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -55,10 +57,14 @@ export function rewindTick(room: Room, viewTick: number): number {
 
 /** Tick step 2, attacks: a crowbar swing when Fire is held and the cooldown has run out. */
 export function attack(room: Room, p: Player, input: InputMsg): void {
-  if (!p.alive || !(input.buttons & Buttons.Fire)) return;
+  if (!p.alive) return;
   // Firing gives up spawn protection.
-  p.protectUntil = 0;
-  if (p.weapon !== 1 || room.tick < p.attackReadyTick) return;
+  if (input.buttons & Buttons.Fire) p.protectUntil = 0;
+  if (p.weapon === 2) {
+    grabberAttack(room, p, input);
+    return;
+  }
+  if (!(input.buttons & Buttons.Fire) || room.tick < p.attackReadyTick) return;
   const s = p.state;
   const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
   const dir = viewDir(p.yaw, p.pitch);
@@ -75,6 +81,17 @@ export function attack(room: Room, p: Player, input: InputMsg): void {
   if (hit?.kind === 'player') {
     const victim = room.players[hit.id];
     if (victim) damage(room, victim, CROWBAR.damage, 'crowbar', p);
+  } else if (hit?.kind === 'prop') {
+    // A knock along the swing, smaller for heavier props.
+    const i = room.props.findIndex((q) => q.id === hit.id);
+    const prop = room.props[i];
+    if (prop && prop.heldBy < 0) {
+      const k = (CROWBAR.propImpulse * PROPS.bin.mass) / PROPS[prop.kind].mass;
+      const v = room.physics.velocity(i);
+      room.physics.setVelocity(i, { x: v.x + dir.x * k, y: v.y + dir.y * k, z: v.z + dir.z * k });
+      prop.thrower = p.id;
+      prop.thrownTick = room.tick;
+    }
   }
 }
 
@@ -135,6 +152,7 @@ function kill(room: Room, victim: Player, kind: DamageKind, attacker: Player | n
     room.tick - victim.lastHitTick <= MATCH.killCreditTicks
   )
     killer = room.players[victim.lastHitBy] ?? null;
+  room.releaseHeld(victim);
   victim.alive = false;
   victim.health = 0;
   victim.diedAt = room.tick;

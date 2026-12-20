@@ -32,6 +32,7 @@ import {
 import type { Clock } from './clock.ts';
 import type { Conn } from './conn.ts';
 import type { Metrics } from './metrics.ts';
+import { Physics } from './physics.ts';
 import { Player } from './player.ts';
 
 const MAX_IDS = 16;
@@ -45,14 +46,33 @@ interface Retained {
   at: number;
 }
 
-interface PropState {
+export interface PropState {
   id: number;
   kind: PropKind;
   x: number;
   y: number;
   z: number;
   q: [number, number, number, number];
+  /** Velocity before the last physics step (m/s), for impacts. */
+  vx: number;
+  vy: number;
+  vz: number;
+  awake: boolean;
+  /** The tick it last fell asleep; snapshots keep carrying it for 3 ticks after. */
+  sleptAt: number;
+  /** Player holding it, or -1. */
+  heldBy: number;
+  /** Player who last punted, launched or dropped it, and when: kill credit for impacts. */
+  thrower: number;
+  thrownTick: number;
+  /** The tick it last made an impact sound. */
+  soundAt: number;
+  /** Per player id, the tick this prop last hurt them (IMPACT.cooldown). */
+  readonly hitAt: Int32Array;
 }
+
+/** Snapshots carry a prop this many ticks after it falls asleep. */
+const SLEEP_GRACE_TICKS = 3;
 
 export class Room {
   readonly players: (Player | null)[] = new Array(MAX_IDS).fill(null);
@@ -63,6 +83,7 @@ export class Room {
   readonly hash: number;
   readonly props: PropState[];
   propBoxes: Aabb[] = [];
+  readonly physics: Physics;
   pickupMask: number;
   /** Per pickup (by index in map.pickups), the tick it comes back. */
   readonly pickupBackAt: number[];
@@ -92,7 +113,18 @@ export class Room {
       y: p.y,
       z: p.z,
       q: restQuat(p.yaw),
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      awake: false,
+      sleptAt: -SLEEP_GRACE_TICKS - 1,
+      heldBy: -1,
+      thrower: -1,
+      thrownTick: 0,
+      soundAt: -1e9,
+      hitAt: new Int32Array(MAX_IDS).fill(-1e9),
     }));
+    this.physics = new Physics(this.world, this.props, MAX_IDS);
     this.refreshPropBoxes();
     this.pickupMask = map.pickups.reduce((m, p) => m | (1 << p.id), 0);
     this.pickupBackAt = map.pickups.map(() => 0);
@@ -236,8 +268,21 @@ export class Room {
     return p;
   }
 
+  /** Lets go of p's held prop: a drop event unless it was launched (the caller raises the punt). */
+  releaseHeld(p: Player, launched = false): void {
+    if (p.held < 0) return;
+    const prop = this.props[p.held];
+    prop.heldBy = -1;
+    prop.thrower = p.id;
+    prop.thrownTick = this.tick;
+    p.held = -1;
+    p.standTicks = 0;
+    if (!launched) this.raise({ kind: 'drop', tick: this.tick, player: p.id, prop: prop.id });
+  }
+
   leave(p: Player): void {
     if (this.players[p.id] !== p) return;
+    this.releaseHeld(p);
     this.players[p.id] = null;
     this.retained.set(p.gid, { frags: p.frags, deaths: p.deaths, at: this.clock.now() });
     this.broadcast({ type: 'presence', id: p.id, joined: false });
@@ -268,13 +313,17 @@ export class Room {
       protected: p.protectUntil > this.tick,
       onGround: s.onGround,
       weapon: p.weapon,
-      holding: false,
+      holding: p.held >= 0,
     };
   }
 
+  /** Awake props, those asleep for under SLEEP_GRACE_TICKS, and every prop in a full snapshot. */
   private propViews(full: boolean): PropView[] {
-    // Until Rapier lands every prop is asleep at rest, so only full snapshots carry them.
-    return full ? this.props.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, q: p.q })) : [];
+    const out: PropView[] = [];
+    for (const p of this.props)
+      if (full || p.awake || this.tick - p.sleptAt <= SLEEP_GRACE_TICKS)
+        out.push({ id: p.id, x: p.x, y: p.y, z: p.z, q: p.q });
+    return out;
   }
 
   selfOf(p: Player): SelfState {
@@ -286,7 +335,7 @@ export class Room {
       health: p.health,
       armour: p.armour,
       weapon: p.weapon,
-      held: null,
+      held: p.held >= 0 ? this.props[p.held].id : null,
       attackReadyTick: p.attackReadyTick & 0xffff,
     };
   }

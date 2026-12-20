@@ -62,6 +62,22 @@ export class Player {
   deaths = 0;
   /** The crowbar may swing again from this tick. */
   attackReadyTick = 0;
+  /** The grabber's Alt may act again from this tick. */
+  altReadyTick = 0;
+  /** Buttons of the last consumed input (fresh presses). */
+  prevButtons = 0;
+  /** Index (into room.props) of the prop held with the grabber, or -1. */
+  held = -1;
+  /** The held prop's yaw relative to the view, kept while holding. */
+  heldYaw = 0;
+  /** Index of the prop under the feet after the last move, or -1. */
+  support = -1;
+  /** Consecutive ticks the held prop has carried this player. */
+  standTicks = 0;
+  /** Whether the held prop has reached the hold point since the grab (until then it is not dropped for lagging). */
+  holdSettled = false;
+  /** The tick of the last grab. */
+  grabTick = 0;
   /** Who hit this player last and when, for kill credit on a fall. */
   lastHitBy: number | null = null;
   lastHitTick = 0;
