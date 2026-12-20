@@ -169,6 +169,7 @@ export function tower(ctx: Ctx) {
     color: p.c.timberDark,
     transom: false,
   });
+  kit.solid(Math.min(T, 2.8) + 0.8, 0.15, 1.1, 0, 0, fz + 0.5);
   kit.slab(Math.min(T, 2.8) + 0.8, 0.15, 1.1, 0, 0, fz + 0.5, p.c.stone);
   if (ctx.name) {
     const nw = Math.max(Math.min(T + 0.4, 5.5), 2.6);

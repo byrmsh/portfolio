@@ -121,7 +121,7 @@ export function shopfront(
   kit.slab(uw, 0.5, 0.06, ux, glassTop + fasciaH - 0.1, z + 0.02, frame);
   if (glazeW > 0.5) {
     // The window, from the display's back wall out to the riser's face; the door recess stays open.
-    kit.solid(glazeW, glassTop, SHOPFRONT_RECESS, gx, 0, z - SHOPFRONT_RECESS / 2);
+    kit.solid(glazeW, glassTop, SHOPFRONT_RECESS + 0.12, gx, 0, z + 0.06 - SHOPFRONT_RECESS / 2);
     kit.slab(glazeW, riser, 0.12, gx, 0, z + 0.06, shade(frame, 0.9), { surface: SATIN });
     const gh = glassTop - riser;
     // A faint pane only at the very top (reads as glass catching the sky), then the bars.

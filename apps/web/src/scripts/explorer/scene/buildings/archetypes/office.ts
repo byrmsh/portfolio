@@ -188,6 +188,7 @@ export function office(ctx: Ctx) {
     kit.solid(0.4, lobbyH, 0.4, px, 0, z - 0.35);
     kit.slab(0.4, lobbyH, 0.4, px, 0, z - 0.35, clad);
   }
+  kit.solid(glassW, 0.12, 1.2, glassX, 0, z - 0.6);
   kit.slab(glassW, 0.12, 1.2, glassX, 0, z - 0.6, p.c.stone);
   const canopyW = Math.min(glassW - 0.6, 7);
   const canX = glassX;
