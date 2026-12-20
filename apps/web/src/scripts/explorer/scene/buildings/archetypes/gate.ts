@@ -5,6 +5,7 @@
 // get pedestrian side arches and railings out to the plot edge.
 
 import { Vector3 } from 'three';
+import { GATE_SIGN_W, gateDimensions, gateLayout } from '../../../../../lib/explorer/gate-layout';
 import type { Ctx } from '../context';
 import { METAL, SATIN } from '../kit';
 import { pick } from '../layout';
@@ -48,21 +49,15 @@ function pier(
 
 export function gate(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
-  const pd = Math.min(d - 0.4, 1.3);
-  const gz = ctx.fz - Math.max(pd / 2 + 0.2, Math.min(d / 2, 1.2));
-  const stone = pick(r, [p.c.stone, p.c.plaster[5], p.c.brick[2]]);
-  const pw = Math.min(1.1, Math.max(0.7, w * 0.07));
   const labels = ctx.labels;
-  const rows = labels.length > 3 ? 2 : 1;
-  const cols = Math.max(1, Math.ceil(labels.length / rows));
-  const signW = 1.55;
-  const centre = Math.min(w - 2 * pw - 0.2, Math.max(4.2, cols * (signW + 0.35) + 0.5));
-  const H = 2.5 + rows * 0.62 + 0.55;
-  const beamH = 1.0;
+  const { pw, pd, gz, centre, cols, H, beamH } = gateDimensions(w, d, ctx.fz, labels.length);
+  const { piers, lintel } = gateLayout(w, d, ctx.fz, labels.length);
+  const stone = pick(r, [p.c.stone, p.c.plaster[5], p.c.brick[2]]);
+  const signW = GATE_SIGN_W;
   // Central piers.
-  for (const s of [-1, 1]) pier(ctx, s * (centre / 2 + pw / 2), gz, pw, pd, H + beamH, stone, true);
+  for (const q of piers) pier(ctx, q.x, q.z, q.w, q.d, q.h, stone, true);
   // Lintel: a deep beam with a stepped cornice and a raised parapet block in the middle.
-  kit.slab(centre + 2 * pw + 0.2, beamH, pd, 0, H, gz, stone);
+  kit.slab(lintel.w, lintel.h, lintel.d, 0, lintel.y, lintel.z, stone);
   kit.slab(centre + 2 * pw + 0.5, 0.18, pd + 0.3, 0, H + beamH, gz, p.c.trim);
   kit.slab(centre + 0.2, 0.12, pd + 0.06, 0, H - 0.12, gz, shade(stone, 0.85));
   const crestW = Math.min(centre * 0.5, 3.2);
