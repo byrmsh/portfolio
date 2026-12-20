@@ -18,7 +18,6 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface Surface {
   rough: number;
@@ -41,8 +40,16 @@ export interface PartOptions {
   smooth?: boolean;
 }
 
+/** One part, unindexed and in the kit's frame, waiting for build(). */
+interface Part {
+  position: Float32Array;
+  normal: Float32Array;
+  /** Albedo, emission (r, g, b each), roughness, metalness, blink rate and phase, as added. */
+  paint: number[];
+}
+
 export class Kit {
-  private readonly parts: BufferGeometry[] = [];
+  private readonly parts: Part[] = [];
   private readonly stack: Matrix4[] = [new Matrix4()];
 
   get count() {
@@ -69,35 +76,23 @@ export class Kit {
 
   /** Adds a geometry (consumed: the kit disposes it). */
   add(source: BufferGeometry, color: Color, options: PartOptions = {}) {
-    const geometry = source.index ? source.toNonIndexed() : source;
-    if (geometry !== source) source.dispose();
-    for (const name of Object.keys(geometry.attributes))
-      if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
-    geometry.applyMatrix4(this.top);
-    if (!options.smooth || !geometry.getAttribute('normal')) geometry.computeVertexNormals();
-    const n = geometry.getAttribute('position').count;
-    const surface = options.surface ?? MATTE;
-    const emission = options.emission ?? NO_EMISSION;
-    const colors = new Float32Array(n * 3);
-    const emissions = new Float32Array(n * 3);
-    const surfaces = new Float32Array(n * 4);
-    const [rate, phase] = surface.blink ?? [0, 0];
-    for (let i = 0; i < n; i++) {
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
-      emissions[i * 3] = emission.r;
-      emissions[i * 3 + 1] = emission.g;
-      emissions[i * 3 + 2] = emission.b;
-      surfaces[i * 4] = surface.rough;
-      surfaces[i * 4 + 1] = surface.metal;
-      surfaces[i * 4 + 2] = rate;
-      surfaces[i * 4 + 3] = phase;
-    }
-    geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
-    geometry.setAttribute('emission', new Float32BufferAttribute(emissions, 3));
-    geometry.setAttribute('surface', new Float32BufferAttribute(surfaces, 4));
-    this.parts.push(geometry);
+    const smooth = !!options.smooth && !!source.getAttribute('normal');
+    const { position, normal } = smooth
+      ? smoothPart(source, this.top)
+      : flatPart(source.getAttribute('position').array, source.index?.array ?? null, this.top);
+    source.dispose();
+    this.push(position, normal, color, options);
+  }
+
+  private push(position: Float32Array, normal: Float32Array, color: Color, options: PartOptions) {
+    const e = options.emission ?? NO_EMISSION;
+    const s = options.surface ?? MATTE;
+    const [rate, phase] = s.blink ?? [0, 0];
+    this.parts.push({
+      position,
+      normal,
+      paint: [color.r, color.g, color.b, e.r, e.g, e.b, s.rough, s.metal, rate, phase],
+    });
   }
 
   /** Axis-aligned box centred at (x, y, z). */
@@ -112,7 +107,9 @@ export class Kit {
     o?: PartOptions,
   ) {
     if (w <= 0 || h <= 0 || d <= 0) return;
-    this.add(new BoxGeometry(w, h, d).translate(x, y, z), color, o);
+    if (o?.smooth) return this.add(new BoxGeometry(w, h, d).translate(x, y, z), color, o);
+    const { position, normal } = flatPart(boxPositions(w, h, d, x, y, z), BOX_INDEX, this.top);
+    this.push(position, normal, color, o ?? {});
   }
 
   /** Box standing on y0 (bottom face at y0), centred on x and z. */
@@ -421,12 +418,157 @@ export class Kit {
   /** Merges every part into one geometry; the kit is empty afterwards. Null when nothing was added. */
   build(): BufferGeometry | null {
     if (!this.parts.length) return null;
-    const merged = mergeGeometries(this.parts, false);
-    for (const p of this.parts) p.dispose();
+    let n = 0;
+    for (const p of this.parts) n += p.position.length / 3;
+    const positions = new Float32Array(n * 3);
+    const normals = new Float32Array(n * 3);
+    const colors = new Float32Array(n * 3);
+    const emissions = new Float32Array(n * 3);
+    const surfaces = new Float32Array(n * 4);
+    let v = 0;
+    for (const p of this.parts) {
+      const count = p.position.length / 3;
+      positions.set(p.position, v * 3);
+      normals.set(p.normal, v * 3);
+      const [r, g, b, er, eg, eb, rough, metal, rate, phase] = p.paint;
+      for (let i = v; i < v + count; i++) {
+        colors[i * 3] = r;
+        colors[i * 3 + 1] = g;
+        colors[i * 3 + 2] = b;
+        emissions[i * 3] = er;
+        emissions[i * 3 + 1] = eg;
+        emissions[i * 3 + 2] = eb;
+        surfaces[i * 4] = rough;
+        surfaces[i * 4 + 1] = metal;
+        surfaces[i * 4 + 2] = rate;
+        surfaces[i * 4 + 3] = phase;
+      }
+      v += count;
+    }
     this.parts.length = 0;
-    if (!merged) return null;
+    const merged = new BufferGeometry();
+    merged.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+    merged.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    merged.setAttribute('emission', new Float32BufferAttribute(emissions, 3));
+    merged.setAttribute('surface', new Float32BufferAttribute(surfaces, 4));
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
     return merged;
   }
+}
+
+/**
+ * A part's triangles, unindexed and moved by `m`, with flat normals: what
+ * toNonIndexed(), applyMatrix4() and computeVertexNormals() give, with the
+ * same arithmetic, straight on the arrays (the kit's hot path: a town models
+ * thousands of parts).
+ */
+function flatPart(
+  src: ArrayLike<number>,
+  index: ArrayLike<number> | null,
+  m: Matrix4,
+): Pick<Part, 'position' | 'normal'> {
+  const n = index ? index.length : src.length / 3;
+  const e = m.elements;
+  const position = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const j = (index ? index[i] : i) * 3;
+    const x = src[j];
+    const y = src[j + 1];
+    const z = src[j + 2];
+    const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+    position[i * 3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+    position[i * 3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+    position[i * 3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+  }
+  const normal = new Float32Array(n * 3);
+  const p = position;
+  for (let i = 0; i + 2 < n; i += 3) {
+    const a = i * 3;
+    const b = a + 3;
+    const c = a + 6;
+    // (C - B) x (A - B), as computeVertexNormals.
+    const cbx = p[c] - p[b];
+    const cby = p[c + 1] - p[b + 1];
+    const cbz = p[c + 2] - p[b + 2];
+    const abx = p[a] - p[b];
+    const aby = p[a + 1] - p[b + 1];
+    const abz = p[a + 2] - p[b + 2];
+    const nx = cby * abz - cbz * aby;
+    const ny = cbz * abx - cbx * abz;
+    const nz = cbx * aby - cby * abx;
+    for (let k = a; k <= c; k += 3) {
+      normal[k] = nx;
+      normal[k + 1] = ny;
+      normal[k + 2] = nz;
+    }
+  }
+  // normalizeNormals(), from the stored (single precision) values.
+  for (let k = 0; k < normal.length; k += 3) {
+    const x = normal[k];
+    const y = normal[k + 1];
+    const z = normal[k + 2];
+    const s = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    normal[k] = x * s;
+    normal[k + 1] = y * s;
+    normal[k + 2] = z * s;
+  }
+  return { position, normal };
+}
+
+/** BoxGeometry's faces (+x, -x, +y, -y, +z, -z): the axes along u, v and out, the u and v directions. */
+const BOX_PLANES = [
+  [2, 1, 0, -1, -1],
+  [2, 1, 0, 1, -1],
+  [0, 2, 1, 1, 1],
+  [0, 2, 1, 1, -1],
+  [0, 1, 2, 1, -1],
+  [0, 1, 2, -1, -1],
+] as const;
+/** Each face's two triangles, as BoxGeometry indexes its four corners. */
+const BOX_INDEX = BOX_PLANES.flatMap((_, f) => [0, 2, 1, 2, 3, 1].map((k) => f * 4 + k));
+
+/**
+ * The corners of new BoxGeometry(w, h, d).translate(x, y, z), in its order and
+ * with its single precision rounding, without building the geometry.
+ */
+function boxPositions(w: number, h: number, d: number, x: number, y: number, z: number) {
+  const size = [w, h, d];
+  const shift = [x, y, z];
+  const out = new Float32Array(72);
+  const v = [0, 0, 0];
+  let k = 0;
+  BOX_PLANES.forEach(([u, vv, o, udir, vdir], face) => {
+    const pw = size[u];
+    const ph = size[vv];
+    // The -x, -y and -z faces sit at minus half the size.
+    const pd = face % 2 ? -size[o] : size[o];
+    for (let iy = 0; iy < 2; iy++) {
+      const py = iy * ph - ph / 2;
+      for (let ix = 0; ix < 2; ix++) {
+        const px = ix * pw - pw / 2;
+        v[u] = px * udir;
+        v[vv] = py * vdir;
+        v[o] = pd / 2;
+        for (let a = 0; a < 3; a++) out[k + a] = Math.fround(v[a]) + shift[a];
+        k += 3;
+      }
+    }
+  });
+  return out;
+}
+
+/** A part keeping its own (smooth) normals, through three's own transforms. */
+function smoothPart(source: BufferGeometry, m: Matrix4): Pick<Part, 'position' | 'normal'> {
+  const geometry = source.index ? source.toNonIndexed() : source.clone();
+  for (const name of Object.keys(geometry.attributes))
+    if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
+  geometry.applyMatrix4(m);
+  const out = {
+    position: geometry.getAttribute('position').array as Float32Array,
+    normal: geometry.getAttribute('normal').array as Float32Array,
+  };
+  geometry.dispose();
+  return out;
 }

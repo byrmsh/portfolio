@@ -230,7 +230,7 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
   object.traverse((o: Object3D) => {
     const g = (o as Mesh).geometry;
     if (!g) return;
-    g.computeBoundingBox();
+    if (!g.boundingBox) g.computeBoundingBox();
     const top = (g.boundingBox?.max.y ?? 0) + o.position.y;
     height = Math.max(height, top);
   });
