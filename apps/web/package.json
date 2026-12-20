@@ -17,6 +17,7 @@
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@lucide/astro": "^0.563.0",
+    "@portfolio/arena-core": "workspace:*",
     "@portfolio/schema": "workspace:*",
     "@tailwindcss/vite": "^4.1.18",
     "@types/d3": "^7.4.3",

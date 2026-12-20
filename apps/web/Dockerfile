@@ -10,6 +10,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json ./apps/web/
 COPY packages/schema/package.json ./packages/schema/
+COPY packages/arena-core/package.json ./packages/arena-core/
 RUN pnpm install --frozen-lockfile --filter web...
 
 # 2. Build Stage
@@ -35,6 +36,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json ./apps/web/
 COPY packages/schema/package.json ./packages/schema/
 COPY packages/schema ./packages/schema
+COPY packages/arena-core/package.json ./packages/arena-core/
+COPY packages/arena-core ./packages/arena-core
 
 # Install only production deps for the web workspace (and its workspace deps).
 RUN pnpm install --frozen-lockfile --prod --filter web...
