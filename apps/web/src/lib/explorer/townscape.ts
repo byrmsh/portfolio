@@ -30,7 +30,8 @@ export interface Lot {
 export const OUTSKIRTS_M = 13;
 const LANE_W = LANE_GAP_M - 2 * SIDEWALK_M;
 
-function streetLines(plan: CityPlan) {
+/** The avenue rows (z, north to south) and the two ring roads (x). */
+export function streetLines(plan: CityPlan) {
   const horizontal = plan.segments.filter((s) => s.kind === 'avenue' && s.az === s.bz);
   const avenues = [...new Set(horizontal.map((s) => s.az))].sort((a, b) => a - b);
   const rings = plan.segments.filter((s) => s.kind === 'avenue' && s.ax === s.bx).map((s) => s.ax);
