@@ -14,9 +14,11 @@ export default defineConfig({
     plugins: [tailwindcss()],
     server: {
       // Local dev: let the browser call /api/* on the Astro origin, then proxy to the API.
-      // The guess game's endpoints (/api/geo/*) are Astro's own, so they stay here.
+      // The guess game's (/api/geo/*) and the arena's (/api/arena/*) endpoints are Astro's
+      // own, so they stay here. /arena/ws goes to a local arena server (apps/arena) on 3100.
       proxy: {
-        '^/api/(?!geo/)': 'http://localhost:3000',
+        '^/api/(?!geo/|arena/)': 'http://localhost:3000',
+        '/arena/ws': { target: 'ws://127.0.0.1:3100', ws: true },
       },
     },
   },
