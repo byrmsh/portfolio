@@ -37,13 +37,6 @@ export class Stage {
   private last = 0;
   private dirty = false;
   private stopped = false;
-  /** Set by resize(); the next frame measures the canvas before it draws. */
-  private sizeDirty = false;
-  private readonly dprCap: number;
-  /** The CSS size and pixel ratio last applied to the drawing buffer. */
-  private width = 0;
-  private height = 0;
-  private ratio = 0;
   /** Set when the shadow map must be redrawn on the next frame. */
   shadowsDirty = true;
   onContextLost: (() => void) | null = null;
@@ -77,35 +70,12 @@ export class Stage {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
-    this.dprCap = quality.dpr;
-    // The canvas fills the fixed layer (the viewport less any reserved
-    // scrollbar gutter); the drawing buffer is sized from what it measures.
-    this.canvas.style.width = '100%';
-    this.canvas.style.height = '100%';
+    renderer.setPixelRatio(quality.dpr);
+    this.resize();
     document.body.append(this.canvas);
-    this.applySize();
 
     const { signal } = disposer;
-    // A resize, a gutter appearing or going, and a change of pixel ratio (the
-    // window moved to a screen of another density, or the page zoomed) all
-    // mark the size dirty; the next frame measures once and draws at the new
-    // size, so a drag-resize costs one buffer reallocation per frame at most.
     window.addEventListener('resize', () => this.resize(), { signal });
-    const observer = new ResizeObserver(() => this.resize());
-    observer.observe(this.canvas);
-    disposer.add(() => observer.disconnect());
-    const watchRatio = () => {
-      if (signal.aborted) return;
-      window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener(
-        'change',
-        () => {
-          this.resize();
-          watchRatio();
-        },
-        { once: true, signal },
-      );
-    };
-    watchRatio();
     this.canvas.addEventListener(
       'webglcontextlost',
       (event) => {
@@ -138,35 +108,16 @@ export class Stage {
     return this.renderer.capabilities.getMaxAnisotropy();
   }
 
-  /** The canvas's CSS size as last applied to the drawing buffer. */
-  get size(): { width: number; height: number } {
-    return { width: this.width, height: this.height };
-  }
-
-  /** Marks the size dirty; the next frame applies it before drawing. */
   resize() {
-    this.sizeDirty = true;
-    this.invalidate();
-  }
-
-  /**
-   * Sizes the drawing buffer to the canvas's CSS box at the current pixel
-   * ratio, and the camera aspect to match. Does nothing when neither changed.
-   */
-  private applySize() {
-    this.sizeDirty = false;
-    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
-    const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    const ratio = Math.min(window.devicePixelRatio || 1, this.dprCap);
-    if (w === this.width && h === this.height && ratio === this.ratio) return;
-    this.width = w;
-    this.height = h;
-    this.ratio = ratio;
-    this.renderer.setPixelRatio(ratio);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.onResize?.();
+    this.invalidate();
   }
 
   addTicker(ticker: Ticker) {
@@ -191,7 +142,6 @@ export class Stage {
 
   /** Draws synchronously (used for the first frame before the canvas shows). */
   renderNow() {
-    if (this.sizeDirty) this.applySize();
     this.renderer.shadowMap.needsUpdate = this.shadowsDirty;
     this.shadowsDirty = false;
     this.renderer.autoClear = true;
@@ -210,7 +160,6 @@ export class Stage {
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60;
     this.last = now;
     this.dirty = false;
-    if (this.sizeDirty) this.applySize();
     let busy = false;
     for (const tick of [...this.tickers]) busy = tick(dt, now) || busy;
     this.renderNow();

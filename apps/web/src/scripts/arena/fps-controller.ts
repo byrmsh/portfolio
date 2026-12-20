@@ -15,7 +15,7 @@ import {
   type PlayerState,
   type WeaponSlot,
 } from '@portfolio/arena-core';
-import { applyKeyLook, applyLook, viewFov, type View } from '../../lib/arena/look';
+import { applyKeyLook, applyLook, type View } from '../../lib/arena/look';
 import type { Stage } from '../explorer/scene/stage';
 import type { ArenaSettings } from './settings';
 import { TouchControls } from './touch';
@@ -258,7 +258,8 @@ export class FpsController {
     cam.position.set(state.x, state.y + eye, state.z);
     cam.rotation.order = 'YXZ';
     cam.rotation.set(this.view.pitch + effects.punch + effects.kick, this.view.yaw, dead ? 0.3 : 0);
-    const vfov = viewFov(this.settings.fov, cam.aspect);
+    const hfov = (this.settings.fov * Math.PI) / 180;
+    const vfov = (2 * Math.atan(Math.tan(hfov / 2) / cam.aspect) * 180) / Math.PI;
     if (Math.abs(cam.fov - vfov) > 0.01) {
       cam.fov = vfov;
       cam.updateProjectionMatrix();

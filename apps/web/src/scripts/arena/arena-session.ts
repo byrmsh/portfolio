@@ -892,8 +892,8 @@ export class ArenaSession {
   private tags() {
     this.avatars.heads(this.heads);
     const cam = this.stage.camera;
-    // The canvas's CSS size, which the fixed HUD layer shares.
-    const { width: w, height: h } = this.stage.size;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     const out: NameTag[] = [];
     for (const [id, p] of this.heads) {
       const who = this.roster.get(id);
