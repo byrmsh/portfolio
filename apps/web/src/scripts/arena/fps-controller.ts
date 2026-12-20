@@ -1,7 +1,8 @@
 // First-person input: pointer lock and mouse look, keys, touch, and the
 // camera at eye height over the predicted feet. Look applies every frame;
 // movement and buttons are sampled once per 30 Hz tick into the INPUT the
-// server will simulate, so prediction and server see the same command.
+// server will simulate, so prediction and server see the same command. An
+// input carrying a fresh click aims with the view at the click.
 
 import {
   Buttons,
@@ -129,7 +130,7 @@ export class FpsController {
     document.addEventListener(
       'mousedown',
       (e) => {
-        if (this.locked) this.mouse.down(mouseBit(e.button));
+        if (this.locked) this.mouse.down(mouseBit(e.button), this.view);
       },
       { signal },
     );
@@ -243,7 +244,8 @@ export class FpsController {
     if (inj?.pitch !== undefined) this.view.pitch = inj.pitch;
     let forward = this.axis('f', 'b');
     let side = this.axis('r', 'l');
-    let buttons = this.mouse.take();
+    const press = this.mouse.take();
+    let buttons = press.buttons;
     if (this.held.has('jump')) buttons |= Buttons.Jump;
     if (this.held.has('crouch')) buttons |= Buttons.Crouch;
     if (this.held.has('walk')) buttons |= Buttons.Walk;
@@ -268,8 +270,10 @@ export class FpsController {
     }
     const f = Math.round(forward * 127);
     const s = Math.round(side * 127);
-    const qYaw = dequantYaw(quantYaw(this.view.yaw));
-    const qPitch = dequantPitch(quantPitch(this.view.pitch));
+    // An input that carries a fresh click aims where the click was, not where a flick went on to.
+    const aim = (!inj && !this.paused && press.aim) || this.view;
+    const qYaw = dequantYaw(quantYaw(aim.yaw));
+    const qPitch = dequantPitch(quantPitch(aim.pitch));
     return {
       cmd: moveCmdOf({ buttons, forward: f, side: s, yaw: qYaw }),
       buttons,
