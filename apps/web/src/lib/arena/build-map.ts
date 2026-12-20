@@ -13,6 +13,7 @@
 // SLAB_H); bollards and the woods stand on the ground.
 
 import { createHash } from 'node:crypto';
+import type { Mesh, Object3D } from 'three';
 import {
   MATCH,
   MOVE,
@@ -44,11 +45,12 @@ import {
   streetLines,
 } from '../explorer/townscape';
 import type { BlockSpec, CityPlan } from '../explorer/types';
+import { roofSolids } from './roof-solids';
 
 /** The page the town is read from: the home page at a 1440 px wide window. */
 export const ARENA_PAGE = { pageWidth: 1440, pageKey: '/' } as const;
 
-/** Buildings' main masses are walls up to this height (m), so nobody stands on a roof. */
+/** The world-edge walls' height (m), under the world ceiling (WORLD.ceiling). */
 const BUILDING_TOP = 30;
 /** Collision widths and heights of the street furniture, from the models in scene/environment/props.ts. */
 const LAMP = { w: 0.32, h: 4.5 };
@@ -113,9 +115,11 @@ export function spawnBox(s: Pick<MapSpawn, 'x' | 'z'>): Aabb {
 /**
  * The colliders of one building modelled from `spec` and placed the way
  * city-mesh.ts places it: its local origin at (x, SLAB_H, z), turned by
- * `rotation` about y (quarter turns in the town). Each solid becomes its
- * world-space bounds, a sky solid raised to BUILDING_TOP, and a solid that
- * another of the building's solids contains is dropped.
+ * `rotation` about y (quarter turns in the town). Each solid the model
+ * records becomes its world-space bounds, what stands on its main masses
+ * (roof, parapets, domes, roof units) comes from the model's own triangles
+ * (roofSolids), and a box that another of the building's boxes contains is
+ * dropped. Nothing is raised past the model: players can land on roofs.
  */
 export function buildingColliders(
   spec: BuildingSpec,
@@ -124,7 +128,12 @@ export function buildingColliders(
   rotation: number,
 ): Aabb[] {
   const built = buildBuilding(spec, { mode: 'day', accent: '#10b981' });
-  const solids = built.solids;
+  const meshes: Mesh[] = [];
+  built.object.traverse((o: Object3D) => {
+    // The body and its moving parts; signs and tickers hang on the facades.
+    if ((o as Mesh).isMesh && (o.name === 'body' || o.name === 'moving')) meshes.push(o as Mesh);
+  });
+  const solids = [...built.solids, ...roofSolids(meshes, built.solids)];
   built.dispose();
   const c = Math.cos(rotation);
   const s = Math.sin(rotation);
@@ -137,7 +146,7 @@ export function buildingColliders(
       SLAB_H + b.minY,
       Math.min(...zs),
       Math.max(...xs),
-      b.sky ? Math.max(BUILDING_TOP, SLAB_H + b.maxY) : SLAB_H + b.maxY,
+      SLAB_H + b.maxY,
       Math.max(...zs),
     );
   });

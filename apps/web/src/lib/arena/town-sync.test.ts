@@ -29,7 +29,8 @@ describe('town.json', () => {
     const bytes = readFileSync(
       new URL('../../../../../packages/arena-core/src/map/town.json', import.meta.url),
     ).length;
-    expect(bytes).toBeLessThan(120 * 1024);
+    // Stepped roof boxes (roof-solids.ts) took it past 120 KB; about 30 KB gzipped.
+    expect(bytes).toBeLessThan(256 * 1024);
   });
 
   it('matches the town the explorer plans from town-blocks.json', () => {

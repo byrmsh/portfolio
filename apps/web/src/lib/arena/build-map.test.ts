@@ -5,7 +5,11 @@ import { furnish } from '../explorer/furniture';
 import { planCity } from '../explorer/city';
 import { cityBlocks, outskirtLots, outskirtsStrip } from '../explorer/townscape';
 import type { BlockSpec } from '../explorer/types';
-import { buildingSpecOf, lotSpecOf } from '../../scripts/explorer/scene/building-kit';
+import {
+  buildBuilding,
+  buildingSpecOf,
+  lotSpecOf,
+} from '../../scripts/explorer/scene/building-kit';
 import {
   ARENA_PAGE,
   buildArenaMap,
@@ -94,9 +98,9 @@ describe('buildArenaMap', () => {
     const perLot = outskirtLots(plan).map(
       (l) => buildingColliders(lotSpecOf(l), l.x, l.z, l.rotation).length,
     );
-    // A few boxes each, not a voxel soup.
+    // Tens of boxes each, not a voxel soup: the recorded walls plus the stepped roof (a dome or a terrace of gables takes the most).
     for (const n of [...perBuilding, ...perLot]) expect(n).toBeGreaterThan(0);
-    for (const n of [...perBuilding, ...perLot]) expect(n).toBeLessThanOrEqual(40);
+    for (const n of [...perBuilding, ...perLot]) expect(n).toBeLessThanOrEqual(200);
     const expected =
       perBuilding.reduce((a, b) => a + b, 0) +
       perLot.reduce((a, b) => a + b, 0) +
@@ -109,6 +113,21 @@ describe('buildArenaMap', () => {
       f.conifers.length +
       4;
     expect(map.statics).toHaveLength(expected);
+  });
+
+  it('tops every building at its modelled roof, so a jumper lands on it', () => {
+    // The park has no roof: its tree crowns stay open.
+    for (const b of plan.buildings.filter((b) => b.design.archetype !== 'park')) {
+      const spec = buildingSpecOf(b);
+      const built = buildBuilding(spec, { mode: 'day', accent: '#10b981' });
+      const height = built.height;
+      built.dispose();
+      const boxes = buildingColliders(spec, (b.x0 + b.x1) / 2, b.zFront - b.depth / 2, 0);
+      const top = Math.max(...boxes.map((s) => s.maxY)) - SLAB_H;
+      // No column to the sky, and the roof itself is solid: within a metre of the model's top (a spire tip is too thin for a box).
+      expect(top).toBeLessThanOrEqual(height + 0.01);
+      expect(top).toBeGreaterThan(height - 1);
+    }
   });
 
   it('leaves the gate open between its piers, under the lintel', () => {
@@ -146,7 +165,10 @@ describe('buildArenaMap', () => {
     const tall = inside.filter((s) => s.minY === SLAB_H && s.maxY > SLAB_H + 2);
     expect(tall.some((s) => s.maxX < cx && s.maxX > cx - 4)).toBe(true);
     expect(tall.some((s) => s.minX > cx && s.minX < cx + 4)).toBe(true);
-    expect(inside.filter((s) => s.minY > SLAB_H + 2 && s.minX < cx && s.maxX > cx)).toHaveLength(1);
+    // The lintel and what is modelled on it, all over the opening and none lower than 2 m.
+    expect(
+      inside.filter((s) => s.minY > SLAB_H + 2 && s.minX < cx && s.maxX > cx).length,
+    ).toBeGreaterThan(0);
   });
 
   it('lets a player reach the walls: the strip behind every back wall that the old whole-plot box filled is clear', () => {
