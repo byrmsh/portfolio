@@ -1,5 +1,5 @@
-// Build check: the scripts a page loads up front must not contain three.js
-// or zod; three.js loads lazily, through dynamic import(), when the Street
+// Build check: the scripts a page loads up front must not contain three.js,
+// the guess game or zod; three.js loads lazily, through dynamic import(), when the Street
 // Explorer opens, and zod is server-only. Run after `astro build`.
 //
 // Roots are taken from the serialised server manifest: every processed
@@ -27,6 +27,8 @@ const serverDir = join(root, 'server');
 const PATTERNS = {
   three: /WebGLRenderer|WebGLRenderTarget/,
   zod: /ZodError|ZodType/,
+  // The guess game (scripts/explorer/game), which names its world map asset.
+  game: /countries-50m[\w.-]*\.json/,
 };
 const STATIC_IMPORT = /(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.js)["']/g;
 
@@ -119,7 +121,10 @@ for (const file of eager) {
 const sessionId = Object.keys(entryModules).find((id) =>
   id.endsWith('scripts/explorer/scene/session.ts'),
 );
-const sessionFile = sessionId && clientEntry(sessionId);
+// Not listed once another lazy chunk (the guess game) imports from it; then found by name.
+const sessionFile =
+  (sessionId && clientEntry(sessionId)) ||
+  readdirSync(clientDir).find((file) => /^session\.[\w-]+\.js$/.test(file));
 if (!sessionFile) fail('the explorer session chunk is missing from the manifest');
 
 const MAP_DEPS = /__vite__mapDeps=\([^)]*m\.f=(\[[^\]]*\])/;
@@ -153,9 +158,13 @@ const dragFile = readdirSync(clientDir).find(mayPreloadHeavy);
 if (!dragFile) fail('positive control: no drag chunk in the client build');
 if (!preloadsOf(readFileSync(join(clientDir, dragFile), 'utf8')).includes(sessionFile))
   fail(`positive control: the preload list of ${dragFile} does not name ${sessionFile}`);
+const gameFile = readdirSync(clientDir).find(
+  (file) => file.endsWith('.js') && PATTERNS.game.test(readFileSync(join(clientDir, file), 'utf8')),
+);
+if (!gameFile) fail('positive control: no client chunk names the guess game map');
 if (!serverCode.some((code) => PATTERNS.zod.test(code)))
   fail('positive control: the zod pattern matches nothing in the server build');
 
 console.log(
-  `check-eager-chunks: ${eager.size} eager chunks from ${roots.length} entries and ${inlinedScripts.length} inline scripts clean (no ${Object.keys(PATTERNS).join(', ')}); no eager preload of ${sessionFile}; patterns confirmed in ${sessionFile}, ${dragFile} and the server build`,
+  `check-eager-chunks: ${eager.size} eager chunks from ${roots.length} entries and ${inlinedScripts.length} inline scripts clean (no ${Object.keys(PATTERNS).join(', ')}); no eager preload of ${sessionFile}; patterns confirmed in ${sessionFile}, ${dragFile}, ${gameFile} and the server build`,
 );

@@ -22,17 +22,21 @@
     "@types/d3": "^7.4.3",
     "astro": "^5.0.0",
     "d3": "^7.9.0",
+    "flag-icons": "7.9.0",
     "ky": "^1.14.3",
     "matter-js": "^0.20.0",
     "svelte": "^5.0.0",
     "tailwindcss": "^4.1.18",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.0",
     "@types/matter-js": "^0.20.2",
     "@types/node": "^20.0.0",
     "@types/three": "^0.187.0",
+    "@types/topojson-client": "3.1.5",
     "typescript": "^5.4.0"
   }
 }

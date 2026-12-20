@@ -16,6 +16,23 @@ export interface ExplorerLabels {
   open_page: string;
   opening_page: string;
   page_failed: string;
+  guess_prompt: string;
+  guess_map: string;
+  guess_search: string;
+  guess_submit: string;
+  guess_selected: string;
+  guess_wrong: string;
+  guess_eliminated: string;
+  guess_won: string;
+  guess_won_in: string;
+  guess_won_in_one: string;
+  guess_lost: string;
+  guess_answer: string;
+  guess_yours: string;
+  guess_time: string;
+  guess_continue: string;
+  guess_offline: string;
+  guess_expired: string;
 }
 
 let cached: ExplorerLabels | null = null;

@@ -20,6 +20,14 @@ export interface InsetMapOptions {
    * clear (the street map puts a copy of the page here and moves it itself).
    */
   backdrop?: HTMLElement;
+  /**
+   * The element whose hover grows the map and outside which a tap shrinks it
+   * (default the map itself): the guess panel's whole card, so moving to its
+   * Submit button keeps the map grown.
+   */
+  hoverRoot?: HTMLElement;
+  /** Placed in the flow of its parent rather than in a screen corner. */
+  inline?: boolean;
   /** Draws the map into a context already scaled to CSS px. */
   draw(ctx: CanvasRenderingContext2D, width: number, height: number, view: InsetMapView): void;
   /** A point picked on the grown map, in CSS px from the map's top left. */
@@ -52,7 +60,7 @@ export class InsetMap {
     private readonly o: InsetMapOptions,
   ) {
     const root = document.createElement('div');
-    root.className = `inset-map inset-map--${o.corner}`;
+    root.className = `inset-map inset-map--${o.corner}${o.inline ? ' inset-map--inline' : ''}`;
     root.tabIndex = 0;
     root.setAttribute('role', 'button');
     root.setAttribute('aria-label', o.label);
@@ -68,12 +76,13 @@ export class InsetMap {
 
     const { signal } = this.controller;
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)');
-    root.addEventListener(
+    const area = o.hoverRoot ?? root;
+    area.addEventListener(
       'pointerenter',
       (e) => e.pointerType === 'mouse' && fine.matches && this.setExpanded(true),
       { signal },
     );
-    root.addEventListener(
+    area.addEventListener(
       'pointerleave',
       (e) => {
         if (e.pointerType !== 'mouse') return;
@@ -83,6 +92,15 @@ export class InsetMap {
       },
       { signal },
     );
+    if (area !== root)
+      root.addEventListener(
+        'pointerleave',
+        () => {
+          this.view.hover = null;
+          this.redraw();
+        },
+        { signal },
+      );
     root.addEventListener(
       'pointermove',
       (e) => {
@@ -132,14 +150,19 @@ export class InsetMap {
       },
       { signal },
     );
-    root.addEventListener('blur', () => !root.matches(':hover') && this.setExpanded(false), {
-      signal,
-    });
+    area.addEventListener(
+      'focusout',
+      (e) =>
+        !area.contains(e.relatedTarget as Node | null) &&
+        !area.matches(':hover') &&
+        this.setExpanded(false),
+      { signal },
+    );
     // A tap outside the grown map shrinks it.
     document.addEventListener(
       'pointerdown',
       (e) => {
-        if (this.view.expanded && !root.contains(e.target as Node)) this.setExpanded(false);
+        if (this.view.expanded && !area.contains(e.target as Node)) this.setExpanded(false);
       },
       { signal, capture: true },
     );

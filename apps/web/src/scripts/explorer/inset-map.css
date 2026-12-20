@@ -28,6 +28,13 @@
   right: max(16px, env(safe-area-inset-right));
 }
 
+.inset-map--inline {
+  position: relative;
+  bottom: auto;
+  right: auto;
+  left: auto;
+}
+
 .inset-map.is-expanded {
   width: min(400px, calc(100vw - 32px));
   height: min(300px, calc(100vh - 140px));

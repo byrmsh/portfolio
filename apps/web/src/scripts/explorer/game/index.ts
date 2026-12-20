@@ -1,0 +1,397 @@
+// The country-guess game (plan section 3, slice 1), mounted into the street
+// HUD's bottom-right slot once the street is open; loaded lazily with its map
+// data, so neither is in the page's eager code.
+//
+// The panel: a prompt, three flag slots, the world map in a grow-on-hover
+// inset (InsetMap), a country search for the keyboard and small countries,
+// and "Submit guess". A wrong guess fills a slot with its flag and lists the
+// country under "Eliminated countries". A hit or the third miss ends the
+// round and opens the result (result.ts); Continue returns to the street,
+// where the panel has become a chip naming the country. The round starts on
+// the first use of the panel; its signed token is kept for the tab's session.
+
+import './game.css';
+import type { PublicRound } from '../../../lib/geo/round';
+import { InsetMap } from '../inset-map';
+import { format, type ExplorerLabels } from '../labels';
+import { forgetRound, GameError, guess, savedRound, startRound, type Played } from './api';
+import { flagImage } from './flags';
+import { showResult } from './result';
+import { countryAt, drawWorld, fitView, loadWorld, readPaint, type World } from './world';
+
+export interface GameOptions {
+  slot: HTMLElement;
+  labels: ExplorerLabels;
+  /** Says something to screen readers (the HUD's live region). */
+  announce(text: string): void;
+}
+
+export interface Game {
+  dispose(): void;
+}
+
+export function mountGame(o: GameOptions): Game {
+  return new GuessGame(o);
+}
+
+class GuessGame implements Game {
+  private readonly root: HTMLElement;
+  private readonly slots: HTMLLIElement[] = [];
+  private readonly map: InsetMap;
+  private readonly search: HTMLInputElement;
+  private readonly submit: HTMLButtonElement;
+  private readonly status: HTMLParagraphElement;
+  private readonly eliminated: HTMLDivElement;
+  private readonly chip: HTMLButtonElement;
+  private readonly names: Intl.DisplayNames | null;
+  private readonly controller = new AbortController();
+  private world: World | null = null;
+  private played: Played | null = savedRound();
+  private starting: Promise<void> | null = null;
+  private selected: string | null = null;
+  private hover: string | null = null;
+  private busy = false;
+  private closeResult: (() => void) | null = null;
+
+  constructor(private readonly o: GameOptions) {
+    const L = o.labels;
+    try {
+      this.names = new Intl.DisplayNames([document.documentElement.lang || 'en', 'en'], {
+        type: 'region',
+      });
+    } catch {
+      this.names = null;
+    }
+    const root = (this.root = document.createElement('section'));
+    root.className = 'guess-panel explorer-hud__glass';
+    root.setAttribute('aria-label', L.guess_prompt);
+    root.setAttribute('data-explorer-ui', '');
+
+    const prompt = document.createElement('p');
+    prompt.className = 'guess-panel__prompt';
+    prompt.textContent = L.guess_prompt;
+    const slots = document.createElement('ol');
+    slots.className = 'guess-panel__slots';
+    for (let i = 0; i < 3; i++) {
+      const li = document.createElement('li');
+      li.className = 'guess-slot';
+      this.slots.push(li);
+      slots.append(li);
+    }
+    const head = document.createElement('div');
+    head.className = 'guess-panel__head';
+    head.append(prompt, slots);
+
+    const row = document.createElement('div');
+    row.className = 'guess-panel__row';
+    const search = (this.search = document.createElement('input'));
+    search.type = 'search';
+    search.className = 'guess-panel__search';
+    search.placeholder = L.guess_search;
+    search.setAttribute('aria-label', L.guess_search);
+    search.autocomplete = 'off';
+    search.spellcheck = false;
+    const list = document.createElement('datalist');
+    list.id = 'explorer-guess-countries';
+    search.setAttribute('list', list.id);
+    const submit = (this.submit = document.createElement('button'));
+    submit.type = 'button';
+    submit.className = 'guess-panel__submit';
+    submit.textContent = L.guess_submit;
+    submit.disabled = true;
+    row.append(search, list, submit);
+
+    const status = (this.status = document.createElement('p'));
+    status.className = 'guess-panel__status';
+    status.setAttribute('role', 'status');
+
+    const eliminated = (this.eliminated = document.createElement('div'));
+    eliminated.className = 'guess-panel__eliminated';
+    eliminated.hidden = true;
+
+    const chip = (this.chip = document.createElement('button'));
+    chip.type = 'button';
+    chip.className = 'guess-chip explorer-hud__glass';
+    chip.setAttribute('data-explorer-ui', '');
+    chip.hidden = true;
+
+    root.append(head);
+    this.map = new InsetMap(root, {
+      corner: 'bottom-right',
+      label: L.guess_map,
+      inline: true,
+      hoverRoot: root,
+      draw: (ctx, w, h, view) => this.draw(ctx, w, h, view.hover),
+      onPick: (x, y) => this.pick(x, y),
+    });
+    root.append(row, status, eliminated);
+    o.slot.append(root, chip);
+
+    const { signal } = this.controller;
+    // The round starts when the visitor first turns to the panel.
+    for (const type of ['pointerenter', 'focusin', 'pointerdown'])
+      root.addEventListener(type, () => void this.ensureRound(), { signal });
+    search.addEventListener('focus', () => this.fillNames(list), { signal, once: true });
+    search.addEventListener('input', () => this.searched(), { signal });
+    search.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter' && this.selected && !submit.disabled) {
+          e.preventDefault();
+          void this.send();
+        }
+      },
+      { signal },
+    );
+    submit.addEventListener('click', () => void this.send(), { signal });
+    chip.addEventListener('click', () => this.played && this.openResult(this.played.round), {
+      signal,
+    });
+    root.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType === 'mouse' && !this.map.root.contains(e.target as Node))
+          this.setHover(null);
+      },
+      { signal },
+    );
+
+    loadWorld().then(
+      (world) => {
+        this.world = world;
+        this.map.redraw();
+      },
+      () => this.say(L.guess_offline),
+    );
+    this.render();
+  }
+
+  // -- State -----------------------------------------------------------------
+
+  private get round(): PublicRound | null {
+    return this.played?.round ?? null;
+  }
+
+  private ensureRound(): Promise<void> {
+    if (this.played || this.starting) return this.starting ?? Promise.resolve();
+    this.starting = startRound()
+      .then((played) => {
+        this.played = played;
+        this.render();
+      })
+      .catch(() => this.say(this.o.labels.guess_offline))
+      .finally(() => {
+        this.starting = null;
+      });
+    return this.starting;
+  }
+
+  private name(code: string): string {
+    try {
+      return this.names?.of(code) ?? code;
+    } catch {
+      return code;
+    }
+  }
+
+  private wrong(): string[] {
+    return (this.round?.guesses ?? []).filter((g) => !g.correct).map((g) => g.country);
+  }
+
+  private select(code: string | null) {
+    const round = this.round;
+    if (code && round?.guesses.some((g) => g.country === code)) return;
+    this.selected = code;
+    if (code) this.say(format(this.o.labels.guess_selected, { country: this.name(code) }));
+    this.render();
+  }
+
+  private async send() {
+    const code = this.selected;
+    if (!code || this.busy) return;
+    this.busy = true;
+    this.render();
+    try {
+      await this.ensureRound();
+      if (!this.played) return;
+      const played = await guess(this.played.token, code);
+      this.played = played;
+      this.selected = null;
+      this.search.value = '';
+      const round = played.round;
+      if (round.status === 'playing') {
+        const left = round.maxGuesses - round.guesses.length;
+        const text = format(this.o.labels.guess_wrong, {
+          country: this.name(code),
+          n: String(left),
+        });
+        this.say(text);
+        this.o.announce(text);
+      } else {
+        this.openResult(round);
+      }
+    } catch (error) {
+      const kind = error instanceof GameError ? error.kind : 'offline';
+      if (kind === 'expired') {
+        forgetRound();
+        this.played = null;
+        this.say(this.o.labels.guess_expired);
+        void this.ensureRound();
+      } else if (kind === 'rejected') {
+        this.say(this.o.labels.guess_offline);
+      } else {
+        this.say(this.o.labels.guess_offline);
+      }
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  private openResult(round: PublicRound) {
+    if (!this.world || !round.answer) return;
+    this.map.setExpanded(false);
+    this.closeResult?.();
+    const L = this.o.labels;
+    const answer = this.name(round.answer);
+    this.o.announce(
+      round.status === 'won'
+        ? `${L.guess_won} ${format(L.guess_answer, { country: answer })}`
+        : `${L.guess_lost}. ${format(L.guess_answer, { country: answer })}`,
+    );
+    this.closeResult = showResult({
+      parent: this.o.slot,
+      world: this.world,
+      round,
+      labels: L,
+      name: (c) => this.name(c),
+      onContinue: () => {
+        this.closeResult = null;
+        this.render();
+        this.chip.focus({ preventScroll: true });
+      },
+    });
+    this.render();
+  }
+
+  // -- Map ---------------------------------------------------------------------
+
+  private draw(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    pointer: { x: number; y: number } | null,
+  ) {
+    if (!this.world) {
+      ctx.fillStyle = readPaint().ocean;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+    const view = fitView(w, h);
+    if (pointer) this.hover = countryAt(ctx, this.world, view, pointer.x, pointer.y);
+    else this.hover = null;
+    drawWorld(ctx, this.world, view, w, h, readPaint(), {
+      hover: this.map.expanded ? this.hover : null,
+      selected: this.selected,
+      wrong: this.wrong(),
+    });
+    this.map.root.title = this.hover && this.map.expanded ? this.name(this.hover) : '';
+  }
+
+  private setHover(code: string | null) {
+    if (this.hover === code) return;
+    this.hover = code;
+    this.map.redraw();
+  }
+
+  private pick(x: number, y: number) {
+    const round = this.round;
+    if (!this.world || this.busy || (round && round.status !== 'playing')) return;
+    const canvas = this.map.root.querySelector('canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const view = fitView(this.map.root.clientWidth, this.map.root.clientHeight);
+    const code = countryAt(ctx, this.world, view, x, y);
+    if (code) {
+      this.select(code);
+      this.search.value = this.name(code);
+    }
+  }
+
+  private fillNames(list: HTMLDataListElement) {
+    const codes = this.world ? [...this.world.byCode.keys()] : [];
+    const names = codes
+      .map((c) => [this.name(c), c] as const)
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    list.replaceChildren(
+      ...names.map(([name]) => {
+        const option = document.createElement('option');
+        option.value = name;
+        return option;
+      }),
+    );
+  }
+
+  private searched() {
+    const text = this.search.value.trim().toLocaleLowerCase();
+    if (!this.world) return;
+    if (!this.search.list?.children.length) this.fillNames(this.search.list as HTMLDataListElement);
+    const code =
+      [...this.world.byCode.keys()].find((c) => this.name(c).toLocaleLowerCase() === text) ??
+      (/^[a-z]{2}$/i.test(text) && this.world.byCode.has(text.toUpperCase())
+        ? text.toUpperCase()
+        : null);
+    if (code !== this.selected) this.select(code);
+  }
+
+  // -- View --------------------------------------------------------------------
+
+  private say(text: string) {
+    this.status.textContent = text;
+  }
+
+  private render() {
+    const round = this.round;
+    const L = this.o.labels;
+    const guesses = round?.guesses ?? [];
+    this.slots.forEach((li, i) => {
+      const g = guesses[i];
+      li.className = `guess-slot${g ? (g.correct ? ' is-right' : ' is-wrong') : ''}`;
+      li.replaceChildren(...(g ? [flagImage(g.country, 'guess-slot__flag')] : []));
+      li.setAttribute('aria-label', g ? this.name(g.country) : String(i + 1));
+    });
+    const wrong = this.wrong();
+    this.eliminated.hidden = !wrong.length;
+    if (wrong.length) {
+      const title = document.createElement('h3');
+      title.textContent = L.guess_eliminated;
+      const ul = document.createElement('ul');
+      for (const code of wrong) {
+        const li = document.createElement('li');
+        li.append(flagImage(code, 'guess-panel__mini-flag'), this.name(code));
+        ul.append(li);
+      }
+      this.eliminated.replaceChildren(title, ul);
+    }
+    const over = !!round && round.status !== 'playing';
+    this.submit.disabled = !this.selected || this.busy || over;
+    this.submit.classList.toggle('is-busy', this.busy);
+    this.root.hidden = over && !this.closeResult ? true : false;
+    this.chip.hidden = !(over && round?.answer) || !!this.closeResult;
+    if (over && round?.answer) {
+      this.chip.replaceChildren(
+        flagImage(round.answer, 'guess-chip__flag'),
+        format(L.guess_answer, { country: this.name(round.answer) }),
+      );
+    }
+    this.root.dataset.guessState = round?.status ?? 'idle';
+    this.map.redraw();
+  }
+
+  dispose() {
+    this.controller.abort();
+    this.closeResult?.();
+    this.map.dispose();
+    this.root.remove();
+    this.chip.remove();
+  }
+}

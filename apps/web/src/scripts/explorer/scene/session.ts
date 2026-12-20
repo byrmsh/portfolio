@@ -246,6 +246,23 @@ class Session {
     this.town.nav.enable();
     this.stage.shadowsDirty = true;
     this.stage.invalidate();
+    void this.startGame();
+  }
+
+  /** The guess game, loaded (with its map data) once the street is open. */
+  private async startGame() {
+    try {
+      const { mountGame } = await import('../game');
+      if (this.isLeaving) return;
+      const game = mountGame({
+        slot: this.hud.slots.panel,
+        labels: this.ctx.labels,
+        announce: (text) => this.hud.announce(text),
+      });
+      this.disposer.add(() => game.dispose());
+    } catch {
+      // The street works without the game.
+    }
   }
 
   /**
