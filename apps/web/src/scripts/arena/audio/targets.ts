@@ -58,7 +58,7 @@ export const ONE_SHOT_TARGETS = {
   },
   gaussZing: {
     duration: 0.25,
-    centroid: 2300,
+    centroid: 1800,
     source: 'design',
     note: 'a short arc where a beam glances off a wall',
   },

@@ -249,8 +249,8 @@ function gaussShot(v: Voice, heavy: boolean): void {
     filt(v, 'highpass', 1600),
     env(v, [
       [0, 0],
-      [0.002, 3.2],
-      [0.026, 2.2],
+      [0.002, 1.6],
+      [0.026, 1.1],
       [0.04, 0],
     ]),
     v.out,
@@ -269,7 +269,7 @@ function gaussShot(v: Voice, heavy: boolean): void {
   ]);
   chain(
     osc(v, 'sawtooth', 58.7 * k, 0.02, 1.43),
-    filt(v, 'lowpass', 420, 0.9),
+    filt(v, 'lowpass', 600, 0.9),
     amp(v, 0.45),
     buzz,
     v.out,
@@ -277,8 +277,8 @@ function gaussShot(v: Voice, heavy: boolean): void {
   // Broadband body and the hiss above 4 kHz.
   chain(
     noise(v, v.sh.pink, 0.02, 0.92),
-    filt(v, 'bandpass', 1100 * k, 0.45),
-    amp(v, 2.2),
+    filt(v, 'bandpass', 750 * k, 0.5),
+    amp(v, 1.9),
     env(v, [
       [0.02, 0],
       [0.034, 1],
@@ -333,8 +333,8 @@ function gaussShot(v: Voice, heavy: boolean): void {
       shaper(v, 2),
       env(v, [
         [0, 0],
-        [0.004, 0.9],
-        [0.18, 0.55],
+        [0.004, 0.7],
+        [0.18, 0.45],
         [0.7, 0],
       ]),
       v.out,
@@ -381,7 +381,7 @@ function arc(v: Voice, len: number, lo: number, hi: number): void {
     buzz.frequency.setValueAtTime(span(v.r, lo, hi), v.t + t);
   chain(buzz, filt(v, 'highpass', 250), filt(v, 'lowpass', 2400, 0.8), amp(v, 1), e);
   chain(noise(v, v.sh.crackle, 0, len + 0.01), filt(v, 'bandpass', 5500, 1.4), amp(v, 0.5), e);
-  chain(noise(v, v.sh.white, 0, len + 0.01), filt(v, 'bandpass', 5500, 1.4), amp(v, 0.2), e);
+  chain(noise(v, v.sh.white, 0, len + 0.01), filt(v, 'bandpass', 5500, 1.4), amp(v, 0.6), e);
   chain(noise(v, v.sh.white, 0, len + 0.01), filt(v, 'bandpass', 1800, 0.8), amp(v, 0.3), e);
 }
 
