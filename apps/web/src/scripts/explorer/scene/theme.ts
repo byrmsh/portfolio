@@ -19,6 +19,8 @@ export interface Palette {
   marking: string;
   markingOpacity: number;
   lawn: [string, string];
+  /** Gutters along the kerbs, manhole covers and drains, and the rims round the covers. */
+  roadDetail: { gutter: string; cover: string; rim: string };
   exposure: number;
 }
 
@@ -33,6 +35,7 @@ const day: Omit<Palette, 'accent'> = {
   marking: '#fafaf9',
   markingOpacity: 0.85,
   lawn: ['#7c9a6a', '#6b8a5c'],
+  roadDetail: { gutter: '#3c3c43', cover: '#35353b', rim: '#6b6b72' },
   exposure: 1,
 };
 
@@ -48,6 +51,7 @@ const dusk: Omit<Palette, 'accent'> = {
   marking: '#c3c3ca',
   markingOpacity: 0.6,
   lawn: ['#34503c', '#2b4433'],
+  roadDetail: { gutter: '#222228', cover: '#1d1d22', rim: '#45454d' },
   exposure: 1.2,
 };
 

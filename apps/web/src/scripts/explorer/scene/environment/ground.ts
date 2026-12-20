@@ -1,15 +1,21 @@
 // The ground: lawn everywhere, asphalt avenues and ring roads with a dashed
-// centre line, and paved lanes between the buildings of a row. Geometry is
-// built from the plan's street segments; textures tile in world space.
+// centre line, crossings and stop lines at junctions and lane mouths, darker
+// gutters, drains and manhole covers, and paved lanes between the buildings
+// of a row. Geometry is built from the plan's street segments
+// (lib/explorer/furniture.ts places the details); textures tile in world space.
 
 import {
   BufferGeometry,
+  CircleGeometry,
+  Color,
   Float32BufferAttribute,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD_M } from '../../../../lib/explorer/constants';
+import { JUNCTION_CLEAR_M, streetPaint } from '../../../../lib/explorer/furniture';
 import type { StreetSegment } from '../../../../lib/explorer/types';
 import { asphaltTexture, lawnTexture, pavingTexture } from '../textures';
 import type { LayerFactory } from './index';
@@ -83,17 +89,34 @@ function roadQuad(s: StreetSegment): Quad {
   };
 }
 
-/** Dashed centre line, broken where other streets cross. */
-function centreDashes(s: StreetSegment, crossings: number[]): Quad[] {
+/** Paints quads in one colour as vertex colours, so several colours share a draw call. */
+function tinted(geometry: BufferGeometry, color: string): BufferGeometry {
+  const c = new Color(color);
+  const n = geometry.getAttribute('position').count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  return geometry;
+}
+
+/**
+ * Dashed centre line, broken where other streets cross: by `crossClear` at a
+ * lane mouth and by `junctionClear` at a junction of two roads (and the ends).
+ */
+function centreDashes(
+  s: StreetSegment,
+  crossings: number[],
+  crossClear: number,
+  junctionClear: number,
+): Quad[] {
   const dash = 3;
   const gap = 3;
   const width = 0.15;
-  const keepClear = ROAD_M / 2 + 0.8;
   const along = horizontal(s) ? [s.ax, s.bx] : [s.az, s.bz];
   const [a, b] = [Math.min(...along), Math.max(...along)];
   const out: Quad[] = [];
-  for (let t = a + keepClear; t + dash <= b - keepClear; t += dash + gap) {
-    if (crossings.some((c) => c > t - keepClear && c < t + dash + keepClear)) continue;
+  for (let t = a + junctionClear; t + dash <= b - junctionClear; t += dash + gap) {
+    if (crossings.some((c) => c > t - crossClear && c < t + dash + crossClear)) continue;
     out.push(
       horizontal(s)
         ? { x0: t, x1: t + dash, z0: s.az - width / 2, z1: s.az + width / 2 }
@@ -131,20 +154,24 @@ export const groundLayer: LayerFactory = ({ scene, plan, palette, disposer, anis
   );
   paths.receiveShadow = true;
 
-  // Where other streets meet an avenue, its centre line pauses.
+  // Where other streets meet an avenue, its centre line pauses (longer at a
+  // junction, which has a crossing and a stop line).
+  const laneClear = ROAD_M / 2 + 0.8;
   const dashes = avenues.flatMap((s) => {
-    const crossings = horizontal(s)
-      ? segments
-          .filter(
-            (o) =>
-              !horizontal(o) && (o.az === s.az || o.bz === s.az || (o.az < s.az && o.bz > s.az)),
-          )
-          .map((o) => o.ax)
-      : segments.filter((o) => horizontal(o)).map((o) => o.az);
-    return centreDashes(s, crossings);
+    if (!horizontal(s)) {
+      const crossings = segments.filter((o) => horizontal(o)).map((o) => o.az);
+      return centreDashes(s, crossings, JUNCTION_CLEAR_M, JUNCTION_CLEAR_M);
+    }
+    const crossings = segments
+      .filter(
+        (o) => !horizontal(o) && (o.az === s.az || o.bz === s.az || (o.az < s.az && o.bz > s.az)),
+      )
+      .map((o) => o.ax);
+    return centreDashes(s, crossings, laneClear, JUNCTION_CLEAR_M);
   });
+  const paint = streetPaint(plan);
   const markings = new Mesh(
-    disposer.track(quads(dashes, 0.009, 1)),
+    disposer.track(quads([...dashes, ...paint.paint], 0.009, 1)),
     disposer.track(
       new MeshBasicMaterial({
         color: palette.marking,
@@ -155,6 +182,30 @@ export const groundLayer: LayerFactory = ({ scene, plan, palette, disposer, anis
     ),
   );
 
-  scene.add(lawn, roads, paths, markings);
+  // Gutters, drains and manhole covers: one mesh, coloured per vertex.
+  const manholes = paint.manholes.flatMap(({ x, z }) => {
+    const rim = tinted(new CircleGeometry(0.42, 14), palette.roadDetail.rim);
+    rim.rotateX(-Math.PI / 2).translate(x, 0.007, z);
+    const lid = tinted(new CircleGeometry(0.34, 14), palette.roadDetail.cover);
+    lid.rotateX(-Math.PI / 2).translate(x, 0.0075, z);
+    return [rim, lid];
+  });
+  const parts = [
+    tinted(quads(paint.gutters, 0.0068, 1), palette.roadDetail.gutter),
+    tinted(quads(paint.drains, 0.0072, 1), palette.roadDetail.cover),
+    ...manholes,
+  ].map((g) => {
+    g.deleteAttribute('uv');
+    return g;
+  });
+  const merged = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  const details = new Mesh(
+    disposer.track(merged),
+    disposer.track(new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })),
+  );
+  details.receiveShadow = true;
+
+  scene.add(lawn, roads, paths, markings, details);
   return {};
 };
