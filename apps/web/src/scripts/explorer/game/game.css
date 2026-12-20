@@ -312,11 +312,15 @@
 
 /* -- Result ---------------------------------------------------------------- */
 
-/* Every colour and size of the result screen, in one place. */
+/* Every colour and size of the result screen, in one place. The colours
+   come from the site's theme tokens, so the screen follows light and dark,
+   and switches with the rest of the HUD when the theme changes. */
 .guess-result {
-  --result-panel-bg: #0d1117;
-  --result-panel-text: #f3f4f6;
-  --result-panel-muted: #9ca3af;
+  --result-panel-bg: var(--surface);
+  --result-panel-text: var(--text-primary);
+  --result-panel-muted: var(--text-muted);
+  --result-panel-edge: var(--border-subtle);
+  --result-flag-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
   --result-ribbon-win: var(--color-accent);
   --result-ribbon-win-text: #04130d;
   --result-ribbon-loss: #dc2626;
@@ -358,6 +362,7 @@
   justify-content: safe center;
   gap: 14px;
   padding: 32px 24px;
+  border-left: 1px solid var(--result-panel-edge);
   background: var(--result-panel-bg);
   color: var(--result-panel-text);
   text-align: center;
@@ -370,7 +375,7 @@
   aspect-ratio: 4 / 3;
   border-radius: 10px;
   object-fit: cover;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--result-flag-shadow);
 }
 
 .guess-result__country {
@@ -477,6 +482,10 @@
   outline-offset: 2px;
 }
 
+html[data-theme='dark'] .guess-result {
+  --result-flag-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
 @media (max-width: 720px), (orientation: portrait) {
   .guess-result {
     grid-template-columns: 1fr;
@@ -487,6 +496,8 @@
   }
 
   .guess-result__panel {
+    border-left: 0;
+    border-top: 1px solid var(--result-panel-edge);
     animation-name: guess-panel-up;
     padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
     gap: 8px;
