@@ -5,7 +5,7 @@
 
 export const PROTOCOL = 'arena.v1';
 /** Bump on any wire or gameplay change the other side must match. */
-export const PROTOCOL_MINOR = 2;
+export const PROTOCOL_MINOR = 3;
 export const TICK_HZ = 30;
 export const TICK_DT = 1 / 30;
 export const SNAPSHOT_EVERY = 1;
@@ -132,6 +132,36 @@ export const GAUSS = {
   propPush: 0.05,
 } as const;
 
+/**
+ * The shotgun, after HL1 (HLSDK dlls/shotgun.cpp). HL's multiplayer branch fires 4 pellets in
+ * VECTOR_CONE_DM_SHOTGUN (sin 5 deg wide by sin 2.5 deg tall) and 8 in VECTOR_CONE_DM_DOUBLESHOTGUN
+ * (sin 10 deg wide), each of sk_plr_buckshot = 5 damage, over 2048 units; it refires after 0.75 s
+ * and 1.5 s and pumps 0.5 s and 0.95 s after the shot. Here the pellet counts are HL's
+ * single-player 6 and 12 on the multiplayer cones, and a pellet does 8 (tune), so a point-blank
+ * primary is 48 and a point-blank double 96, while the spread thins both out past mid range.
+ * Ammo is infinite like the gauss gun's: the cycle is the only rate limit, counted in consumed inputs.
+ */
+export const SHOTGUN = {
+  pellets: 6,
+  doublePellets: 12,
+  /** Per pellet (HL: 5). */
+  pelletDamage: 8,
+  /** Half-widths of the cone as tangents along the view's right and up (HL's VECTOR_CONE_*). */
+  spread: { x: 0.08716, y: 0.04362 },
+  doubleSpread: { x: 0.17365, y: 0.04362 },
+  /** Inputs from a primary shot to the next shot (0.75 s). */
+  cycle: 23,
+  /** Inputs from a double shot to the next shot (1.5 s). */
+  doubleCycle: 45,
+  /** Inputs from a shot to the pump sound and animation (0.5 s, 0.95 s). */
+  pumpAfter: 15,
+  doublePumpAfter: 29,
+  /** 2048 units. */
+  range: 52.02,
+  /** A prop a pellet hits gains this many m/s per point of damage, times 15 kg / its mass (design, as the gauss gun's). */
+  propPush: 0.05,
+} as const;
+
 export const PROPS = {
   bin: { mass: 15, half: [0.235, 0.425, 0.235] },
   crate: { mass: 25, half: [0.35, 0.35, 0.35] },
@@ -215,5 +245,5 @@ export const Buttons = {
 } as const;
 /** Every defined button bit; anything else in an INPUT is a protocol error. */
 export const BUTTONS_MASK = 127;
-export const Weapon = { Crowbar: 1, Gauss: 2 } as const;
-export type WeaponSlot = 1 | 2;
+export const Weapon = { Crowbar: 1, Gauss: 2, Shotgun: 3, Bombs: 4 } as const;
+export type WeaponSlot = 1 | 2 | 3 | 4;

@@ -7,3 +7,4 @@ export * from './map.ts';
 export * from './session.ts';
 export * from './protocol.ts';
 export * from './gauss.ts';
+export * from './shotgun.ts';

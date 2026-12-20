@@ -5,7 +5,7 @@ import { CROWBAR, FALL, IMPACT, MATCH, PICKUPS, VITALS } from './constants.ts';
 import { clamp, type Vec3 } from './math.ts';
 import type { PickupKind } from './map.ts';
 
-export type DamageKind = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shock';
+export type DamageKind = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shock' | 'shotgun';
 
 export interface Vitals {
   health: number;
@@ -82,27 +82,35 @@ export interface Target {
 
 const traceScratch: number[] = [];
 
-/** Crowbar: a ray of CROWBAR.reach from the eye, swept as a sphere of CROWBAR.radius against rewound player boxes and props, and as a thin line against the world; nearest wins. */
-export function crowbarTrace(
+export interface TraceHit {
+  kind: 'player' | 'prop' | 'world';
+  id: number;
+  dist: number;
+}
+
+/** A ray of `reach` from the eye, swept as a sphere of `radius` against player boxes and props, and as a thin line against the world; nearest wins. */
+export function hitscan(
   eye: Vec3,
   dir: Vec3,
+  reach: number,
+  radius: number,
   players: readonly Target[],
   props: readonly Target[],
   world: CollisionWorld,
-): { kind: 'player' | 'prop' | 'world'; id: number; dist: number } | null {
-  let best: { kind: 'player' | 'prop' | 'world'; id: number; dist: number } | null = null;
+): TraceHit | null {
+  let best: TraceHit | null = null;
   // Players and props take the forgiving swept sphere; the world takes a thin ray, so a
   // ledge above the head or a wall beside the swing does not stop it.
-  const consider = (kind: 'player' | 'prop' | 'world', id: number, box: Aabb) => {
-    const t = rayBox(eye, dir, CROWBAR.reach, box, kind === 'world' ? 0 : CROWBAR.radius);
+  const consider = (kind: TraceHit['kind'], id: number, box: Aabb) => {
+    const t = rayBox(eye, dir, reach, box, kind === 'world' ? 0 : radius);
     if (t >= 0 && (!best || t < best.dist)) best = { kind, id, dist: t };
   };
   for (const p of players) consider('player', p.id, p.box);
   for (const p of props) consider('prop', p.id, p.box);
   const end = {
-    x: eye.x + dir.x * CROWBAR.reach,
-    y: eye.y + dir.y * CROWBAR.reach,
-    z: eye.z + dir.z * CROWBAR.reach,
+    x: eye.x + dir.x * reach,
+    y: eye.y + dir.y * reach,
+    z: eye.z + dir.z * reach,
   };
   const region: Aabb = {
     minX: Math.min(eye.x, end.x),
@@ -114,6 +122,17 @@ export function crowbarTrace(
   };
   for (const i of world.query(region, traceScratch)) consider('world', i, world.statics[i]);
   return best;
+}
+
+/** Crowbar: a ray of CROWBAR.reach from the eye, swept as a sphere of CROWBAR.radius against rewound player boxes and props, and as a thin line against the world; nearest wins. */
+export function crowbarTrace(
+  eye: Vec3,
+  dir: Vec3,
+  players: readonly Target[],
+  props: readonly Target[],
+  world: CollisionWorld,
+): TraceHit | null {
+  return hitscan(eye, dir, CROWBAR.reach, CROWBAR.radius, players, props, world);
 }
 
 /** 0 when it would add nothing. A normal battery never lowers armour the power battery took past its cap. */
