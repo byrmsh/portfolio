@@ -94,4 +94,13 @@ describe('showArmed', () => {
     expect(crowbar.a.get('aria-pressed')).toBe('false');
     expect(crowbar.a.get('title')).toBe('Give');
   });
+
+  it('swaps the figure between its street and arena labels', () => {
+    const figure = el({ 'data-label-give': 'Explore', 'data-label-take': 'Join the arena' });
+    const crowbar = el();
+    showArmed(figure, crowbar, true);
+    expect(figure.a.get('aria-label')).toBe('Join the arena');
+    showArmed(figure, crowbar, false);
+    expect(figure.a.get('title')).toBe('Explore');
+  });
 });

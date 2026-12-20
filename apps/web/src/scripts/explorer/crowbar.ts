@@ -2,8 +2,8 @@
 // the drag chunk. Signed in, dragging it onto the figure, or a click, Enter
 // or Space on its button, puts it in the figure's hand; pressing the button
 // again calls it back. Signed out it is locked: a press opens a popover that
-// offers the GitHub sign-in. Nothing here touches the network or the arena:
-// until the join slice, dropping the armed figure still opens the street.
+// offers the GitHub sign-in. Arming starts loading the arena chunk, so it is
+// there by the time the armed figure is dropped on the page (drag.ts).
 
 import {
   crowbarStep,
@@ -15,21 +15,37 @@ import {
 import { overFigure } from '../../lib/explorer/carry';
 import { isCarrying, flyArt, startCarry, type CarryTarget } from './carry-controller';
 import { showToast } from './ui';
+import type { ArenaLabels } from '../arena/hud/labels';
 
 /** The carried crowbar leans like it is held. */
 const GHOST_TILT = 30;
 
-type ArenaStrings = Record<
-  'armed_live' | 'unarmed_live' | 'unlock_title' | 'unlock_body' | 'unlock_button',
-  string
->;
+type ArenaModule = typeof import('../arena');
 
-let strings: ArenaStrings | null = null;
-function readStrings(): ArenaStrings {
+let arenaModule: Promise<ArenaModule> | null = null;
+
+/** The arena chunk, loaded once; a failed load is retried on the next call. */
+export function loadArena(): Promise<ArenaModule> {
+  arenaModule ??= import('../arena').catch((error: unknown) => {
+    arenaModule = null;
+    throw error;
+  });
+  return arenaModule;
+}
+
+let strings: ArenaLabels | null = null;
+/** Every arena label, from the JSON the footer renders. */
+export function readArenaStrings(): ArenaLabels {
   strings ??= JSON.parse(
     document.querySelector('script[data-arena-labels]')?.textContent || '{}',
-  ) as ArenaStrings;
+  ) as ArenaLabels;
   return strings;
+}
+const readStrings = readArenaStrings;
+
+/** Whether the figure holds the crowbar, so a drop joins the arena. */
+export function isArmed(figure: HTMLElement): boolean {
+  return figure.hasAttribute('data-crowbar');
 }
 
 const figureOf = () => document.querySelector<HTMLButtonElement>('[data-explorer-figure]');
@@ -69,6 +85,7 @@ async function apply(crowbar: HTMLButtonElement, event: CrowbarEvent, fly: boole
     }
   }
   writeArmed(() => sessionStorage, armed);
+  if (armed) void loadArena().catch(() => {});
   const s = readStrings();
   showToast(armed ? s.armed_live : s.unarmed_live);
 }

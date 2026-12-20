@@ -268,3 +268,49 @@ html[data-theme='dark'] .explorer-drop {
 .explorer-unlock a.explorer-hint__button {
   text-decoration: none;
 }
+
+.explorer-hint__button--quiet {
+  display: flex;
+  width: fit-content;
+  margin-top: 8px;
+  background: transparent;
+  color: var(--text-body);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+/* Carrying the armed figure: an orange tint over the page and what a drop does. */
+.arena-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: rgba(234, 88, 12, 0.12);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.arena-drop.is-visible {
+  opacity: 1;
+}
+
+.arena-drop.is-active {
+  background: rgba(234, 88, 12, 0.2);
+}
+
+.arena-drop__label {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #c2410c;
+  color: #fff;
+  font: 600 15px/1.3 var(--font-sans);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arena-drop {
+    transition: none;
+  }
+}

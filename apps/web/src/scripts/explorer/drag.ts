@@ -5,6 +5,8 @@
 // carry-controller.ts; this file is the street drop it carries the figure to.
 // Loaded on first interaction with the figure; it starts loading the 3D
 // session as soon as a drag begins so three.js arrives during the drag.
+// When the figure holds the crowbar, a drop anywhere on the page joins the
+// arena instead, and the arena chunk loads the same way.
 
 import './drag.css';
 import { planCity } from '../../lib/explorer/city';
@@ -15,6 +17,7 @@ import { DropOverlay } from './drop-overlay';
 import { readLabels } from './labels';
 import { readPage, type PageReading } from './layout-reader';
 import { dismissHint, openHint, showToast } from './ui';
+import { isArmed, loadArena, readArenaStrings } from './crowbar';
 
 export { clickCrowbar, pressCrowbar } from './crowbar';
 
@@ -89,6 +92,65 @@ function streetTarget(figure: HTMLButtonElement): CarryTarget<number> {
   };
 }
 
+/**
+ * Dropping the armed figure: an orange tint over the page says a drop joins
+ * the arena; anywhere off the footer slot is a drop, and nothing scrolls.
+ */
+function arenaTarget(figure: HTMLButtonElement): CarryTarget<true> {
+  let tint: HTMLDivElement | null = null;
+  return {
+    autoScroll: false,
+    get ghostArt() {
+      return figure.querySelector('svg')!;
+    },
+    begin() {
+      dismissHint();
+      void loadArena().catch(() => {});
+      tint = document.createElement('div');
+      tint.className = 'arena-drop';
+      tint.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('p');
+      label.className = 'arena-drop__label';
+      label.textContent = readArenaStrings().drop_here;
+      tint.append(label);
+      document.body.append(tint);
+      requestAnimationFrame(() => tint?.classList.add('is-visible'));
+      return true;
+    },
+    resolve() {
+      return true;
+    },
+    highlight(target) {
+      tint?.classList.toggle('is-active', target !== null);
+    },
+    drop() {
+      return joinArena(figure);
+    },
+    end() {
+      tint?.remove();
+      tint = null;
+    },
+  };
+}
+
+/** Opens the arena over the page; the arena session handles sign-in, errors and leaving. */
+async function joinArena(figure: HTMLButtonElement) {
+  if (entering) return;
+  entering = true;
+  figure.toggleAttribute('data-busy', true);
+  try {
+    const arena = await loadArena();
+    await arena.enterArena({ figure, labels: readArenaStrings(), openedAt: performance.now() });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'no-webgl') showToast(readLabels().no_webgl);
+    else if (message !== 'aborted') showToast(readLabels().load_failed);
+  } finally {
+    figure.removeAttribute('data-busy');
+    entering = false;
+  }
+}
+
 /** Opens the 3D session at a street checkpoint. */
 async function enter(
   figure: HTMLButtonElement,
@@ -140,7 +202,8 @@ export function pressFigure(figure: HTMLButtonElement, event: PointerEvent) {
   if (isCarrying() || entering) return;
   // Released before this module finished loading: it was a click.
   if (!figure.hasPointerCapture(event.pointerId)) return;
-  startCarry(figure, event, streetTarget(figure));
+  if (isArmed(figure)) startCarry(figure, event, arenaTarget(figure));
+  else startCarry(figure, event, streetTarget(figure));
 }
 
 /** Called by bootstrap.ts on click (a click that ended a drag never gets here): opens the hint. */
@@ -149,6 +212,10 @@ export function clickFigure(figure: HTMLButtonElement, event: MouseEvent) {
   if (isCarrying() || entering || document.documentElement.classList.contains('explorer-active'))
     return;
   const labels = readLabels();
+  if (isArmed(figure)) {
+    joinHint(figure, event.detail === 0);
+    return;
+  }
   void loadSession().catch(() => {});
   openHint(
     figure,
@@ -157,6 +224,28 @@ export function clickFigure(figure: HTMLButtonElement, event: MouseEvent) {
     () => void exploreFromViewport(figure),
     event.detail === 0, // keyboard activation: move focus into the bubble
   );
+}
+
+/** The armed figure's hint: join the arena, or walk the street as before. */
+function joinHint(figure: HTMLButtonElement, keyboard: boolean) {
+  const s = readArenaStrings();
+  void loadArena().catch(() => {});
+  openHint(figure, s.armed_live, s.hint_join, () => void joinArena(figure), keyboard);
+  const bubble = document.getElementById('explorer-hint');
+  if (!bubble) return;
+  const walk = document.createElement('button');
+  walk.type = 'button';
+  walk.className = 'explorer-hint__button explorer-hint__button--quiet';
+  walk.textContent = s.hint_walk;
+  walk.addEventListener('click', () => {
+    dismissHint();
+    void loadSession().catch(() => {});
+    void exploreFromViewport(figure);
+  });
+  const before = bubble.offsetHeight;
+  bubble.append(walk);
+  // openHint placed the bubble for one button; keep its arrow on the figure.
+  bubble.style.top = `${parseFloat(bubble.style.top) - (bubble.offsetHeight - before)}px`;
 }
 
 /** The keyboard path: enter at the street nearest the middle of the viewport. */

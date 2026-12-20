@@ -53,13 +53,16 @@ export function writeArmed(
   }
 }
 
-/** The DOM side of the state: the figure's armed pose and the crowbar button's toggle. */
+/** The DOM side of the state: the figure's armed pose and label, and the crowbar button's toggle and label. */
 export function showArmed(figure: Element, crowbar: Element, armed: boolean) {
   figure.toggleAttribute('data-crowbar', armed);
   crowbar.setAttribute('aria-pressed', String(armed));
-  const label = crowbar.getAttribute(armed ? 'data-label-take' : 'data-label-give');
-  if (label) {
-    crowbar.setAttribute('aria-label', label);
-    crowbar.setAttribute('title', label);
+  // Both carry their labels for each state: the crowbar's give or take, the figure's walk or join.
+  for (const el of [crowbar, figure]) {
+    const label = el.getAttribute(armed ? 'data-label-take' : 'data-label-give');
+    if (label) {
+      el.setAttribute('aria-label', label);
+      el.setAttribute('title', label);
+    }
   }
 }

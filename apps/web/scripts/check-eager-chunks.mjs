@@ -37,7 +37,7 @@ const PATTERNS = {
   arena: /arena\.v1/,
 };
 // Flipped to true in the commit that adds the arena import to drag.ts.
-const arenaChunkExpected = false;
+const arenaChunkExpected = true;
 const STATIC_IMPORT = /(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.js)["']/g;
 
 const fail = (message) => {
