@@ -1,6 +1,7 @@
 // The arena's town: the street's own CityMesh and environment built from the
 // baked map's plan (as Session.buildTown does it, without navigation, the
-// minimap or link signs), with the benches and bins movable.
+// minimap or link signs), with the benches and bins movable and the stairs
+// onto the roofs (climbs-view.ts).
 
 import type { ArenaMap } from '@portfolio/arena-core';
 import type { CityPlan } from '../../lib/explorer/types';
@@ -11,6 +12,7 @@ import { buildEnvironment, type Environment } from '../explorer/scene/environmen
 import type { Quality } from '../explorer/scene/quality';
 import type { Stage } from '../explorer/scene/stage';
 import { buildingTheme, readPalette, readThemes } from '../explorer/scene/theme';
+import { buildClimbs } from './climbs-view';
 
 export interface ArenaTown {
   city: CityMesh;
@@ -35,6 +37,8 @@ export function buildArenaTown(
   disposer.add(() => disposeBuildingCache());
   const city = new CityMesh(plan, palette, buildingTheme(palette), disposer, anisotropy);
   stage.scene.add(city.group);
+  const climbs = buildClimbs(map, buildingTheme(palette), disposer);
+  if (climbs) stage.scene.add(climbs);
   const env = buildEnvironment({
     scene: stage.scene,
     renderer: stage.renderer,
