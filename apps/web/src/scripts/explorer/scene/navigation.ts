@@ -61,6 +61,8 @@ const TAP_SLOP_PX = 7;
 const TAP_MS = 450;
 /** Where the ring's centre sits, as a share of the way from the screen middle to the bottom edge. */
 const RING_SCREEN_Y = 0.84;
+/** On a portrait phone, higher, so the arrows clear the minimap in the bottom corner. */
+const RING_SCREEN_Y_PORTRAIT = 0.6;
 /** goTo glides along streets up to this route length and cuts beyond it (m). */
 const GLIDE_MAX_M = 40;
 
@@ -249,7 +251,8 @@ export class Navigation {
     );
     const ringBelow = Math.atan2(RING_DROP, RING_AHEAD);
     cam.rotation.order = 'YXZ';
-    cam.rotation.set(Math.atan(RING_SCREEN_Y * Math.tan((cam.fov * DEG) / 2)) - ringBelow, yaw, 0);
+    const ringY = cam.aspect < 0.75 ? RING_SCREEN_Y_PORTRAIT : RING_SCREEN_Y;
+    cam.rotation.set(Math.atan(ringY * Math.tan((cam.fov * DEG) / 2)) - ringBelow, yaw, 0);
     cam.updateProjectionMatrix();
     this.chevronRoot.position.set(
       -Math.sin(yaw) * RING_AHEAD,
