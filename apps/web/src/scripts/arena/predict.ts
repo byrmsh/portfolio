@@ -1,0 +1,144 @@
+// Client-side prediction of the local player (plan sections 2.2, 3.9 and 3.11).
+// Every 30 Hz tick runs the same stepPlayer the server runs, on the same
+// quantised command; on each snapshot the predictor resets to the server's
+// state at ackSeq and replays the inputs the server has not consumed yet.
+// Because the server stores state with roundState and the snapshot carries it
+// as float32, a clean replay lands on the same bits and the error is zero.
+
+import {
+  roundState,
+  seqNewer,
+  stepPlayer,
+  type Aabb,
+  type CollisionWorld,
+  type MoveCmd,
+  type PlayerState,
+  type SelfState,
+} from '@portfolio/arena-core';
+
+/** Corrections under this are smoothed out over SMOOTH_MS; larger ones snap. */
+export const SNAP_M = 0.25;
+export const SMOOTH_MS = 100;
+const MAX_PENDING = 64;
+
+export interface PredictStats {
+  /** Reconciles that moved the state (prop-contact and synth ones excluded). */
+  corrections: number;
+  /** Corrections of SNAP_M or more (excluded ones not counted). */
+  snaps: number;
+  maxErr: number;
+  /** Reconciles left out of the stats: a prop was touched, or the server simulated neutral ticks. */
+  skippedPropTicks: number;
+  /** Every counted correction, for the 99th percentile in the stats hook (last 2000). */
+  errors: number[];
+}
+
+interface Pending {
+  seq: number;
+  cmd: MoveCmd;
+  touched: boolean;
+}
+
+export class Predictor {
+  private state: PlayerState | null = null;
+  private prev: PlayerState | null = null;
+  private pending: Pending[] = [];
+  private offX = 0;
+  private offY = 0;
+  private offZ = 0;
+  private offAt = 0;
+  readonly stats: PredictStats = {
+    corrections: 0,
+    snaps: 0,
+    maxErr: 0,
+    skippedPropTicks: 0,
+    errors: [],
+  };
+
+  constructor(
+    private readonly world: CollisionWorld,
+    private readonly now: () => number = () => performance.now(),
+  ) {}
+
+  get current(): PlayerState | null {
+    return this.state;
+  }
+
+  /** Starts over from a server state (join, respawn, death). */
+  reset(s: PlayerState): void {
+    this.state = this.prev = roundState(s);
+    this.pending = [];
+    this.offX = this.offY = this.offZ = 0;
+  }
+
+  /** One predicted tick for the input with this seq. */
+  apply(seq: number, cmd: MoveCmd, dynamic: readonly Aabb[]): void {
+    if (!this.state) return;
+    const r = stepPlayer(this.state, cmd, this.world, dynamic);
+    this.prev = this.state;
+    this.state = roundState(r.state);
+    this.pending.push({ seq, cmd, touched: r.touchedDynamic });
+    if (this.pending.length > MAX_PENDING) this.pending.shift();
+  }
+
+  /** Resets to self.state at ackSeq and replays the rest; errors under 0.25 m are smoothed over 100 ms, larger ones snap. Ticks whose step touched a prop, and synth snapshots, are left out of the stats (a synth correction snaps). */
+  reconcile(self: SelfState, ackSeq: number, dynamic: readonly Aabb[]): void {
+    this.pending = this.pending.filter((p) => seqNewer(p.seq, ackSeq));
+    let s = roundState(self.state);
+    let touched = false;
+    for (const p of this.pending) {
+      const r = stepPlayer(s, p.cmd, this.world, dynamic);
+      s = roundState(r.state);
+      touched ||= r.touchedDynamic || p.touched;
+    }
+    const was = this.state;
+    if (!was) {
+      this.state = this.prev = s;
+      return;
+    }
+    const dx = was.x - s.x;
+    const dy = was.y - s.y;
+    const dz = was.z - s.z;
+    const err = Math.hypot(dx, dy, dz);
+    // prev follows the correction so the render blend between ticks does not jump.
+    const p = this.prev ?? was;
+    this.prev = { ...p, x: p.x - dx, y: p.y - dy, z: p.z - dz };
+    this.state = s;
+    if (err === 0) return;
+    const counted = !touched && !self.synth;
+    if (!counted) this.stats.skippedPropTicks++;
+    if (err >= SNAP_M || self.synth) {
+      this.offX = this.offY = this.offZ = 0;
+      if (counted) this.stats.snaps++;
+    } else {
+      const k = this.decay();
+      this.offX = this.offX * k + dx;
+      this.offY = this.offY * k + dy;
+      this.offZ = this.offZ * k + dz;
+      this.offAt = this.now();
+    }
+    if (counted) {
+      this.stats.corrections++;
+      this.stats.maxErr = Math.max(this.stats.maxErr, err);
+      this.stats.errors.push(err);
+      if (this.stats.errors.length > 2000) this.stats.errors.shift();
+    }
+  }
+
+  private decay(): number {
+    return Math.max(0, 1 - (this.now() - this.offAt) / SMOOTH_MS);
+  }
+
+  /** The state to draw: blended between the last two ticks by alpha, plus what is left of a smoothed correction. */
+  render(alpha: number): PlayerState {
+    const s = this.state!;
+    const p = this.prev ?? s;
+    const k = this.decay();
+    return {
+      ...s,
+      x: p.x + (s.x - p.x) * alpha + this.offX * k,
+      y: p.y + (s.y - p.y) * alpha + this.offY * k,
+      z: p.z + (s.z - p.z) * alpha + this.offZ * k,
+    };
+  }
+}
