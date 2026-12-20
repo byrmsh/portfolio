@@ -246,6 +246,15 @@ export function createArena(deps: ArenaDeps) {
         p.protectUntil = 0;
         return send(200, 'placed\n');
       }
+      if (path === '/test/props') {
+        // Props within n m of player `id`, and what each player holds: browser checks of the grabber.
+        const p = room.players[Number(q.get('id'))];
+        if (!p) return send(400, 'bad id\n');
+        const near = room.props
+          .filter((r) => Math.hypot(r.x - p.state.x, r.z - p.state.z) <= n)
+          .map((r) => ({ id: r.id, kind: r.kind, x: r.x, y: r.y, z: r.z, heldBy: r.heldBy }));
+        return send(200, `${JSON.stringify({ held: p.held, support: p.support, near })}\n`);
+      }
       if (path === '/test/ff') {
         for (let i = 0; i < n; i++) tick();
         return send(200, `${room.tick}\n`);
