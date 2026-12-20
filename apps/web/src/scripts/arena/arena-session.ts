@@ -41,6 +41,7 @@ import { loadSettings, saveSettings, type ArenaSettings } from './settings';
 import { fetchMe, startSignIn } from './signin';
 import { fetchStatus, type ArenaStatus } from './status';
 import { SnapshotBuffer } from './interp';
+import { Sfx } from './audio';
 import { Avatars } from './avatars';
 import { Effects } from './effects';
 import { PickupsView } from './pickups-view';
@@ -94,6 +95,8 @@ export class ArenaSession {
   private pickupsView!: PickupsView;
   private effects!: Effects;
   private viewmodel!: Viewmodel;
+  /** Made on the first play click, the gesture an AudioContext needs. */
+  private sfx: Sfx | null = null;
   private lastSpawnTick = -1;
   private readonly buffer = new SnapshotBuffer();
   private readonly sampled = { players: [] as PlayerView[], props: [] as PropView[] };
@@ -211,6 +214,7 @@ export class ArenaSession {
         this.weapon = slot === 0 ? (this.weapon === 1 ? 2 : 1) : slot;
         this.hud.setWeapon(this.weapon, { charge: 1, holdingKg: null });
         this.viewmodel.setWeapon(this.weapon);
+        this.sfx?.hum(this.weapon === 2 ? 'idle' : 'off');
       },
     });
     const spawn = this.map.spawns[0];
@@ -411,6 +415,7 @@ export class ArenaSession {
         this.settings = { ...this.settings, ...a.settings };
         this.ctrl.settings = this.settings;
         this.hud.setSettings(this.settings);
+        this.sfx?.volume(this.settings.volume, this.settings.muted);
         saveSettings(this.settings);
       }
       return;
@@ -436,6 +441,12 @@ export class ArenaSession {
   /** The play click: pointer lock (the click is the gesture it needs), then play. */
   private async play() {
     this.wantPlay = true;
+    if (!this.sfx) {
+      // Created inside the click; the 40 to 80 ms bake runs after it.
+      const sfx = (this.sfx = Sfx.create(this.disposer.signal));
+      sfx.volume(this.settings.volume, this.settings.muted);
+      void sfx.ready().catch(() => undefined);
+    }
     if (!this.net) return;
     const ok = await this.ctrl.lock();
     if (this.leaving) return;
@@ -533,6 +544,10 @@ export class ArenaSession {
     this.effects.frame(dt);
     this.town.env.update(dt, this.stage.camera);
     this.town.env.props.commit();
+    if (this.sfx) {
+      const cam = this.stage.camera.position;
+      this.sfx.listener(cam, this.ctrl.view.yaw, this.ctrl.view.pitch);
+    }
     this.tags();
     return true;
   }
@@ -555,13 +570,36 @@ export class ArenaSession {
 
   /** Game events this slice acts on; the combat slice adds the rest. */
   private onEvents(m: SnapshotMsg) {
+    const sfx = this.sfx;
     for (const e of m.events) {
-      // The server's spawn yaw: the join snapshot and the next one both carry it.
-      if (e.kind === 'spawn' && e.player === this.you && e.tick > this.lastSpawnTick) {
-        this.lastSpawnTick = e.tick;
-        this.ctrl.view = { yaw: e.yaw, pitch: 0 };
+      const mine = 'player' in e && e.player === this.you;
+      switch (e.kind) {
+        case 'spawn':
+          // The server's spawn yaw: the join snapshot and the next one both carry it.
+          if (mine && e.tick > this.lastSpawnTick) {
+            this.lastSpawnTick = e.tick;
+            this.ctrl.view = { yaw: e.yaw, pitch: 0 };
+          }
+          if (sfx) sfx.play('spawn', mine ? undefined : this.posOf(e.player));
+          break;
+        case 'pickup': {
+          const item = this.map.pickups[e.pickup];
+          if (sfx && item)
+            sfx.play(
+              item.kind === 'health' ? 'pickupHealth' : 'pickupArmour',
+              mine ? undefined : item,
+            );
+          break;
+        }
+        case 'land':
+          if (sfx && mine) sfx.play('land');
+          break;
       }
     }
+  }
+
+  private posOf(id: number): { x: number; y: number; z: number } | undefined {
+    return this.sampled.players.find((p) => p.id === id);
   }
 
   private tags() {
