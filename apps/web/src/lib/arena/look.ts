@@ -31,8 +31,8 @@ export function applyLook(view: View, dx: number, dy: number, s: LookSettings): 
 
 /** Pointer-lock moves are dropped for this long (ms) after the lock is taken or lost. */
 export const LOCK_SETTLE_MS = 80;
-/** A move this large (counts on either axis) or smaller is never a spike. */
-export const SPIKE_MIN = 250;
+/** A move this large (counts on either axis) or smaller is never a spike. Real flicks reach about 400 in the field; the junk Firefox leaks is about 3000. */
+export const SPIKE_MIN = 1000;
 /** A larger move is a spike when it is this many times the recent ones. */
 export const SPIKE_RATIO = 8;
 /**

@@ -65,13 +65,20 @@ describe('LookFilter', () => {
     const f = new LookFilter();
     let t = 0;
     for (let i = 0; i < 20; i++) expect(f.take(4, -2, (t += 8))).toEqual([4, -2]);
-    expect(f.take(-1200, 3, (t += 8))).toBeNull();
-    expect(f.take(0, 900, (t += 8))).toBeNull();
+    expect(f.take(-4000, 3, (t += 8))).toBeNull();
+    expect(f.take(0, 3600, (t += 8))).toBeNull();
     expect(f.take(5, 1, (t += 8))).toEqual([5, 1]);
     expect(f.dropped.spikes).toBe(2);
-    expect(f.dropped.max).toBe(1200);
+    expect(f.dropped.max).toBe(4000);
     // Both point against the last move (4, -2).
     expect(f.dropped.opp).toBe(2);
+  });
+
+  it('keeps an abrupt real flick under SPIKE_MIN at once', () => {
+    const f = new LookFilter();
+    f.take(3, 0, 0);
+    expect(f.take(390, 0, 1)).toEqual([390, 0]);
+    expect(f.dropped.spikes).toBe(0);
   });
 
   it('drops a huge first move after the mouse rested', () => {
@@ -98,22 +105,22 @@ describe('LookFilter', () => {
   it('keeps a flick that starts abruptly, holding its first move one event', () => {
     const f = new LookFilter();
     let t = 0;
-    expect(f.take(3, 0, (t += 6))).toEqual([3, 0]);
-    // 320 counts from near rest: held, not turned yet.
-    expect(f.take(320, 10, (t += 6))).toBeNull();
+    for (let i = 0; i < 10; i++) f.take(100, 0, (t += 6));
+    // 1500 counts over moves of 100: held, not turned yet.
+    expect(f.take(1500, 10, (t += 6))).toBeNull();
     // The next move goes the same way: both turn the view.
-    expect(f.take(380, 8, (t += 6))).toEqual([700, 18]);
+    expect(f.take(1400, 8, (t += 6))).toEqual([2900, 18]);
     expect(
       feed(
         f,
         [
-          [350, 0],
-          [300, 0],
+          [900, 0],
+          [600, 0],
           [120, 0],
         ],
         t,
       ),
-    ).toEqual([770, 0]);
+    ).toEqual([1620, 0]);
     expect(f.dropped.spikes).toBe(0);
     expect(f.dropped.kept).toBe(1);
   });
@@ -121,11 +128,12 @@ describe('LookFilter', () => {
   it('drops a held move the next one does not carry on', () => {
     const f = new LookFilter();
     let t = 0;
-    for (let i = 0; i < 5; i++) f.take(4, 0, (t += 6));
+    for (let i = 0; i < 10; i++) f.take(100, 0, (t += 6));
     // Out and back, as a recentred cursor leaking through would look.
-    expect(f.take(-300, 0, (t += 6))).toBeNull();
+    expect(f.take(-1500, 0, (t += 6))).toBeNull();
     expect(f.take(5, 0, (t += 6))).toEqual([5, 0]);
-    expect(f.take(330, 0, (t += 6))).toBeNull();
+    for (let i = 0; i < 10; i++) f.take(100, 0, (t += 6));
+    expect(f.take(1600, 0, (t += 6))).toBeNull();
     expect(f.take(-6, 0, (t += 6))).toEqual([-6, 0]);
     expect(f.dropped.spikes).toBe(2);
     expect(f.dropped.opp).toBe(1);
@@ -134,9 +142,9 @@ describe('LookFilter', () => {
 
   it('drops a held move whose confirmation comes too late', () => {
     const f = new LookFilter();
-    f.take(3, 0, 0);
-    expect(f.take(300, 0, 6)).toBeNull();
-    expect(f.take(300, 0, 6 + HOLD_MS + 1)).toBeNull();
+    for (let i = 0; i < 10; i++) f.take(100, 0, i * 6);
+    expect(f.take(1500, 0, 60)).toBeNull();
+    expect(f.take(1500, 0, 60 + HOLD_MS + 1)).toBeNull();
     expect(f.dropped.spikes).toBe(1);
   });
 
@@ -161,8 +169,8 @@ describe('LookFilter', () => {
 
   it('drops every move just after the lock changes, and a move held across it', () => {
     const f = new LookFilter();
-    f.take(3, 0, 0);
-    expect(f.take(300, 0, 6)).toBeNull();
+    for (let i = 0; i < 10; i++) f.take(100, 0, i * 6);
+    expect(f.take(1500, 0, 60)).toBeNull();
     f.lockChanged(100);
     expect(f.take(2, 2, 110)).toBeNull();
     expect(f.take(2, 2, 100 + LOCK_SETTLE_MS + 1)).toEqual([2, 2]);
