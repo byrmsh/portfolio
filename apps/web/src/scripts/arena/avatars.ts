@@ -426,7 +426,7 @@ export class Avatars {
         z: v.z,
         air: v.onGround ? 0 : 1,
         duck: v.duck,
-        hold: v.holding ? 1 : 0,
+        hold: v.charging ? 1 : 0,
         swingAt: 0,
         flashAt: 0,
         deadAt: 0,
@@ -473,7 +473,7 @@ export class Avatars {
       from + (to - from) * Math.min(1, dt * rate);
     s.air = ease(s.air, v.onGround ? 0 : 1, 8);
     s.duck = v.duck;
-    s.hold = ease(s.hold, v.holding ? 1 : 0, 10);
+    s.hold = ease(s.hold, v.charging ? 1 : 0, 10);
     if (s.alive && !v.alive && !s.deadAt) this.startDeath(s, this.now);
     if (!s.alive && v.alive) {
       s.deadAt = 0;

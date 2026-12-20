@@ -22,6 +22,7 @@ export interface DeathInfo {
 const ICON: Record<KillWeapon, KillIconKind> = {
   crowbar: 'crowbar',
   prop: 'grabber',
+  gauss: 'grabber',
   fall: 'fall',
   world: 'skull',
 };

@@ -23,6 +23,7 @@ const FADE_MS = 400;
 const ICON: Record<KillWeapon, KillIconKind> = {
   crowbar: 'crowbar',
   prop: 'grabber',
+  gauss: 'grabber',
   fall: 'fall',
   world: 'skull',
 };

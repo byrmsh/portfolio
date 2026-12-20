@@ -4,6 +4,7 @@
 import {
   boxFree,
   buildCollisionWorld,
+  GAUSS_IDLE,
   encodeServer,
   encodeSnapshotShared,
   MATCH,
@@ -64,9 +65,7 @@ export interface PropState {
   awake: boolean;
   /** The tick it last fell asleep; snapshots keep carrying it for 3 ticks after. */
   sleptAt: number;
-  /** Player holding it, or -1. */
-  heldBy: number;
-  /** Player who last punted, launched or dropped it, and when: kill credit for impacts. */
+  /** Player who last knocked it (crowbar or beam), and when: kill credit for impacts. */
   thrower: number;
   thrownTick: number;
   /** The tick it last made an impact sound. */
@@ -133,7 +132,6 @@ export class Room {
       vz: 0,
       awake: false,
       sleptAt: -SLEEP_GRACE_TICKS - 1,
-      heldBy: -1,
       thrower: -1,
       thrownTick: 0,
       soundAt: -1e9,
@@ -229,6 +227,7 @@ export class Room {
     p.armour = 0;
     p.protectUntil = this.tick + MATCH.spawnProtect;
     p.attackReadyTick = 0;
+    p.gauss = GAUSS_IDLE;
     p.lastHitBy = null;
     this.raise({ kind: 'spawn', tick: this.tick, player: p.id, yaw: s.yaw });
   }
@@ -312,21 +311,8 @@ export class Room {
     return p;
   }
 
-  /** Lets go of p's held prop: a drop event unless it was launched (the caller raises the punt). */
-  releaseHeld(p: Player, launched = false): void {
-    if (p.held < 0) return;
-    const prop = this.props[p.held];
-    prop.heldBy = -1;
-    prop.thrower = p.id;
-    prop.thrownTick = this.tick;
-    p.held = -1;
-    p.standTicks = 0;
-    if (!launched) this.raise({ kind: 'drop', tick: this.tick, player: p.id, prop: prop.id });
-  }
-
   leave(p: Player): void {
     if (this.players[p.id] !== p) return;
-    this.releaseHeld(p);
     this.players[p.id] = null;
     this.retained.set(p.gid, { frags: p.frags, deaths: p.deaths, at: this.clock.now() });
     this.broadcast({ type: 'presence', id: p.id, joined: false });
@@ -357,7 +343,7 @@ export class Room {
       protected: p.protectUntil > this.tick,
       onGround: s.onGround,
       weapon: p.weapon,
-      holding: p.held >= 0,
+      charging: p.alive && p.gauss.phase !== 0,
     };
   }
 
@@ -379,7 +365,8 @@ export class Room {
       health: p.health,
       armour: p.armour,
       weapon: p.weapon,
-      held: p.held >= 0 ? this.props[p.held].id : null,
+      gauss: p.gauss,
+      pushed: p.pushed,
       attackReadyTick: p.attackReadyTick & 0xffff,
     };
   }
@@ -406,6 +393,7 @@ export class Room {
     p.synth = false;
     p.needFull = false;
     p.lastSentTick = this.tick;
+    p.pushed = false;
   }
 
   /** A snapshot for one player outside the shared body: the join snapshot, or a catch-up after skips. */

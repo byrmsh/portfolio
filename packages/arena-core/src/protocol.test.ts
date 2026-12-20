@@ -52,7 +52,8 @@ const self = (): SelfState => ({
   health: 87,
   armour: 15,
   weapon: 2,
-  held: 7,
+  gauss: { phase: 1, charge: 290, readyIn: 4 },
+  pushed: true,
   attackReadyTick: 51234,
 });
 
@@ -68,7 +69,7 @@ const player = (id: number): PlayerView => ({
   protected: rand() < 0.2,
   onGround: rand() < 0.7,
   weapon: rand() < 0.5 ? 1 : 2,
-  holding: rand() < 0.3,
+  charging: rand() < 0.3,
 });
 
 const prop = (id: number): PropView => {
@@ -99,8 +100,8 @@ const events = (n: number): GameEvent[] => {
       attacker: 1,
       victim: 2,
       amount: 15,
-      fromYaw: dequantYaw(quantYaw(2) & ~3),
-      weapon: 'crowbar',
+      fromYaw: dequantYaw(quantYaw(2) & ~7),
+      weapon: 'gauss',
     },
     {
       kind: 'kill',
@@ -122,10 +123,19 @@ const events = (n: number): GameEvent[] => {
     },
     { kind: 'spawn', tick: 104, player: 2, yaw: dequantYaw(quantYaw(1)) },
     { kind: 'pickup', tick: 105, player: 4, pickup: 11, amount: 25 },
-    { kind: 'grab', tick: 106, player: 4, prop: 30 },
-    { kind: 'drop', tick: 107, player: 4, prop: 30 },
-    { kind: 'punt', tick: 108, player: 4, prop: 30, launched: true, speed: 16 },
-    { kind: 'dry', tick: 109, player: 5 },
+    {
+      kind: 'beam',
+      tick: 106,
+      player: 4,
+      charged: true,
+      damage: 133,
+      x: dequantPos(quantPos(12.3)),
+      y: dequantPos(quantPos(1.63)),
+      z: dequantPos(quantPos(-40.2)),
+      yaw: dequantYaw(quantYaw(2.5)),
+      pitch: dequantPitch(quantPitch(-1.4)),
+    },
+    { kind: 'overcharge', tick: 107, player: 5 },
     { kind: 'impact', tick: 110, prop: 12, surface: 'wood', speed: 9.5 },
     { kind: 'land', tick: 111, player: 6, damage: 47 },
     { kind: 'quick', tick: 112, player: 7, index: 4 },
@@ -263,7 +273,12 @@ describe('server messages', () => {
     const a = { ...self(), health: 5 };
     const out = patchSnapshot(shared, 77, a, new Uint8Array(2048));
     expect(decodeServer(out)).toEqual({ ...msg, ackSeq: 77, self: a });
-    const b = { ...self(), held: null, alive: false };
+    const b = {
+      ...self(),
+      gauss: { phase: 0 as const, charge: 0, readyIn: 0 },
+      pushed: false,
+      alive: false,
+    };
     expect(decodeServer(patchSnapshot(shared, 78, b, new Uint8Array(shared.length)))).toEqual({
       ...msg,
       ackSeq: 78,

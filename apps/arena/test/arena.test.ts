@@ -1,6 +1,6 @@
 // Integration tests of the walking-boxes server (plan section 5, L1 slice 3).
 
-import { ArenaKeys, Buttons, Close, LIMITS, MATCH } from '@portfolio/arena-core';
+import { ArenaKeys, Buttons, Close, LIMITS, MATCH, PROTOCOL_MINOR } from '@portfolio/arena-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ADMIN, Harness, OPEN_MAP, until } from './bot.ts';
 
@@ -66,7 +66,7 @@ describe('joining', () => {
     h = await Harness.start();
     const a = h.connect();
     await a.opened;
-    a.hello({ minor: 2 });
+    a.hello({ minor: PROTOCOL_MINOR + 1 });
     expect(await a.closedWith()).toBe(Close.Mismatch);
     const b = h.connect();
     await b.opened;
@@ -304,7 +304,12 @@ describe('messages', () => {
     await h.advance(5000);
     await until(() => h.kv.ttl(ArenaKeys.load) > 0, 'arena:load');
     const load = JSON.parse((await h.kv.get(ArenaKeys.load))!);
-    expect(load).toMatchObject({ players: 1, max: 16, minor: 1, mapHash: h.arena.room.hash });
+    expect(load).toMatchObject({
+      players: 1,
+      max: 16,
+      minor: PROTOCOL_MINOR,
+      mapHash: h.arena.room.hash,
+    });
     expect(load.at).toBe(h.clock.now());
   });
 

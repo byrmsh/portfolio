@@ -134,13 +134,6 @@ export class Physics {
     if (spin) b.setAngvel(spin, true);
   }
 
-  /** Holds prop i upright at yaw, spinning none (a held prop keeps its yaw relative to the holder). */
-  setUpright(i: number, yaw: number): void {
-    const b = this.props[i];
-    b.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
-    b.setAngvel({ x: 0, y: 0, z: 0 }, true);
-  }
-
   /** Puts a prop back at rest (tests). */
   place(i: number, x: number, y: number, z: number): void {
     const b = this.props[i];

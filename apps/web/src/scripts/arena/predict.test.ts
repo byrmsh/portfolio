@@ -1,6 +1,7 @@
 import {
   buildCollisionWorld,
   dequantPos,
+  GAUSS_IDLE,
   hullBox,
   MOVE,
   moveCmdOf,
@@ -31,7 +32,8 @@ const self = (state: PlayerState, synth = false): SelfState => ({
   health: 100,
   armour: 0,
   weapon: 1,
-  held: null,
+  gauss: GAUSS_IDLE,
+  pushed: false,
   attackReadyTick: 0,
 });
 
@@ -176,7 +178,7 @@ describe('other players in prediction', () => {
     protected: false,
     onGround: true,
     weapon: 1,
-    holding: false,
+    charging: false,
     ...o,
   });
 

@@ -7,7 +7,6 @@ import {
   impactDamage,
   inCone,
   knockback,
-  launchSpeed,
   pickSpawn,
   pickupGain,
   viewDir,
@@ -16,17 +15,17 @@ import { box, openWorld } from './test-util.ts';
 
 describe('damage', () => {
   it('splits a hit between health and armour', () => {
-    expect(applyDamage({ health: 100, armour: 50 }, 15, 'crowbar')).toEqual({
+    expect(applyDamage({ health: 100, armour: 50 }, 15, 'crowbar')).toMatchObject({
       vitals: { health: 97, armour: 44 },
       healthLost: 3,
       armourLost: 6,
     });
-    expect(applyDamage({ health: 100, armour: 2 }, 15, 'crowbar')).toEqual({
+    expect(applyDamage({ health: 100, armour: 2 }, 15, 'crowbar')).toMatchObject({
       vitals: { health: 89, armour: 0 },
       healthLost: 11,
       armourLost: 2,
     });
-    expect(applyDamage({ health: 100, armour: 0 }, 15, 'crowbar')).toEqual({
+    expect(applyDamage({ health: 100, armour: 0 }, 15, 'crowbar')).toMatchObject({
       vitals: { health: 85, armour: 0 },
       healthLost: 15,
       armourLost: 0,
@@ -59,14 +58,9 @@ describe('damage', () => {
     expect(impactDamage(80, 100)).toBe(80);
   });
 
-  it('computes knockback and launch speeds', () => {
+  it('computes knockback', () => {
     expect(knockback(15, 16)).toBeCloseTo(1.5);
     expect(knockback(60, 30)).toBe(6);
-    expect(launchSpeed(15, false)).toBeCloseTo(16);
-    expect(launchSpeed(25, false)).toBeCloseTo(12.39, 2);
-    expect(launchSpeed(60, false)).toBeCloseTo(8);
-    expect(launchSpeed(1, false)).toBe(20);
-    expect(launchSpeed(15, true)).toBeCloseTo(20);
   });
 });
 

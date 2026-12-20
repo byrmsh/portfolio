@@ -4,7 +4,7 @@ import { rayBox, type Aabb, type CollisionWorld } from './collision.ts';
 import { CROWBAR, FALL, IMPACT, MATCH, PICKUPS, VITALS } from './constants.ts';
 import { clamp, type Vec3 } from './math.ts';
 
-export type DamageKind = 'crowbar' | 'prop' | 'fall' | 'world';
+export type DamageKind = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shock';
 
 export interface Vitals {
   health: number;
@@ -16,7 +16,7 @@ export function applyDamage(
   v: Vitals,
   amount: number,
   kind: DamageKind,
-): { vitals: Vitals; healthLost: number; armourLost: number } {
+): { vitals: Vitals; healthLost: number; armourLost: number; toHealth: number } {
   let toHealth = amount;
   let armourLost = 0;
   if (v.armour > 0 && kind !== 'fall') {
@@ -33,6 +33,8 @@ export function applyDamage(
     vitals: { health: v.health - healthLost, armour: v.armour - armourLost },
     healthLost,
     armourLost,
+    /** The post-armour amount before the health clamp (the gauss push uses it). */
+    toHealth: Math.max(0, Math.round(toHealth)),
   };
 }
 
@@ -54,11 +56,6 @@ export function impactDamage(mass: number, relSpeed: number): number {
 /** min(0.5·m·v/80, 6) m/s. */
 export function knockback(mass: number, relSpeed: number): number {
   return Math.min((0.5 * mass * Math.max(0, relSpeed)) / IMPACT.playerMass, IMPACT.knockbackMax);
-}
-
-/** clamp(16·sqrt(15/m), 7, 20) m/s, × 1.25 if held. */
-export function launchSpeed(mass: number, held: boolean): number {
-  return clamp(16 * Math.sqrt(15 / mass), 7, 20) * (held ? 1.25 : 1);
 }
 
 export function inCone(

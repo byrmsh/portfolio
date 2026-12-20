@@ -162,7 +162,7 @@ const view = (id: number, x: number, z: number, o: Partial<PlayerView> = {}): Pl
   protected: false,
   onGround: true,
   weapon: 1,
-  holding: false,
+  charging: false,
   ...o,
 });
 
@@ -274,7 +274,7 @@ if (set === 'lineup') {
     views.push(view(1, x0 + gap, 0, { duck: 1, onGround: true }));
     views.push(view(2, x0 + 2 * gap, 0, { y: 0.55, onGround: false }));
     views.push(view(3, x0 + 3 * gap, 0));
-    views.push(view(4, x0 + 4 * gap, 0, { weapon: 2, holding: true, pitch: -0.1 }));
+    views.push(view(4, x0 + 4 * gap, 0, { weapon: 2, charging: true, pitch: -0.1 }));
     // Death: dies at 0.2 s of every 7 s cycle, back up at 6.5 s.
     const cycle = Math.floor(t / 7);
     const ct = t - cycle * 7;
@@ -377,7 +377,7 @@ if (set === 'lineup') {
         view(i, Math.cos(a) * r, Math.sin(a) * r, {
           yaw: -a,
           weapon: i % 2 ? 2 : 1,
-          holding: i % 4 === 1,
+          charging: i % 4 === 1,
           duck: i % 5 === 0 ? 1 : 0,
         }),
       );

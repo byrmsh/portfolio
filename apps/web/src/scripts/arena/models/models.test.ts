@@ -92,7 +92,7 @@ const view = (over: Partial<PlayerView> = {}): PlayerView => ({
   protected: false,
   onGround: true,
   weapon: 1,
-  holding: false,
+  charging: false,
   ...over,
 });
 

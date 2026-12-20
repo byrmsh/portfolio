@@ -5,7 +5,7 @@
 
 export const PROTOCOL = 'arena.v1';
 /** Bump on any wire or gameplay change the other side must match. */
-export const PROTOCOL_MINOR = 1;
+export const PROTOCOL_MINOR = 2;
 export const TICK_HZ = 30;
 export const TICK_DT = 1 / 30;
 export const SNAPSHOT_EVERY = 1;
@@ -36,8 +36,6 @@ export const MOVE = {
   walkFactor: 0.4, // tune
   bhopCap: 13.8,
   bhopCut: 9.0,
-  /** Holding a prop of 50 kg or more. */
-  heavyPropSpeedFactor: 0.75,
   groundProbe: 0.05,
   maxClips: 4,
 } as const;
@@ -64,26 +62,57 @@ export const CROWBAR = {
   propImpulse: 3,
 } as const;
 
-export const GRABBER = {
-  puntRange: 5,
-  puntConeDeg: 6,
-  grabRange: 3,
-  grabConeDeg: 10,
-  pullRange: 12,
-  pullSpeed: 8,
-  cooldown: 15,
-  dryCooldown: 8,
-  maxMass: 80,
-  holdGap: 0.6,
-  holdDrop: 0.2,
-  holdOmega: 14,
-  holdLagDrop: 1.5,
-  puntSpin: 4,
-  heldLaunchFactor: 1.25,
-  /** A held prop that has carried its holder this long is dropped (Revision 3 prop flying). */
-  standDropMs: 500,
-  /** Alt with nothing to grab or pull waits this long (ticks). */
-  altDryCooldown: 3,
+/**
+ * The gauss gun, after HL1 deathmatch (HLSDK dlls/gauss.cpp, multiplayer branch; one HL unit
+ * is 0.0254 m). Ammo is infinite, so these timers are the only rate limit. Every timer counts
+ * consumed inputs: the server times the charge itself and the client predicts it exactly.
+ */
+export const GAUSS = {
+  primaryDamage: 20,
+  /** Inputs from a primary shot to the next action (0.2 s). */
+  primaryRefire: 6,
+  /** The spin-up: a release before this many charging inputs fires on this one (0.5 s). */
+  chargeMin: 15,
+  /** Full charge (1.5 s in multiplayer). */
+  chargeFull: 45,
+  chargedMaxDamage: 200,
+  /** Charging inputs at which the gun zaps its holder instead of firing (10 s). */
+  overcharge: 300,
+  overchargeDamage: 50,
+  /** Inputs locked after an overcharge (1 s). */
+  overchargeLockout: 30,
+  /** Inputs locked after switching away mid-charge (0.5 s). */
+  holsterLockout: 15,
+  /** Inputs locked after a charged shot; HL has none. */
+  chargedCooldown: 0,
+  /** 8192 units. */
+  range: 208.1,
+  maxHits: 10,
+  /** The beam goes on while its damage is above this. */
+  minDamage: 10,
+  /** Reflect when n = -dot(normal, dir) is below this (more than 60 degrees off the normal). */
+  reflectBelow: 0.5,
+  /** 8 units: the restart past a reflection, and the inset of a punch. */
+  restart: 0.2032,
+  /** 1 unit: the step past a player hit or a punch exit. */
+  nudge: 0.0254,
+  /** Damage a punch loses per metre of wall (1 per unit). */
+  punchPerMetre: 39.37,
+  /** Blast radius per point of blast damage: 2.5 units at a reflection, 1.75 at a punch exit. */
+  reflectBlastRadius: 0.0635,
+  exitBlastRadius: 0.04445,
+  /** 5 units/s per point: the shooter's charged push and every victim's damage push. */
+  pushPerDamage: 0.127,
+  /** 1000 units/s: the cap on one victim push. */
+  victimPushMax: 25.4,
+  /** 10 units: victims are pushed away from this far below the shooter's hull centre. */
+  inflictorDrop: 0.254,
+  /** A push leaving more upward speed than this lifts the player off the ground (180 units/s). */
+  airborneVy: 4.572,
+  /** Players are hit by the beam swept as a sphere of this radius (tune). */
+  playerRadius: 0.05,
+  /** A prop the beam hits gains this many m/s per point of damage, times 15 kg / its mass (design). */
+  propPush: 0.05,
 } as const;
 
 export const PROPS = {
@@ -166,5 +195,5 @@ export const Buttons = {
 } as const;
 /** Every defined button bit; anything else in an INPUT is a protocol error. */
 export const BUTTONS_MASK = 127;
-export const Weapon = { Crowbar: 1, Grabber: 2 } as const;
+export const Weapon = { Crowbar: 1, Gauss: 2 } as const;
 export type WeaponSlot = 1 | 2;

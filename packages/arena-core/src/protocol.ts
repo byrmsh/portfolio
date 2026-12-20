@@ -3,6 +3,7 @@
 
 import type { WeaponSlot } from './constants.ts';
 import type { PlayerState } from './movement.ts';
+import type { GaussState } from './gauss.ts';
 import { BUTTONS_MASK } from './constants.ts';
 import { clamp } from './math.ts';
 
@@ -83,7 +84,10 @@ export interface SelfState {
   health: number;
   armour: number;
   weapon: WeaponSlot;
-  held: number | null;
+  /** The gauss gun's charge state, so the predictor replays it exactly. */
+  gauss: GaussState;
+  /** The server changed this player's velocity from outside their own inputs (a beam, a blast, a prop) since the last snapshot. */
+  pushed: boolean;
   /** Low 16 bits of the tick at which the next attack is allowed. */
   attackReadyTick: number;
 }
@@ -101,7 +105,8 @@ export interface PlayerView {
   protected: boolean;
   onGround: boolean;
   weapon: WeaponSlot;
-  holding: boolean;
+  /** Charging the gauss gun. */
+  charging: boolean;
 }
 
 export interface PropView {
@@ -113,7 +118,7 @@ export interface PropView {
   q: [number, number, number, number];
 }
 
-export type KillWeapon = 'crowbar' | 'prop' | 'fall' | 'world';
+export type KillWeapon = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss';
 
 export type GameEvent =
   | { kind: 'swing'; tick: number; player: number; result: 'miss' | 'player' | 'prop' | 'world' }
@@ -137,9 +142,21 @@ export type GameEvent =
     }
   | { kind: 'spawn'; tick: number; player: number; yaw: number }
   | { kind: 'pickup'; tick: number; player: number; pickup: number; amount: number }
-  | { kind: 'grab' | 'drop'; tick: number; player: number; prop: number }
-  | { kind: 'punt'; tick: number; player: number; prop: number; launched: boolean; speed: number }
-  | { kind: 'dry'; tick: number; player: number }
+  | {
+      kind: 'beam';
+      tick: number;
+      player: number;
+      charged: boolean;
+      /** Rounded, 0 to 200. */
+      damage: number;
+      /** The eye the beam left from, and its aim. */
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      pitch: number;
+    }
+  | { kind: 'overcharge'; tick: number; player: number }
   | {
       kind: 'impact';
       tick: number;
@@ -355,7 +372,7 @@ export function unpackQuat(v: number, out: [number, number, number, number]): vo
 }
 
 const RESULTS = ['miss', 'player', 'prop', 'world'] as const;
-const WEAPONS = ['crowbar', 'prop', 'fall', 'world'] as const;
+const WEAPONS = ['crowbar', 'prop', 'fall', 'world', 'gauss'] as const;
 const SURFACES = ['metal', 'wood', 'stone', 'flesh'] as const;
 /** Event kind codes on the wire. */
 export const EventCode = {
@@ -364,17 +381,14 @@ export const EventCode = {
   kill: 3,
   spawn: 4,
   pickup: 5,
-  grab: 6,
-  drop: 7,
-  punt: 8,
-  dry: 9,
+  beam: 6,
+  overcharge: 7,
   impact: 10,
   land: 11,
   quick: 12,
 } as const;
 /** Player byte meaning "nobody" (a world or fall kill). */
 export const NO_PLAYER = 255;
-const NONE_PROP = 255;
 
 const u8c = (v: number) => clamp(Math.round(v), 0, 255);
 const pick = <T>(list: readonly T[], i: number, what: string): T => {
@@ -489,7 +503,7 @@ function writeEvent(w: Writer, e: GameEvent): void {
       a = e.attacker;
       b = e.victim;
       c = u8c(e.amount);
-      d = (WEAPONS.indexOf(e.weapon) << 14) | (quantYaw(e.fromYaw) >>> 2);
+      d = (WEAPONS.indexOf(e.weapon) << 13) | (quantYaw(e.fromYaw) >>> 3);
       break;
     case 'kill':
       a = e.killer ?? NO_PLAYER;
@@ -506,18 +520,13 @@ function writeEvent(w: Writer, e: GameEvent): void {
       b = e.pickup;
       c = u8c(e.amount);
       break;
-    case 'grab':
-    case 'drop':
+    case 'beam':
       a = e.player;
-      b = e.prop;
+      b = e.charged ? 1 : 0;
+      c = u8c(e.damage);
+      d = quantYaw(e.yaw);
       break;
-    case 'punt':
-      a = e.player;
-      b = e.prop;
-      c = u8c(e.speed * 10);
-      d = e.launched ? 1 : 0;
-      break;
-    case 'dry':
+    case 'overcharge':
       a = e.player;
       break;
     case 'impact':
@@ -540,6 +549,12 @@ function writeEvent(w: Writer, e: GameEvent): void {
   w.u8(b);
   w.u8(c);
   w.u16(d);
+  if (e.kind === 'beam') {
+    w.i16(quantPos(e.x));
+    w.i16(quantPos(e.y));
+    w.i16(quantPos(e.z));
+    w.i16(quantPitch(e.pitch));
+  }
 }
 
 function readEvent(r: Reader): GameEvent {
@@ -559,8 +574,8 @@ function readEvent(r: Reader): GameEvent {
         attacker: a,
         victim: b,
         amount: c,
-        fromYaw: dequantYaw((d & 0x3fff) << 2),
-        weapon: WEAPONS[d >>> 14],
+        fromYaw: dequantYaw((d & 0x1fff) << 3),
+        weapon: pick(WEAPONS, d >>> 13, 'hit weapon'),
       };
     case EventCode.kill:
       return {
@@ -576,14 +591,26 @@ function readEvent(r: Reader): GameEvent {
       return { kind: 'spawn', tick, player: a, yaw: dequantYaw(d) };
     case EventCode.pickup:
       return { kind: 'pickup', tick, player: a, pickup: b, amount: c };
-    case EventCode.grab:
-      return { kind: 'grab', tick, player: a, prop: b };
-    case EventCode.drop:
-      return { kind: 'drop', tick, player: a, prop: b };
-    case EventCode.punt:
-      return { kind: 'punt', tick, player: a, prop: b, launched: (d & 1) !== 0, speed: c / 10 };
-    case EventCode.dry:
-      return { kind: 'dry', tick, player: a };
+    case EventCode.beam: {
+      const x = dequantPos(r.i16());
+      const y = dequantPos(r.i16());
+      const z = dequantPos(r.i16());
+      const pitch = dequantPitch(r.i16());
+      return {
+        kind: 'beam',
+        tick,
+        player: a,
+        charged: (b & 1) !== 0,
+        damage: c,
+        x,
+        y,
+        z,
+        yaw: dequantYaw(d),
+        pitch,
+      };
+    }
+    case EventCode.overcharge:
+      return { kind: 'overcharge', tick, player: a };
     case EventCode.impact:
       return {
         kind: 'impact',
@@ -604,7 +631,7 @@ function readEvent(r: Reader): GameEvent {
 /** Byte offsets inside an encoded snapshot. */
 export const SNAPSHOT_ACK_AT = 5;
 export const SNAPSHOT_SELF_AT = 8;
-export const SNAPSHOT_SELF_BYTES = 32;
+export const SNAPSHOT_SELF_BYTES = 36;
 
 function writeSelf(view: DataView, at: number, s: SelfState): void {
   const st = s.state;
@@ -616,15 +643,18 @@ function writeSelf(view: DataView, at: number, s: SelfState): void {
     (st.ducked ? 4 : 0) |
     (st.jumpHeld ? 8 : 0) |
     (s.protected ? 16 : 0) |
-    (s.held !== null ? 32 : 0) |
+    (s.pushed ? 32 : 0) |
     (s.synth ? 64 : 0);
   view.setUint8(at + 24, flags);
   view.setUint8(at + 25, u8c(st.duckTicks));
   view.setUint8(at + 26, u8c(s.health));
   view.setUint8(at + 27, u8c(s.armour));
   view.setUint8(at + 28, s.weapon);
-  view.setUint8(at + 29, s.held ?? NONE_PROP);
+  view.setUint8(at + 29, s.gauss.phase);
   view.setUint16(at + 30, s.attackReadyTick & 0xffff, true);
+  view.setUint16(at + 32, clamp(s.gauss.charge, 0, 0xffff), true);
+  view.setUint8(at + 34, u8c(s.gauss.readyIn));
+  view.setUint8(at + 35, 0);
 }
 
 function readSelf(r: Reader): SelfState {
@@ -640,8 +670,12 @@ function readSelf(r: Reader): SelfState {
   const armour = r.u8();
   const weapon = r.u8();
   if (weapon !== 1 && weapon !== 2) throw new ProtocolError('bad weapon');
-  const held = r.u8();
+  const phase = r.u8();
+  if (phase > 2) throw new ProtocolError('bad gauss phase');
   const attackReadyTick = r.u16();
+  const charge = r.u16();
+  const readyIn = r.u8();
+  r.u8();
   return {
     state: {
       x,
@@ -661,7 +695,8 @@ function readSelf(r: Reader): SelfState {
     health,
     armour,
     weapon,
-    held: held === NONE_PROP ? null : held,
+    gauss: { phase: phase as 0 | 1 | 2, charge, readyIn },
+    pushed: (flags & 32) !== 0,
     attackReadyTick,
   };
 }
@@ -692,7 +727,7 @@ export function encodeSnapshotShared(
         (p.protected ? 2 : 0) |
         (p.onGround ? 4 : 0) |
         (p.weapon === 2 ? 8 : 0) |
-        (p.holding ? 16 : 0),
+        (p.charging ? 16 : 0),
     );
   }
   w.u8(msg.props.length);
@@ -820,7 +855,7 @@ export function decodeServer(buf: ArrayBuffer | Uint8Array): ServerMsg {
           protected: (f & 2) !== 0,
           onGround: (f & 4) !== 0,
           weapon: f & 8 ? 2 : 1,
-          holding: (f & 16) !== 0,
+          charging: (f & 16) !== 0,
         });
       }
       const props: PropView[] = [];

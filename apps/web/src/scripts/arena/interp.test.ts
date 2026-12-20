@@ -14,7 +14,7 @@ const view = (id: number, x: number, o: Partial<PlayerView> = {}): PlayerView =>
   protected: false,
   onGround: true,
   weapon: 1,
-  holding: false,
+  charging: false,
   ...o,
 });
 

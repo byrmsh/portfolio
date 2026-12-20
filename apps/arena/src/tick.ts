@@ -5,14 +5,12 @@ import {
   Close,
   LIMITS,
   moveCmdOf,
-  MOVE,
-  PROPS,
   roundState,
   stepPlayer,
   type InputMsg,
 } from '@portfolio/arena-core';
 import { afterMoves, attack, landed, recordHistory } from './combat.ts';
-import { propStep } from './grabber.ts';
+import { propStep } from './props.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -22,22 +20,19 @@ export interface TickLimits {
 }
 
 /** Tick step 2 for one input: view, weapon and movement against statics, prop boxes and the other living players where they stand now. */
-export function simulate(room: Room, p: Player, input: InputMsg): void {
+export function simulate(room: Room, p: Player, input: InputMsg, neutral = false): void {
   p.yaw = input.yaw;
   p.pitch = input.pitch;
   p.weapon = input.weapon;
-  // Switching to the crowbar lets go of the held prop.
-  if (p.weapon !== 2) room.releaseHeld(p);
   if (!p.alive) {
     p.prevButtons = input.buttons;
     return;
   }
-  const heavy = p.held >= 0 && PROPS[room.props[p.held].kind].mass >= 50;
-  const cmd = moveCmdOf(input, heavy ? MOVE.heavyPropSpeedFactor : 1);
+  const cmd = moveCmdOf(input);
   const r = stepPlayer(p.state, cmd, room.world, room.solidsFor(p));
   p.state = roundState(r.state);
   landed(room, p, r.landingSpeed);
-  attack(room, p, input);
+  attack(room, p, input, neutral);
   p.prevButtons = input.buttons;
 }
 
@@ -78,7 +73,7 @@ export function runTick(room: Room, limits: TickLimits): void {
     if (!p.conn) botInput(room, p);
     const { inputs, neutral } = p.takeInputs();
     for (const input of inputs) {
-      simulate(room, p, input);
+      simulate(room, p, input, neutral);
       if (!neutral) p.ackSeq = input.seq;
     }
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);

@@ -1,28 +1,35 @@
-// Combat on the server (plan section 2.3, steps 2, 4 and 5): the crowbar with
-// lag compensation, damage and armour, falls, deaths and frags, respawns,
+// Combat on the server (plan section 2.3, steps 2, 4 and 5): the crowbar and the
+// gauss gun with lag compensation, damage and armour, falls, deaths and frags, respawns,
 // spawn protection and pickups.
 
 import {
   applyDamage,
+  applyRecoil,
+  blastTargets,
   Buttons,
   CROWBAR,
   crowbarTrace,
   eyeHeight,
   fallDamage,
+  GAUSS,
+  gaussInput,
   LIMITS,
   MATCH,
   PICKUPS,
   pickupGain,
   PROPS,
   playerBox,
+  pushPlayer,
+  traceGauss,
+  victimPush,
   viewDir,
   type Aabb,
   type DamageKind,
   type InputMsg,
   type KillWeapon,
   type Target,
+  type Vec3,
 } from '@portfolio/arena-core';
-import { grabberAttack } from './grabber.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -55,15 +62,20 @@ export function rewindTick(room: Room, viewTick: number): number {
   return Math.min(room.tick, Math.max(room.tick - LIMITS.lagCompTicks, viewTick));
 }
 
-/** Tick step 2, attacks: a crowbar swing when Fire is held and the cooldown has run out. */
-export function attack(room: Room, p: Player, input: InputMsg): void {
+/** Tick step 2, attacks: the gauss gun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
+export function attack(room: Room, p: Player, input: InputMsg, neutral = false): void {
   if (!p.alive) return;
+  // The gun's timers count inputs; a holstered gun still runs down its lockout.
+  const step = gaussInput(p.gauss, input.buttons, input.weapon, neutral);
+  p.gauss = step.next;
+  if (step.overcharge) {
+    room.raise({ kind: 'overcharge', tick: room.tick, player: p.id });
+    damage(room, p, GAUSS.overchargeDamage, 'shock', null);
+  }
+  if (step.fire) gaussFire(room, p, input, step.fire.damage, step.fire.charged);
+  if (p.weapon === 2) return;
   // Firing gives up spawn protection.
   if (input.buttons & Buttons.Fire) p.protectUntil = 0;
-  if (p.weapon === 2) {
-    grabberAttack(room, p, input);
-    return;
-  }
   if (!(input.buttons & Buttons.Fire) || room.tick < p.attackReadyTick) return;
   const s = p.state;
   const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
@@ -85,7 +97,7 @@ export function attack(room: Room, p: Player, input: InputMsg): void {
     // A knock along the swing, smaller for heavier props.
     const i = room.props.findIndex((q) => q.id === hit.id);
     const prop = room.props[i];
-    if (prop && prop.heldBy < 0) {
+    if (prop) {
       const k = (CROWBAR.propImpulse * PROPS.bin.mass) / PROPS[prop.kind].mass;
       const v = room.physics.velocity(i);
       room.physics.setVelocity(i, { x: v.x + dir.x * k, y: v.y + dir.y * k, z: v.z + dir.z * k });
@@ -93,6 +105,92 @@ export function attack(room: Room, p: Player, input: InputMsg): void {
       prop.thrownTick = room.tick;
     }
   }
+}
+
+/** One gauss shot: the shooter's recoil, then the beam through rewound players, its blasts and the props it strikes. */
+function gaussFire(room: Room, p: Player, input: InputMsg, amount: number, charged: boolean): void {
+  p.protectUntil = 0;
+  const s = p.state;
+  const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
+  const dir = viewDir(p.yaw, p.pitch);
+  const props: Target[] = room.props.map((q, i) => ({ id: q.id, box: room.propBoxes[i] }));
+  const players = rewound(room, rewindTick(room, input.viewTick), p);
+  const shooter = { id: p.id, box: playerBox(s) };
+  const t = traceGauss({
+    world: room.world,
+    props,
+    players,
+    shooter,
+    origin: eye,
+    dir,
+    damage: amount,
+    charged,
+  });
+  room.raise({
+    kind: 'beam',
+    tick: room.tick,
+    player: p.id,
+    charged,
+    damage: amount,
+    x: eye.x,
+    y: eye.y,
+    z: eye.z,
+    yaw: p.yaw,
+    pitch: p.pitch,
+  });
+  // HL multiplayer: only the charged shot pushes the shooter, along the reverse of the aim.
+  if (charged) {
+    p.state = applyRecoil(p.state, p.yaw, p.pitch, amount);
+    p.pushed = true;
+  }
+  const centre = boxCentre(shooter.box);
+  const pushFrom = { x: centre.x, y: centre.y - GAUSS.inflictorDrop, z: centre.z };
+  for (const h of t.hits) {
+    const victim = room.players[h.id];
+    if (victim) hurt(room, victim, h.damage, 'gauss', p, pushFrom);
+  }
+  // Blasts reach everyone alive, the shooter too, at their current boxes.
+  const alive: Target[] = [];
+  for (const q of room.each()) if (q.alive) alive.push({ id: q.id, box: playerBox(q.state) });
+  for (const b of t.blasts)
+    for (const h of blastTargets(room.world, props, alive, b.at, b.damage, b.radius)) {
+      const victim = room.players[h.id];
+      if (victim) hurt(room, victim, h.damage, 'gauss', p, b.at);
+    }
+  for (const h of t.propHits) {
+    const i = room.props.findIndex((q) => q.id === h.id);
+    const prop = room.props[i];
+    if (!prop) continue;
+    const k = (h.damage * GAUSS.propPush * PROPS.bin.mass) / PROPS[prop.kind].mass;
+    const v = room.physics.velocity(i);
+    room.physics.setVelocity(i, {
+      x: v.x + h.dir.x * k,
+      y: v.y + h.dir.y * k,
+      z: v.z + h.dir.z * k,
+    });
+    prop.thrower = p.id;
+    prop.thrownTick = room.tick;
+  }
+}
+
+function boxCentre(b: Aabb): Vec3 {
+  return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, z: (b.minZ + b.maxZ) / 2 };
+}
+
+/** Damage with HL's knockback: 0.127 m/s per point that reached health, away from `from`. */
+function hurt(
+  room: Room,
+  victim: Player,
+  amount: number,
+  kind: DamageKind,
+  attacker: Player,
+  from: Vec3,
+): void {
+  const toHealth = damage(room, victim, amount, kind, attacker);
+  if (toHealth <= 0 || !victim.alive) return;
+  const v = victimPush(boxCentre(playerBox(victim.state)), from, toHealth);
+  victim.state = pushPlayer(victim.state, v.x, v.y, v.z);
+  victim.pushed = true;
 }
 
 /** Tick step 2, after the move: fall damage and the land event. */
@@ -112,17 +210,19 @@ const WEAPON_OF: Record<DamageKind, KillWeapon> = {
   prop: 'prop',
   fall: 'fall',
   world: 'world',
+  gauss: 'gauss',
+  shock: 'world',
 };
 
-/** Applies damage unless the victim is protected; kills at 0 health. */
+/** Applies damage unless the victim is protected; kills at 0 health. Returns the damage that reached health, before the clamp at 0. */
 export function damage(
   room: Room,
   victim: Player,
   amount: number,
   kind: DamageKind,
   attacker: Player | null,
-): void {
-  if (!victim.alive || victim.protectUntil > room.tick) return;
+): number {
+  if (!victim.alive || victim.protectUntil > room.tick) return 0;
   const r = applyDamage({ health: victim.health, armour: victim.armour }, amount, kind);
   victim.health = r.vitals.health;
   victim.armour = r.vitals.armour;
@@ -141,6 +241,7 @@ export function damage(
     weapon: WEAPON_OF[kind],
   });
   if (victim.health <= 0) kill(room, victim, kind, attacker);
+  return r.toHealth;
 }
 
 function kill(room: Room, victim: Player, kind: DamageKind, attacker: Player | null): void {
@@ -152,7 +253,6 @@ function kill(room: Room, victim: Player, kind: DamageKind, attacker: Player | n
     room.tick - victim.lastHitTick <= MATCH.killCreditTicks
   )
     killer = room.players[victim.lastHitBy] ?? null;
-  room.releaseHeld(victim);
   victim.alive = false;
   victim.health = 0;
   victim.diedAt = room.tick;
