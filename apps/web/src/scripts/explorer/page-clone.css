@@ -1,0 +1,36 @@
+/* The page copy in the street minimap (page-clone.ts): the page's own
+   background (the fixed layer behind body, body::before) painted on the copy,
+   which a transform scales and moves. */
+
+.page-clone {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: layout paint;
+  background-color: var(--page-bg);
+  background-image:
+    radial-gradient(circle at top left, var(--radial-accent-color), transparent 40%),
+    linear-gradient(var(--grid-line-color) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line-color) 1px, transparent 1px);
+  background-size:
+    auto,
+    40px 40px,
+    40px 40px;
+}
+
+.page-clone__body {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Still: nothing animates in the copy. */
+.page-clone *,
+.page-clone *::before,
+.page-clone *::after {
+  animation: none !important;
+  transition: none !important;
+}

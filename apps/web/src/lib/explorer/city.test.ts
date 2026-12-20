@@ -17,6 +17,7 @@ import {
   headingTo,
   nearestNode,
   nearestNodeOnPage,
+  pagePoint,
   shortestPath,
   walkToward,
 } from './streets';
@@ -189,6 +190,15 @@ describe('page coordinates of the streets', () => {
         expect(inside).toBe(false);
       }
     }
+  });
+
+  it('maps a ground point to the page along its street', () => {
+    const [a, b] = edgesOf(plan.graph)[0];
+    const [p, q] = [plan.graph.nodes[a], plan.graph.nodes[b]];
+    expect(pagePoint(plan.graph, p.x, p.z)).toEqual({ px: p.px, py: p.py });
+    const mid = pagePoint(plan.graph, (p.x + q.x) / 2, (p.z + q.z) / 2);
+    expect(mid.px).toBeCloseTo((p.px + q.px) / 2);
+    expect(mid.py).toBeCloseTo((p.py + q.py) / 2);
   });
 
   it('snaps a drop on a card to the street in front of it', () => {

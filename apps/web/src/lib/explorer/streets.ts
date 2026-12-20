@@ -408,3 +408,50 @@ export function routeLength(graph: StreetGraph, path: number[] | null): number {
   }
   return length;
 }
+
+/**
+ * The page point (document px) for a ground position: projected onto the
+ * nearest street edge and interpolated between the page points of its two
+ * checkpoints, so a visitor gliding along a street moves smoothly across the
+ * page too.
+ */
+export function pagePoint(graph: StreetGraph, x: number, z: number): { px: number; py: number } {
+  let best: { px: number; py: number } | null = null;
+  let bestD = Infinity;
+  for (const [a, b] of edgesOf(graph)) {
+    const p = graph.nodes[a];
+    const q = graph.nodes[b];
+    const dx = q.x - p.x;
+    const dz = q.z - p.z;
+    const len2 = dx * dx + dz * dz;
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - p.x) * dx + (z - p.z) * dz) / len2)) : 0;
+    const d = Math.hypot(p.x + dx * t - x, p.z + dz * t - z);
+    if (d < bestD) {
+      bestD = d;
+      best = { px: p.px + (q.px - p.px) * t, py: p.py + (q.py - p.py) * t };
+    }
+  }
+  if (best) return best;
+  const n = graph.nodes[nearestNode(graph, x, z)];
+  return n ? { px: n.px, py: n.py } : { px: 0, py: 0 };
+}
+
+/** Within this many px of the same page border, an edge counts as running along it. */
+const BORDER_PX = 6;
+
+/**
+ * The street edges to draw over a page `width` x `height` px: all but those
+ * running along a page border, which would only trace the page's outline.
+ */
+export function pageEdges(graph: StreetGraph, width: number, height: number): [number, number][] {
+  return edgesOf(graph).filter(([a, b]) => {
+    const [p, q] = [graph.nodes[a], graph.nodes[b]];
+    const both = (test: (n: StreetNode) => boolean) => test(p) && test(q);
+    return !(
+      both((n) => n.px <= BORDER_PX) ||
+      both((n) => n.px >= width - BORDER_PX) ||
+      both((n) => n.py <= BORDER_PX) ||
+      both((n) => n.py >= height - BORDER_PX)
+    );
+  });
+}

@@ -15,6 +15,11 @@ export interface InsetMapOptions {
   corner: 'bottom-left' | 'bottom-right';
   /** Accessible name of the map. */
   label: string;
+  /**
+   * Shown under the canvas, which is transparent wherever draw() leaves it
+   * clear (the street map puts a copy of the page here and moves it itself).
+   */
+  backdrop?: HTMLElement;
   /** Draws the map into a context already scaled to CSS px. */
   draw(ctx: CanvasRenderingContext2D, width: number, height: number, view: InsetMapView): void;
   /** A point picked on the grown map, in CSS px from the map's top left. */
@@ -55,6 +60,7 @@ export class InsetMap {
     root.setAttribute('data-explorer-ui', '');
     this.canvas = document.createElement('canvas');
     this.canvas.setAttribute('aria-hidden', 'true');
+    if (o.backdrop) root.append(o.backdrop);
     root.append(this.canvas);
     parent.append(root);
     this.root = root;

@@ -7,7 +7,7 @@
 // very top, say) are left out, and so are their checkpoints as drop targets.
 // A fixed full-viewport SVG whose street layer is shifted by the scroll.
 
-import { edgesOf } from '../../lib/explorer/streets';
+import { pageEdges } from '../../lib/explorer/streets';
 import type { StreetGraph } from '../../lib/explorer/types';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -20,9 +20,6 @@ function el<K extends keyof SVGElementTagNameMap>(
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   return node;
 }
-
-/** Within this many px of the same page border, an edge counts as running along it. */
-const BORDER_PX = 6;
 
 const pathOf = (graph: StreetGraph, edges: [number, number][]) =>
   edges
@@ -46,19 +43,11 @@ export class DropOverlay {
     this.root = el('svg', { class: 'explorer-drop', 'aria-hidden': 'true' });
     this.root.setAttribute('data-explorer-ui', '');
     this.page = el('g');
-    const w = document.documentElement.scrollWidth;
-    const h = document.documentElement.scrollHeight;
-    const along = (a: number, b: number) => {
-      const [p, q] = [graph.nodes[a], graph.nodes[b]];
-      const both = (test: (n: { px: number; py: number }) => boolean) => test(p) && test(q);
-      return (
-        both((n) => n.px <= BORDER_PX) ||
-        both((n) => n.px >= w - BORDER_PX) ||
-        both((n) => n.py <= BORDER_PX) ||
-        both((n) => n.py >= h - BORDER_PX)
-      );
-    };
-    this.edges = edgesOf(graph).filter(([a, b]) => !along(a, b));
+    this.edges = pageEdges(
+      graph,
+      document.documentElement.scrollWidth,
+      document.documentElement.scrollHeight,
+    );
     this.targets = new Set(this.edges.flat());
     this.marker = el('g', { class: 'explorer-drop__marker' });
     this.marker.append(
