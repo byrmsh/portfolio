@@ -39,7 +39,7 @@ export interface Palette {
 const day: Omit<Palette, 'accent'> = {
   dusk: false,
   sky: { zenith: '#7eaee0', horizon: '#e9eef2', glow: '#fff4dc' },
-  fog: { color: '#e4eaef', near: 50, far: 380 },
+  fog: { color: '#e4eaef', near: 38, far: 330 },
   hemi: { sky: '#eaf1f8', ground: '#a4ad96', intensity: 1.55 },
   sun: { color: '#fff1dc', intensity: 2.5, direction: [-0.52, 0.7, 0.49] },
   asphalt: '#4d4d55',
@@ -66,7 +66,7 @@ const dusk: Omit<Palette, 'accent'> = {
   dusk: true,
   // Blue hour rather than pitch black: the street stays legible and windows glow.
   sky: { zenith: '#0b1430', horizon: '#2a3552', glow: '#3a4670' },
-  fog: { color: '#262f47', near: 45, far: 320 },
+  fog: { color: '#262f47', near: 36, far: 290 },
   hemi: { sky: '#b6bac8', ground: '#3e423a', intensity: 2.6 },
   sun: { color: '#d6defa', intensity: 1.7, direction: [0.45, 0.72, 0.53] },
   asphalt: '#2b2c33',
