@@ -62,6 +62,24 @@ export const ONE_SHOT_TARGETS = {
     source: 'design',
     note: 'a short arc where a beam glances off a wall',
   },
+  shotgunFire: {
+    duration: 0.564,
+    centroid: 603,
+    source: 'measured',
+    note: 'shotgun blast: 5 ms attack, low-mid body at 270 and 630 Hz, plateau and swell to 0.56 s',
+  },
+  shotgunDouble: {
+    duration: 0.898,
+    centroid: 670,
+    source: 'measured',
+    note: 'both barrels (inferred): two blasts 0.15 s apart, a longer tail',
+  },
+  shotgunPump: {
+    duration: 0.465,
+    centroid: 2118,
+    source: 'measured',
+    note: 'pump: 2.4 kHz clack and 1.57 kHz click, then a 4.4 kHz clack and 773 Hz ring at 0.3 s',
+  },
   pickupHealth: {
     duration: 0.77,
     centroid: 1450,

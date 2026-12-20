@@ -179,6 +179,16 @@ export class Sfx {
     this.play('flashRing', undefined, { gain: Math.max(0, Math.min(1, strength)), rate: 1 });
   }
 
+  /** A shotgun blast, at `at` for another player's gun (none for our own); `double` fires both barrels. */
+  shotgunFire(at?: Vec3, double = false): void {
+    this.play(double ? 'shotgunDouble' : 'shotgunFire', at, { rate: rateIn(0.95, 1.05) });
+  }
+
+  /** The pump racked after a shot. */
+  shotgunPump(at?: Vec3): void {
+    this.play('shotgunPump', at, { rate: rateIn(0.97, 1.03) });
+  }
+
   /** Starts our own gun's spin-up loop at its starting pitch; a no-op while it runs. */
   gaussChargeStart(): void {
     if (this.ctx.state === 'closed' || this.spin) return;

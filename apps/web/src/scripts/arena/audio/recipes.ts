@@ -1224,6 +1224,163 @@ const flashRing: Recipe = {
   },
 };
 
+/**
+ * One shotgun blast at `t0`, measured from the single shot: a 5 ms attack
+ * into a low-mid body (most power from 200 to 700 Hz, peaks near 270 and
+ * 630 Hz) loud for 0.18 s, a bright 1.5 kHz flash in its first 0.15 s, then a
+ * 12 dB lower plateau that swells once near 0.38 s and dies by 0.56 s.
+ * `tail` stretches the plateau and its fade.
+ */
+function blast(v: Voice, t0: number, gain: number, tail: number): void {
+  const k = span(v.r, 0.96, 1.04);
+  const at = (t: number) => t0 + t;
+  const end = at(0.62 * tail);
+  // The crack: a hard broadband transient.
+  chain(
+    noise(v, v.sh.white, at(0), at(0.05)),
+    filt(v, 'bandpass', 1500 * k, 0.6),
+    shaper(v, 3),
+    env(v, [
+      [at(0), 0],
+      [at(0.001), 1.1 * gain],
+      [at(0.012), 0.5 * gain],
+      [at(0.045), 0],
+    ]),
+    v.out,
+  );
+  // The boom: a sine falling from 140 to 48 Hz, clipped for punch.
+  const s = osc(v, 'sine', 140 * k, at(0), at(0.3));
+  s.frequency.exponentialRampToValueAtTime(48 * k, at(0.14));
+  chain(
+    s,
+    shaper(v, 2.5),
+    env(v, [
+      [at(0), 0],
+      [at(0.003), 0.3 * gain],
+      [at(0.09), 0.15 * gain],
+      [at(0.28), 0],
+    ]),
+    v.out,
+  );
+  // The body: pink noise in the low mids, with a plateau and one swell.
+  const body = env(v, [
+    [at(0), 0],
+    [at(0.005), gain],
+    [at(0.1), 0.75 * gain],
+    [at(0.18), 0.42 * gain],
+    [at(0.22), 0.26 * gain],
+    [at(0.33 * tail), 0.24 * gain],
+    [at(0.38 * tail), 0.36 * gain],
+    [at(0.44 * tail), 0.18 * gain],
+    [end - 0.07, 0.05 * gain],
+    [end, 0],
+  ]);
+  body.connect(v.out);
+  chain(noise(v, v.sh.pink, at(0), end), filt(v, 'bandpass', 290 * k, 1.1), amp(v, 3), body);
+  chain(noise(v, v.sh.pink, at(0), end), filt(v, 'bandpass', 630 * k, 1.6), amp(v, 3.2), body);
+  chain(
+    noise(v, v.sh.pink, at(0), end),
+    filt(v, 'highpass', 900),
+    filt(v, 'lowpass', 3500),
+    amp(v, 0.6),
+    body,
+  );
+  // The flash: the bright part of the first 0.15 s.
+  chain(
+    noise(v, v.sh.white, at(0.02), at(0.2)),
+    filt(v, 'bandpass', 1500 * k, 0.9),
+    env(v, [
+      [at(0.02), 0],
+      [at(0.06), 0.55 * gain],
+      [at(0.15), 0.35 * gain],
+      [at(0.19), 0],
+    ]),
+    v.out,
+  );
+  withRoom(v, body, 0.12);
+}
+
+const shotgunFire: Recipe = {
+  len: 0.7,
+  variants: 3,
+  level: 0.7,
+  build(v) {
+    blast(v, 0, 1, 1);
+  },
+};
+
+/**
+ * Both barrels, measured (inferred) from the double shot: the first blast,
+ * a second 0.15 s behind it a little quieter, and a longer tail to 0.9 s.
+ */
+const shotgunDouble: Recipe = {
+  len: 1.05,
+  variants: 2,
+  level: 0.85,
+  build(v) {
+    blast(v, 0, 1, 1.25);
+    blast(v, 0.15, 0.7, 1.35);
+  },
+};
+
+/** One mechanical click at `t0`: a noise burst at `f` over a short thunk at `thunk` Hz. */
+function click(v: Voice, t0: number, f: number, q: number, thunk: number, gain: number): void {
+  chain(
+    noise(v, v.sh.white, t0, t0 + 0.04),
+    filt(v, 'bandpass', f, q),
+    env(v, [
+      [t0, 0],
+      [t0 + 0.001, gain],
+      [t0 + 0.01, 0.35 * gain],
+      [t0 + 0.035, 0],
+    ]),
+    v.out,
+  );
+  chain(
+    osc(v, 'triangle', thunk, t0, t0 + 0.05),
+    env(v, [
+      [t0, 0],
+      [t0 + 0.002, 0.15 * gain],
+      [t0 + 0.04, 0],
+    ]),
+    v.out,
+  );
+}
+
+/**
+ * The pump, measured: the slide back (a 2.4 kHz clack over a 375 Hz thunk,
+ * and a 1.57 kHz click 0.1 s on), then the slide home 0.3 s in (a broad
+ * 4.4 kHz clack and a 773 Hz ring that dies by 0.46 s).
+ */
+const shotgunPump: Recipe = {
+  len: 0.55,
+  variants: 3,
+  level: 0.5,
+  build(v) {
+    const k = span(v.r, 0.96, 1.04);
+    click(v, 0, 2400 * k, 1.2, 375 * k, 1);
+    click(v, 0.1, 1570 * k, 3, 280 * k, 0.8);
+    click(v, 0.3, 4400 * k, 1.4, 330 * k, 0.75);
+    const ring = env(v, [
+      [0.3, 0],
+      [0.305, 1],
+      [0.36, 0.5],
+      [0.46, 0],
+    ]);
+    ring.connect(v.out);
+    partials(
+      v,
+      [
+        [773 * k, 0.1],
+        [1570 * k, 0.06],
+      ],
+      0.3,
+      0.47,
+      ring,
+    );
+  },
+};
+
 export const RECIPES = {
   swing,
   hitFlesh,
@@ -1233,6 +1390,9 @@ export const RECIPES = {
   gaussCharged,
   gaussOvercharge,
   gaussZing,
+  shotgunFire,
+  shotgunDouble,
+  shotgunPump,
   pickupHealth,
   pickupArmour,
   pickupPower,
