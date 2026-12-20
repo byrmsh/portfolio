@@ -13,6 +13,9 @@ export interface ExplorerLabels {
   no_webgl: string;
   load_failed: string;
   lost_context: string;
+  open_page: string;
+  opening_page: string;
+  page_failed: string;
 }
 
 let cached: ExplorerLabels | null = null;

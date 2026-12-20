@@ -36,6 +36,10 @@ export class Hud {
   private readonly live: HTMLDivElement;
   private readonly exitButton: HTMLButtonElement;
   private readonly compassButton: HTMLButtonElement;
+  /** Names the page a link sign under the pointer leads to, next to the pointer. */
+  private readonly linkTip: HTMLDivElement;
+  /** Says which page is loading while the town is rebuilt for it. */
+  private readonly status: HTMLDivElement;
 
   constructor(
     private readonly labels: ExplorerLabels,
@@ -77,7 +81,14 @@ export class Hud {
     panel.dataset.explorerSlot = 'panel';
     this.slots = { panel };
 
-    root.append(this.exitButton, this.compassButton, panel, this.live);
+    this.linkTip = document.createElement('div');
+    this.linkTip.className = 'explorer-hud__tip';
+    this.linkTip.setAttribute('aria-hidden', 'true');
+    this.status = document.createElement('div');
+    this.status.className = 'explorer-hud__status explorer-hud__glass';
+    this.status.setAttribute('role', 'status');
+
+    root.append(this.exitButton, this.compassButton, panel, this.linkTip, this.status, this.live);
     root.addEventListener('keydown', (event) => this.trapFocus(event));
     document.body.append(root);
   }
@@ -100,6 +111,20 @@ export class Hud {
   /** Tells screen readers where the visitor arrived; called once per checkpoint. */
   announce(label: string) {
     this.live.textContent = label ? format(this.labels.near, { label }) : '';
+  }
+
+  /** Shows where the link sign under the pointer at client (x, y) leads, or hides it (null). */
+  showLink(label: string | null, x: number, y: number) {
+    this.linkTip.classList.toggle('is-visible', !!label);
+    if (!label) return;
+    this.linkTip.textContent = format(this.labels.open_page, { page: label });
+    this.linkTip.style.transform = `translate(${Math.round(x + 16)}px, ${Math.round(y + 20)}px)`;
+  }
+
+  /** A short status line at the top (a page loading, or failing to); '' hides it. */
+  setStatus(text: string) {
+    this.status.textContent = text;
+    this.status.classList.toggle('is-visible', !!text);
   }
 
   focus() {

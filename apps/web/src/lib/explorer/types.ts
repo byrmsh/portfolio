@@ -50,6 +50,10 @@ export interface BlockFeatures {
   h2s: string[];
   /** Texts of the links inside, at most 8. */
   links: string[];
+  /** Where each of `links` goes when it is a page of this site (a path), else ''. */
+  hrefs?: string[];
+  /** The page the whole block links to (a card's title link), when it has one. */
+  href?: string;
   linkCount: number;
   listItems: number;
   images: number;
@@ -97,6 +101,10 @@ export interface BuildingDesign {
   storeys: number;
   /** Deterministic variety. */
   seed: number;
+  /** Signs that are links to pages of the site: the sign text and the page path. */
+  links?: { label: string; href: string }[];
+  /** The page the building stands for (its name sign links there). */
+  href?: string;
 }
 
 export interface Building {

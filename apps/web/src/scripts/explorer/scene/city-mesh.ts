@@ -4,7 +4,15 @@
 // houses and shops beyond the ring roads. Buildings come from the building
 // kit (scene/building-kit.ts); this file only places them.
 
-import { ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Shape, type Object3D } from 'three';
+import {
+  ExtrudeGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Shape,
+  type Intersection,
+  type Object3D,
+} from 'three';
 import {
   cityBlocks,
   outskirtLots,
@@ -12,7 +20,12 @@ import {
   type GroundRect,
 } from '../../../lib/explorer/townscape';
 import type { CityPlan } from '../../../lib/explorer/types';
-import { buildBuilding, type BuildingTheme, type BuiltBuilding } from './building-kit';
+import {
+  buildBuilding,
+  type BuildingTheme,
+  type BuiltBuilding,
+  type SignFace,
+} from './building-kit';
 import type { Disposer } from './disposer';
 import { pavingTexture } from './textures';
 import type { Palette } from './theme';
@@ -156,4 +169,21 @@ export function buildingIdOf(object: Object3D | null): number | null {
     if (typeof id === 'number') return id;
   }
   return null;
+}
+
+/** A sign that links to a page, as picked: where it leads and its face, for an outline. */
+export interface SignLink {
+  href: string;
+  label: string;
+  face: SignFace;
+  /** The sign mesh the face belongs to (its matrixWorld places the face). */
+  mesh: Object3D;
+}
+
+/** The link sign a ray hit, if the hit is on one. */
+export function signLinkOf(hit: Intersection): SignLink | null {
+  const faces = hit.object.userData.signFaces as SignFace[] | undefined;
+  if (!faces || hit.faceIndex == null) return null;
+  const face = faces[Math.floor(hit.faceIndex / 2)];
+  return face?.link ? { href: face.link, label: face.text, face, mesh: hit.object } : null;
 }

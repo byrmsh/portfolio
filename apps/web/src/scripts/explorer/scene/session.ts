@@ -8,19 +8,31 @@
 // idempotent and shared by the exit button, Escape, browser back, page hide
 // and a lost WebGL context. The session owns one history entry
 // ({ explorer: 1 }) so browser back leaves the street rather than the page.
+//
+// Other pages (plan R4): a sign that links to a page of the site (a gate's
+// street sign, a card's name) rebuilds the town for that page without
+// leaving the street: the page is laid out behind the canvas (page-swap.ts),
+// read, planned and built, and gets a history entry of its own
+// ({ explorer: 1, explorerPage }), so back and forward walk between the
+// towns. Leaving the street on another page reloads it, scrolled to where
+// the visitor was (bootstrap.ts finishes the landing).
 
 import { EYE_FOV, FOV_MAX } from '../../../lib/explorer/constants';
-import { arrivalYaw, buildingInView } from '../../../lib/explorer/city';
+import { arrivalYaw, buildingInView, planCity } from '../../../lib/explorer/city';
 import { eyeFov, eyePose } from '../../../lib/explorer/camera';
 import { planExit, type ExitReason, type SessionState } from '../../../lib/explorer/lifecycle';
 import { clamp } from '../../../lib/explorer/math';
-import type { BlockSpec, Building, ExplorerEntry } from '../../../lib/explorer/types';
+import { LAND_KEY, samePage } from '../../../lib/explorer/pages';
+import { frontNodeOf, nearestNodeOnPage } from '../../../lib/explorer/streets';
+import type { BlockSpec, Building, CityPlan, ExplorerEntry } from '../../../lib/explorer/types';
 import { pauseGravity, resumeGravity } from '../../gravity';
-import type { ExplorerLabels } from '../labels';
+import { format, type ExplorerLabels } from '../labels';
+import { readPage } from '../layout-reader';
+import { PageSwap } from '../page-swap';
 import { showToast } from '../ui';
 import { disposeBuildingCache } from './building-kit';
 import { CameraRig } from './camera-rig';
-import { CityMesh } from './city-mesh';
+import { CityMesh, type SignLink } from './city-mesh';
 import { Disposer } from './disposer';
 import { buildEnvironment, type Environment } from './environment';
 import { Hud } from './hud';
@@ -50,6 +62,30 @@ const EXIT_MS = 250;
  * the wait for the next display frame that comes to about 30 fps.
  */
 const ANIMATION_FRAME_MS = 24;
+/** A failed page switch says so this long (ms). */
+const PAGE_FAILED_MS = 2600;
+
+/** One town: a page's plan and everything built for it, freed together when the visitor switches page. */
+interface Town {
+  /** The page (path with query) the town is of. */
+  path: string;
+  plan: CityPlan;
+  /** Page elements by reader node id (BlockSpec.nodeId). */
+  elements: Element[];
+  disposer: Disposer;
+  city: CityMesh;
+  env: Environment;
+  nav: Navigation;
+  map: TownMap;
+}
+
+/** The street's own history state: a town's page, and where the visitor stood in it. */
+interface StreetState {
+  explorer: 1;
+  explorerPage?: string;
+  explorerNode?: number;
+  explorerYaw?: number;
+}
 
 let current: Session | null = null;
 
@@ -84,12 +120,18 @@ class Session {
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly quality: Quality = detectQuality();
   private stage!: Stage;
-  private city!: CityMesh;
-  private env!: Environment;
+  private town!: Town;
   private rig!: CameraRig;
-  private nav!: Navigation;
   private hud!: Hud;
-  private townMap!: TownMap;
+  private readonly pages = new PageSwap();
+  /** Bumped by every page switch, so an older one that is still loading gives way. */
+  private switches = 0;
+  private switching = false;
+  /** Stops the page switch in progress from putting its page in (a newer one won). */
+  private switchAbort: AbortController | null = null;
+  /** Where the page the street was opened on was scrolled, for going back to it from another page. */
+  private readonly openedAt = window.scrollY;
+  private statusTimer = 0;
   private veil: HTMLDivElement | null = null;
   private ownsHistory = false;
   /** True once the veil has covered the page; focus returns to the figure on close. */
@@ -113,7 +155,7 @@ class Session {
   }
 
   private blockOf(b: Building): BlockSpec {
-    return this.entry.plan.blocks.find((block) => block.id === b.blockId)!;
+    return this.town.plan.blocks.find((block) => block.id === b.blockId)!;
   }
 
   // -- Opening -------------------------------------------------------------
@@ -139,24 +181,7 @@ class Session {
     await document.fonts.ready;
     if (this.state !== 'loading') throw new Error('aborted');
 
-    const palette = readPalette();
     this.stage = new Stage(disposer, quality);
-    const anisotropy = Math.min(8, this.stage.maxAnisotropy);
-    // Registered before the buildings, so it runs after each of their dispose().
-    disposer.add(() => disposeBuildingCache());
-    this.city = new CityMesh(plan, palette, buildingTheme(palette), disposer, anisotropy);
-    this.stage.scene.add(this.city.group);
-    this.env = buildEnvironment({
-      scene: this.stage.scene,
-      renderer: this.stage.renderer,
-      plan,
-      palette,
-      quality,
-      disposer,
-      anisotropy,
-    });
-    this.stage.renderer.toneMappingExposure = palette.exposure;
-
     const startNode = this.entry.startNode;
     const aspect = window.innerWidth / window.innerHeight;
     this.baseFov = eyeFov(aspect, EYE_FOV, FOV_MAX);
@@ -166,41 +191,13 @@ class Session {
     );
     this.hud = new Hud(this.ctx.labels, {
       onExit: () => this.exit('button'),
-      onCompass: () => this.nav.faceNorth(),
+      onCompass: () => this.town.nav.faceNorth(),
     });
     this.hud.setState('loading');
     disposer.add(() => this.hud.dispose());
-    this.nav = new Navigation({
-      stage: this.stage,
-      rig: this.rig,
-      plan,
-      city: this.city,
-      disposer,
-      startNode,
-      onArrive: (id) => {
-        this.hud.setNode(id);
-        this.hud.announce(this.placeInView());
-      },
-      onCut: () => {
-        const canvas = this.stage.canvas;
-        canvas.classList.remove('is-cut');
-        void canvas.offsetWidth; // restart the animation
-        canvas.classList.add('is-cut');
-      },
-    });
-    this.hud.setNode(startNode);
-    this.townMap = new TownMap(this.hud.root, {
-      plan,
-      palette,
-      label: this.ctx.labels.map,
-      view: () => {
-        const { x, z, yaw, fov } = this.rig.pose;
-        const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * this.stage.camera.aspect);
-        return { x, z, yaw, hfov, node: this.nav.node };
-      },
-      onGo: (id) => this.nav.goTo(id),
-    });
-    disposer.add(() => this.townMap.dispose());
+    this.town = this.buildTown(this.pages.current, plan, this.ctx.elements, startNode);
+    disposer.add(() => this.town.disposer.dispose());
+    disposer.add(() => window.clearTimeout(this.statusTimer));
 
     this.startedAt = performance.now();
     disposer.add(() => window.clearTimeout(this.animationTimer));
@@ -217,8 +214,6 @@ class Session {
       showToast(this.ctx.labels.lost_context);
       this.exit('lost');
     };
-    // Under reduced motion the animated parts are posed once and stay still.
-    if (this.reducedMotion) this.city.tickAll(0);
 
     // The first frame is drawn (and its shaders compiled) before anything shows.
     this.rig.apply(this.stage.camera);
@@ -248,9 +243,206 @@ class Session {
     this.hud.focus();
     this.stage.invalidate(); // starts the building animations, if any are in view
     this.hud.announce(this.placeInView());
-    this.nav.enable();
+    this.town.nav.enable();
     this.stage.shadowsDirty = true;
     this.stage.invalidate();
+  }
+
+  /**
+   * Builds the town for a page: buildings, ground, sky and light, the
+   * navigation and the minimap, all owned by the town's own disposer.
+   */
+  private buildTown(path: string, plan: CityPlan, elements: Element[], startNode: number): Town {
+    const disposer = new Disposer();
+    const { stage, quality } = this;
+    // Runs last: whatever the town put in the scene goes with it.
+    disposer.add(() => {
+      stage.scene.clear();
+      stage.scene.fog = null;
+      stage.scene.background = null;
+    });
+    const palette = readPalette();
+    const anisotropy = Math.min(8, stage.maxAnisotropy);
+    // Registered before the buildings, so it runs after each of their dispose().
+    disposer.add(() => disposeBuildingCache());
+    const city = new CityMesh(plan, palette, buildingTheme(palette), disposer, anisotropy);
+    stage.scene.add(city.group);
+    const env = buildEnvironment({
+      scene: stage.scene,
+      renderer: stage.renderer,
+      plan,
+      palette,
+      quality,
+      disposer,
+      anisotropy,
+    });
+    stage.renderer.toneMappingExposure = palette.exposure;
+    const nav = new Navigation({
+      stage,
+      rig: this.rig,
+      plan,
+      city,
+      disposer,
+      startNode,
+      onArrive: (id) => {
+        this.hud.setNode(id);
+        this.hud.announce(this.placeInView());
+      },
+      onCut: () => this.dip(),
+      onLink: (link) => void this.followLink(link),
+      onHoverLink: (link, x, y) => this.hud.showLink(link?.label ?? null, x, y),
+    });
+    this.hud.setNode(startNode);
+    const map = new TownMap(this.hud.root, {
+      plan,
+      palette,
+      label: this.ctx.labels.map,
+      view: () => {
+        const { x, z, yaw, fov } = this.rig.pose;
+        const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * stage.camera.aspect);
+        return { x, z, yaw, hfov, node: this.town.nav.node };
+      },
+      onGo: (id) => this.town.nav.goTo(id),
+    });
+    disposer.add(() => map.dispose());
+    // Under reduced motion the animated parts are posed once and stay still.
+    if (this.reducedMotion) city.tickAll(0);
+    return { path, plan, elements, disposer, city, env, nav, map };
+  }
+
+  /** A short dip and sharpen of the view, for a cut (hud.css .is-cut). */
+  private dip() {
+    const canvas = this.stage.canvas;
+    canvas.classList.remove('is-cut');
+    void canvas.offsetWidth; // restart the animation
+    canvas.classList.add('is-cut');
+  }
+
+  // -- Other pages ---------------------------------------------------------
+
+  /** A link sign was clicked: walk into that page's town, with a history entry for it. */
+  private async followLink(link: SignLink) {
+    if (this.state !== 'active' || samePage(link.href, this.town.path)) return;
+    // Remember where the visitor stands, for coming back here with the back button.
+    history.replaceState(this.streetState(this.town.path), '');
+    const ok = await this.showPage(link.href, link.label);
+    if (ok) history.pushState(this.streetState(link.href), '', link.href);
+  }
+
+  private streetState(page: string): StreetState {
+    return {
+      ...((history.state as object | null) ?? {}),
+      explorer: 1,
+      explorerPage: page,
+      explorerNode: this.town.nav.node,
+      explorerYaw: this.rig.pose.yaw,
+    };
+  }
+
+  /**
+   * Rebuilds the street for page `path`: lays it out behind the canvas, reads
+   * and plans it, and swaps the town, starting at `at` (a node and heading
+   * from history) or just past the page's gate. False when the page could not
+   * be shown (the current town stays).
+   */
+  private async showPage(path: string, label: string, at?: { node?: number; yaw?: number }) {
+    const token = ++this.switches;
+    this.switchAbort?.abort();
+    const abort = (this.switchAbort = new AbortController());
+    const previous = this.pages.current;
+    const canvas = this.stage.canvas;
+    this.switching = true;
+    this.town.nav.disable();
+    window.clearTimeout(this.statusTimer);
+    this.hud.setStatus(format(this.ctx.labels.opening_page, { page: label || path }));
+    canvas.classList.add('is-switching');
+    const fail = async () => {
+      if (token !== this.switches) return false;
+      try {
+        await this.pages.show(previous);
+      } catch {
+        this.pages.restoreOriginal();
+      }
+      canvas.classList.remove('is-switching');
+      this.switching = false;
+      if (this.state !== 'active') return false;
+      this.town.nav.enable();
+      this.hud.setStatus(format(this.ctx.labels.page_failed, { page: label || path }));
+      this.statusTimer = window.setTimeout(() => this.hud.setStatus(''), PAGE_FAILED_MS);
+      return false;
+    };
+    try {
+      await this.pages.show(path, abort.signal);
+      // Fonts and a layout pass before the page is measured.
+      await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    } catch {
+      return fail();
+    }
+    if (token !== this.switches) return false;
+    if (this.state !== 'active') {
+      // Left while the page loaded: the town still shows the old page, so does the document.
+      this.pages.restoreOriginal();
+      return false;
+    }
+    const reading = readPage();
+    if (!reading?.blocks.length) return fail();
+    const plan = planCity(reading.blocks, {
+      pageWidth: document.documentElement.scrollWidth,
+      pageKey: path.split('?')[0],
+    });
+    const nodes = plan.graph.nodes;
+    const gate = plan.buildings.find((b) => b.design.archetype === 'gate');
+    const start =
+      at?.node !== undefined && at.node < nodes.length
+        ? at.node
+        : ((gate ? frontNodeOf(plan.graph, gate.id) : null) ??
+          nearestNodeOnPage(plan.graph, document.documentElement.scrollWidth / 2, 0));
+
+    this.town.disposer.dispose();
+    this.rig.halt();
+    this.rig.pose = eyePose(nodes[start], at?.yaw ?? arrivalYaw(plan, start), this.rig.pose.fov);
+    this.town = this.buildTown(path, plan, reading.elements, start);
+    this.rig.apply(this.stage.camera);
+    this.stage.shadowsDirty = true;
+    this.stage.renderNow();
+    canvas.classList.remove('is-switching');
+    this.hud.setStatus('');
+    this.switching = false;
+    this.town.nav.enable();
+    this.hud.announce(this.placeInView());
+    this.stage.invalidate();
+    return true;
+  }
+
+  /** Back or forward between the street's own entries switches town; any other entry leaves. */
+  private onPopState() {
+    const state = history.state as Partial<StreetState> | null;
+    if (!state?.explorer || this.state !== 'active') {
+      this.exit('popstate');
+      return;
+    }
+    const path = location.pathname + location.search;
+    if (samePage(path, this.town.path) && !this.switching) return;
+    void this.showPage(path, '', { node: state.explorerNode, yaw: state.explorerYaw });
+  }
+
+  /**
+   * Leaves the street on a page other than the one it was opened on: that
+   * page is loaded for real (its own scripts run), scrolled to the block
+   * last looked at; bootstrap.ts applies the scroll after the load.
+   */
+  private land() {
+    const path = this.town.path;
+    try {
+      sessionStorage.setItem(LAND_KEY, JSON.stringify({ path, y: this.scrollFor() }));
+    } catch {
+      // Storage off: the page opens at its top.
+    }
+    const { explorer: _street, ...rest } = (history.state ?? {}) as Record<string, unknown>;
+    history.replaceState(Object.keys(rest).length ? rest : null, '', path);
+    this.ownsHistory = false;
+    location.reload();
   }
 
   /** Label of the building the camera is looking at. */
@@ -266,7 +458,7 @@ class Session {
     document.documentElement.classList.add('explorer-active');
     pauseGravity();
     this.state = 'entering';
-    window.addEventListener('popstate', () => this.exit('popstate'), {
+    window.addEventListener('popstate', () => this.onPopState(), {
       signal: this.disposer.signal,
     });
     // Focus and assistive tech stay inside the street; explorer UI (HUD, toast) stays live.
@@ -283,12 +475,13 @@ class Session {
   }
 
   private tick(dt: number, now: number): boolean {
+    const { nav, env, city, map } = this.town;
     let busy = this.rig.update(dt);
-    busy = this.nav.update(dt) || busy;
-    busy = this.env.update(dt, this.stage.camera) || busy;
+    busy = nav.update(dt) || busy;
+    busy = env.update(dt, this.stage.camera) || busy;
     this.rig.apply(this.stage.camera);
     this.hud.setHeading(this.rig.pose.yaw);
-    this.townMap.update();
+    map.update();
     // Building animations step in the render loop, but only for buildings in
     // view, and when nothing else is moving they ask for the next frame on a
     // timer, so an idle street draws about 30 frames a second, not 60, and
@@ -296,7 +489,7 @@ class Session {
     if (this.state === 'active' && !this.reducedMotion) {
       const { x, z, yaw, fov } = this.rig.pose;
       const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * this.stage.camera.aspect);
-      const animating = this.city.tick((now - this.startedAt) / 1000, x, z, yaw, hfov);
+      const animating = city.tick((now - this.startedAt) / 1000, x, z, yaw, hfov);
       if (animating && !busy && !this.animationTimer) {
         this.animationTimer = window.setTimeout(() => {
           this.animationTimer = 0;
@@ -311,20 +504,36 @@ class Session {
 
   /** Leaves the street. Safe to call any number of times, from any state. */
   exit(reason: ExitReason) {
+    // On another page's town: leaving lands on that page, unless the visitor
+    // went back past the street's entries (or the tab is going away).
+    const elsewhere = !!this.town && !samePage(this.pages.current, this.pages.original);
     const plan = planExit({ state: this.state, ownsHistory: this.ownsHistory }, reason);
     if (!plan) return;
+    this.switchAbort?.abort();
+    if (elsewhere && plan.mode === 'fade' && reason !== 'popstate') {
+      this.state = 'exiting';
+      this.town.nav.disable();
+      this.rig.halt();
+      this.hud.setState('exiting');
+      this.land();
+      return;
+    }
     this.state = 'exiting';
-    this.nav?.disable();
+    this.town?.nav.disable();
     this.rig?.halt();
     this.hud?.setState('exiting');
     if (plan.goBack || plan.releaseHistory) this.ownsHistory = false;
     if (plan.goBack) history.back();
+    // Back past the street's entries from another page's town: the page the
+    // street was opened on comes back, where it was scrolled.
+    const top = elsewhere ? this.openedAt : this.town ? this.scrollFor() : window.scrollY;
+    if (elsewhere) this.pages.restoreOriginal();
     if (plan.mode === 'close') {
       this.close();
       return;
     }
     // Under the veil, scroll the page to what was last looked at, then fade back to it.
-    window.scrollTo({ top: this.scrollFor(), left: window.scrollX, behavior: 'instant' });
+    window.scrollTo({ top, left: window.scrollX, behavior: 'instant' });
     document.documentElement.classList.remove('explorer-active');
     this.releasePage();
     for (const el of [this.stage.canvas, this.veil]) {
@@ -336,7 +545,7 @@ class Session {
 
   private anchorInView(): Building {
     const { x, z, yaw } = this.rig.pose;
-    return buildingInView(this.entry.plan, x, z, yaw);
+    return buildingInView(this.town.plan, x, z, yaw);
   }
 
   /**
@@ -346,13 +555,13 @@ class Session {
   private scrollFor(): number {
     const block = this.blockOf(this.anchorInView());
     if (block.fixed) return window.scrollY;
-    const el = this.ctx.elements[block.nodeId];
+    const el = this.town.elements[block.nodeId];
     const vh = window.innerHeight;
     const max = document.documentElement.scrollHeight - vh;
     const live = el?.isConnected ? el.getBoundingClientRect() : null;
     const top = live ? live.top + window.scrollY : block.rect.y;
     const height = Math.max(1, live ? live.height : block.rect.h);
-    const node = this.entry.plan.graph.nodes[this.nav.node];
+    const node = this.town.plan.graph.nodes[this.town.nav.node];
     const focus =
       height > vh * 0.9
         ? clamp(node.py, top + vh * 0.45, top + height - vh * 0.45)

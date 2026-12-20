@@ -22,6 +22,9 @@ const keys = [
   'no_webgl',
   'load_failed',
   'lost_context',
+  'open_page',
+  'opening_page',
+  'page_failed',
 ] as const;
 const labels = Object.fromEntries(keys.map((key) => [key, t(`explorer.${key}`)]));
 const labelsJson = JSON.stringify(labels).replace(/</g, '\\u003c');

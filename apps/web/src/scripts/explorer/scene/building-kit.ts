@@ -3,4 +3,4 @@
 // directly, so the builder stays swappable.
 
 export { buildBuilding, disposeBuildingCache } from './buildings';
-export type { Archetype, BuildingSpec, BuildingTheme, BuiltBuilding } from './buildings';
+export type { Archetype, BuildingSpec, BuildingTheme, BuiltBuilding, SignFace } from './buildings';

@@ -19,6 +19,7 @@
 import {
   CircleGeometry,
   Group,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -27,6 +28,7 @@ import {
   Scene,
   Shape,
   ShapeGeometry,
+  Path,
   Vector2,
   Vector3,
 } from 'three';
@@ -44,7 +46,7 @@ import {
 } from '../../../lib/explorer/streets';
 import type { CityPlan } from '../../../lib/explorer/types';
 import type { CameraRig } from './camera-rig';
-import { buildingIdOf, type CityMesh } from './city-mesh';
+import { buildingIdOf, signLinkOf, type CityMesh, type SignLink } from './city-mesh';
 import type { Disposer } from './disposer';
 import type { Stage } from './stage';
 
@@ -66,6 +68,7 @@ type Action =
   | { kind: 'exit'; exit: Exit }
   | { kind: 'node'; id: number }
   | { kind: 'building'; id: number }
+  | { kind: 'link'; link: SignLink }
   | { kind: 'ground'; x: number; z: number };
 
 interface Chevron {
@@ -96,7 +99,15 @@ export interface NavigationOptions {
   onArrive(nodeId: number): void;
   /** Called just before a cut to a far checkpoint, to soften the jump. */
   onCut(): void;
+  /** A sign that links to a page was clicked or tapped. */
+  onLink?(link: SignLink): void;
+  /** The pointer moved onto (link) or off (null) a link sign, at client (x, y). */
+  onHoverLink?(link: SignLink | null, x: number, y: number): void;
 }
+
+/** Frame drawn round a link sign under the pointer, this far past its edges (m). */
+const OUTLINE_OUT = 0.09;
+const OUTLINE_IN = 0.03;
 
 function chevronShape(): Shape {
   // A rounded "^" pointing along +y; laid flat it points north (-Z).
@@ -131,6 +142,9 @@ export class Navigation {
   private travels = 0;
   private readonly geometries: { chevron: ShapeGeometry; hit: CircleGeometry };
   private readonly materials: { shadow: MeshBasicMaterial; hit: MeshBasicMaterial };
+  /** The outline round the link sign under the pointer. */
+  private readonly outline: Mesh<ShapeGeometry, MeshBasicMaterial>;
+  private outlined: SignLink['face'] | null = null;
   private overlayOpacity = 0;
 
   constructor(private readonly o: NavigationOptions) {
@@ -160,6 +174,29 @@ export class Navigation {
         }),
       ),
     };
+    this.outline = new Mesh(
+      new ShapeGeometry(new Shape()),
+      disposer.track(
+        new MeshBasicMaterial({
+          color: 0xfacc15,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          toneMapped: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -4,
+        }),
+      ),
+    );
+    this.outline.matrixAutoUpdate = false;
+    this.outline.visible = false;
+    this.outline.renderOrder = 2;
+    stage.scene.add(this.outline);
+    disposer.add(() => {
+      this.outline.removeFromParent();
+      this.outline.geometry.dispose();
+    });
     this.overlayScene.add(this.chevronRoot);
     this.overlayScene.visible = false;
     stage.overlay = { scene: this.overlayScene, camera: this.overlayCamera };
@@ -298,6 +335,10 @@ export class Navigation {
       this.goTo(action.id);
       return;
     }
+    if (action.kind === 'link') {
+      this.o.onLink?.(action.link);
+      return;
+    }
     if (action.kind === 'exit') {
       path = [this.node, action.exit.to];
     } else if (action.kind === 'building') {
@@ -395,7 +436,8 @@ export class Navigation {
       id !== null &&
       (!point || first.distance < this.raycaster.ray.origin.distanceTo(point))
     ) {
-      return { kind: 'building', id };
+      const link = this.o.onLink ? signLinkOf(first) : null;
+      return link ? { kind: 'link', link } : { kind: 'building', id };
     }
     if (point && point.distanceTo(this.raycaster.ray.origin) < 160)
       return { kind: 'ground', x: point.x, z: point.z };
@@ -404,13 +446,43 @@ export class Navigation {
 
   private clearHover() {
     this.hover = null;
-    this.o.stage.canvas.classList.remove('is-actionable');
+    this.o.stage.canvas.classList.remove('is-actionable', 'is-link');
+    this.showLink(null, 0, 0);
   }
 
   private updateHover() {
     if (!this.hover || !this.enabled || this.moving || this.pointers.size) return;
     const action = this.pick(this.hover.x, this.hover.y);
+    const link = action?.kind === 'link' ? action.link : null;
     this.o.stage.canvas.classList.toggle('is-actionable', !!action);
+    this.o.stage.canvas.classList.toggle('is-link', !!link);
+    this.showLink(link, this.hover.x, this.hover.y);
+  }
+
+  /** Outlines the link sign under the pointer (or none) and tells the HUD. */
+  private showLink(link: SignLink | null, x: number, y: number) {
+    this.o.onHoverLink?.(link, x, y);
+    const face = link?.face ?? null;
+    if (face === this.outlined) return;
+    this.outlined = face;
+    this.outline.visible = !!link;
+    if (link && face) {
+      const ow = face.w / 2 + OUTLINE_OUT;
+      const oh = face.h / 2 + OUTLINE_OUT;
+      const iw = face.w / 2 + OUTLINE_IN;
+      const ih = face.h / 2 + OUTLINE_IN;
+      const frame = new Shape().moveTo(-ow, -oh).lineTo(ow, -oh).lineTo(ow, oh).lineTo(-ow, oh);
+      frame.holes.push(new Path().moveTo(-iw, -ih).lineTo(-iw, ih).lineTo(iw, ih).lineTo(iw, -ih));
+      this.outline.geometry.dispose();
+      this.outline.geometry = new ShapeGeometry(frame);
+      link.mesh.updateWorldMatrix(true, false);
+      const m = new Matrix4().multiplyMatrices(link.mesh.matrixWorld, face.matrix);
+      m.multiply(new Matrix4().makeTranslation(0, 0, face.offset + Math.sign(face.offset) * 0.01));
+      if (face.offset < 0) m.multiply(new Matrix4().makeRotationY(Math.PI));
+      this.outline.matrix.copy(m);
+      this.outline.matrixWorldNeedsUpdate = true;
+    }
+    this.o.stage.invalidate();
   }
 
   // -- Input ---------------------------------------------------------------

@@ -183,6 +183,9 @@ const enTranslations = {
     no_webgl: 'The street view needs WebGL, which this browser has turned off.',
     load_failed: "Couldn't load the street view. Reload the page and try again.",
     lost_context: 'The street view stopped because the graphics context was lost.',
+    open_page: 'Go to {page}',
+    opening_page: 'Walking to {page}…',
+    page_failed: "Couldn't open {page}.",
   },
   lyrics: {
     eyebrow: 'Playlist',

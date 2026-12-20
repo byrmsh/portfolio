@@ -30,6 +30,7 @@ import { Signs, createTicker, signFontsReady } from './signs';
 // them without loading three; this module re-exports them.
 export type { Archetype };
 export { ARCHETYPES };
+export type { SignFace } from './signs';
 
 /**
  * What buildBuilding models: a building's design (lib/explorer/types.ts),
@@ -96,7 +97,14 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
   const w = Math.max(MIN_FOOTPRINT_M, spec.width || 0) - 2 * SIDE_MARGIN_M;
   const d = Math.max(MIN_FOOTPRINT_M, spec.depth || 0) - BACK_MARGIN_M;
   const kit = new Kit();
-  const signs = new Signs(palette);
+  // The name sign links to the building's page; other signs to theirs (a gate's street signs).
+  const name = spec.name.trim();
+  const signs = new Signs(
+    palette,
+    (text) =>
+      (spec.href && text === name ? spec.href : undefined) ??
+      spec.links?.find((l) => l.label === text)?.href,
+  );
   const object = new Group();
   object.name = `building:${spec.archetype}`;
   const owned: { dispose(): void }[] = [];

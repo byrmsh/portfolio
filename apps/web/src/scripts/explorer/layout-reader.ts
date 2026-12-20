@@ -8,6 +8,7 @@
 // elements for the exit scroll.
 
 import { selectBlocks, type PageRoots } from '../../lib/explorer/blocks';
+import { internalPage } from '../../lib/explorer/pages';
 import type { BlockFeatures, BlockSpec, BoxNode } from '../../lib/explorer/types';
 
 const SKIP =
@@ -106,14 +107,27 @@ function featuresOf(el: Element): BlockFeatures {
     const r = g.getBoundingClientRect();
     return r.width >= 120 && r.height >= 80;
   }).length;
+  // Links, with where each goes when it is a page of this site; a card links
+  // as a whole when it sits in a link or its heading is one.
+  const page = (a: Element | null | undefined) =>
+    (a && internalPage(a.getAttribute('href') ?? '', location.href)) || '';
+  const anchors = [...el.querySelectorAll('a')]
+    .map((a) => ({ text: clip(squash(a.textContent), 40), href: page(a) }))
+    .filter((a) => a.text);
+  const href =
+    page(el.closest('a[href]')) ||
+    page(heading?.closest('a[href]')) ||
+    page(heading?.querySelector('a[href]'));
   return {
+    href: href || undefined,
+    hrefs: anchors.map((a) => a.href).slice(0, MAX_TEXTS),
     tag: el.tagName.toLowerCase(),
     declared: declaredKind(el),
     role: el.getAttribute('role') ?? undefined,
     hints,
     headingLevel: heading ? Number(heading.tagName[1]) : 0,
     h2s: texts('h2').slice(0, MAX_TEXTS),
-    links: texts('a').slice(0, MAX_TEXTS),
+    links: anchors.map((a) => a.text).slice(0, MAX_TEXTS),
     linkCount: el.querySelectorAll('a').length,
     listItems: el.querySelectorAll('li').length,
     images: el.querySelectorAll('img, picture').length,

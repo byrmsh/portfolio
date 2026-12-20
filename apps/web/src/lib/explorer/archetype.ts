@@ -106,11 +106,30 @@ export function designFor(block: BlockSpec, pageKey = ''): BuildingDesign {
       : archetype === 'gate' || archetype === 'park' || archetype === 'kiosk'
         ? 1
         : clamp(Math.round(block.rect.h / 260), 1, 5);
-  return {
+  const signs = signsFor(archetype, block.features);
+  const design: BuildingDesign = {
     archetype,
     name: block.label,
-    signs: signsFor(archetype, block.features),
+    signs,
     storeys,
     seed: hash(`${pageKey}#${block.id}`),
   };
+  const links = linksFor(signs, block.features);
+  if (links.length) design.links = links;
+  if (block.features?.href) design.href = block.features.href;
+  return design;
+}
+
+/** The signs that are links to pages of the site, with where they go. */
+function linksFor(
+  signs: string[],
+  f: BlockFeatures | undefined,
+): { label: string; href: string }[] {
+  if (!f?.hrefs) return [];
+  const out: { label: string; href: string }[] = [];
+  for (const label of signs) {
+    const i = f.links.findIndex((text, k) => text.trim() === label && f.hrefs?.[k]);
+    if (i >= 0) out.push({ label, href: f.hrefs[i] });
+  }
+  return out;
 }

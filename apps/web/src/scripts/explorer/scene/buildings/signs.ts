@@ -55,6 +55,23 @@ export interface SignOptions {
   wrap?: boolean;
 }
 
+/**
+ * One face of a sign in the built mesh, in triangle order (two triangles a
+ * face), on the mesh's `userData.signFaces`: what picking needs to tell which
+ * sign was hit and to outline it.
+ */
+export interface SignFace {
+  text: string;
+  /** Where the sign leads (a page path), for signs the building tags as links. */
+  link?: string;
+  w: number;
+  h: number;
+  /** The sign's placement in the building's frame (centre, facing +z). */
+  matrix: Matrix4;
+  /** The face's offset from the placement along the sign's normal (m); negative for a back face. */
+  offset: number;
+}
+
 interface SignRequest extends SignOptions {
   text: string;
   w: number;
@@ -229,7 +246,11 @@ const BASE_DENSITY = 180; // texels per metre
 export class Signs {
   private readonly requests: SignRequest[] = [];
 
-  constructor(private readonly palette: TownPalette) {}
+  /** `linkOf` tags a sign whose text is a link (see SignFace.link). */
+  constructor(
+    private readonly palette: TownPalette,
+    private readonly linkOf?: (text: string) => string | undefined,
+  ) {}
 
   get count() {
     return this.requests.length;
@@ -269,14 +290,22 @@ export class Signs {
     const atlasH = pow2(packed.height);
 
     const quads: BufferGeometry[] = [];
+    const faces: SignFace[] = [];
     this.requests.forEach((s, i) => {
       const cell = packed.rects[i];
       const u0 = cell.x / atlasW;
       const u1 = (cell.x + cell.w) / atlasW;
       const v1 = 1 - cell.y / atlasH;
       const v0 = 1 - (cell.y + cell.h) / atlasH;
-      quads.push(quad(s.w, s.h, u0, u1, v0, v1, s.matrix, false, s.thickness ?? 0));
-      if (s.twoSided) quads.push(quad(s.w, s.h, u0, u1, v0, v1, s.matrix, true, s.thickness ?? 0));
+      const thickness = s.thickness ?? 0;
+      const link = this.linkOf?.(s.text.trim());
+      const face = { text: s.text, link, w: s.w, h: s.h, matrix: s.matrix };
+      quads.push(quad(s.w, s.h, u0, u1, v0, v1, s.matrix, false, thickness));
+      faces.push({ ...face, offset: faceOffset(false, thickness) });
+      if (s.twoSided) {
+        quads.push(quad(s.w, s.h, u0, u1, v0, v1, s.matrix, true, thickness));
+        faces.push({ ...face, offset: faceOffset(true, thickness) });
+      }
     });
     const geometry = mergeGeometries(quads)!;
     for (const q of quads) q.dispose();
@@ -328,6 +357,7 @@ export class Signs {
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.name = 'signs';
+    mesh.userData.signFaces = faces;
     return {
       mesh,
       dispose() {
@@ -348,6 +378,8 @@ export class Signs {
   }
 }
 
+const faceOffset = (back: boolean, thickness: number) => (back ? -1 : 1) * (0.002 + thickness / 2);
+
 /** A quad w x h centred at the origin facing +z (or -z for a back face), with atlas UVs. */
 function quad(
   w: number,
@@ -362,7 +394,7 @@ function quad(
 ): BufferGeometry {
   const hw = w / 2;
   const hh = h / 2;
-  const z = (back ? -1 : 1) * (0.002 + thickness / 2);
+  const z = faceOffset(back, thickness);
   // A back face is mirrored in x, so its left edge (seen from behind) takes u0 and the text reads correctly.
   const pos = back
     ? [hw, -hh, z, -hw, -hh, z, -hw, hh, z, hw, -hh, z, -hw, hh, z, hw, hh, z]

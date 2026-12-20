@@ -72,6 +72,18 @@ describe('designFor', () => {
     expect(designFor(block({ links }, { kind: 'nav' })).signs).toHaveLength(8);
   });
 
+  it('links the gate signs that lead to pages, and the card to its page', () => {
+    const d = designFor(
+      block({ links: ['Home', 'GitHub', 'Blog'], hrefs: ['/', '', '/blog'] }, { kind: 'nav' }),
+    );
+    expect(d.links).toEqual([
+      { label: 'Home', href: '/' },
+      { label: 'Blog', href: '/blog' },
+    ]);
+    expect(designFor(block({ href: '/projects/x' })).href).toBe('/projects/x');
+    expect(designFor(block()).links).toBeUndefined();
+  });
+
   it('seeds by page and block, deterministically', () => {
     expect(designFor(block(), '/a').seed).toBe(designFor(block(), '/a').seed);
     expect(designFor(block(), '/a').seed).not.toBe(designFor(block(), '/b').seed);
