@@ -14,8 +14,9 @@ export default defineConfig({
     plugins: [tailwindcss()],
     server: {
       // Local dev: let the browser call /api/* on the Astro origin, then proxy to the API.
+      // The guess game's endpoints (/api/geo/*) are Astro's own, so they stay here.
       proxy: {
-        '/api': 'http://localhost:3000',
+        '^/api/(?!geo/)': 'http://localhost:3000',
       },
     },
   },
