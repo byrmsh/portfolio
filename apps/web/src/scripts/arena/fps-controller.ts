@@ -22,6 +22,7 @@ import {
   type LookDrops,
   type View,
 } from '../../lib/arena/look';
+import { PressLatch } from '../../lib/arena/press';
 import type { Stage } from '../explorer/scene/stage';
 import type { ArenaSettings } from './settings';
 import { TouchControls } from './touch';
@@ -92,7 +93,7 @@ export class FpsController {
   view: View = { yaw: 0, pitch: 0 };
   settings: ArenaSettings;
   private readonly held = new Set<string>();
-  private mouse = 0;
+  private readonly mouse = new PressLatch();
   private touch: TouchControls | null = null;
   private injected: Injected | null = null;
   /** Pause marks inputs Paused (neutral on the server, no idle reset). */
@@ -127,10 +128,12 @@ export class FpsController {
     const mouseBit = (b: number) => (b === 0 ? Buttons.Fire : b === 2 ? Buttons.Alt : 0);
     document.addEventListener(
       'mousedown',
-      (e) => this.locked && (this.mouse |= mouseBit(e.button)),
+      (e) => {
+        if (this.locked) this.mouse.down(mouseBit(e.button));
+      },
       { signal },
     );
-    document.addEventListener('mouseup', (e) => (this.mouse &= ~mouseBit(e.button)), { signal });
+    document.addEventListener('mouseup', (e) => this.mouse.up(mouseBit(e.button)), { signal });
     document.addEventListener('contextmenu', (e) => this.locked && e.preventDefault(), { signal });
     document.addEventListener(
       'wheel',
@@ -145,7 +148,7 @@ export class FpsController {
         this.look.lockChanged(e.timeStamp);
         if (!this.locked && !this.paused && !o.touch) {
           this.held.clear();
-          this.mouse = 0;
+          this.mouse.clear();
           o.onPause();
         }
       },
@@ -208,7 +211,7 @@ export class FpsController {
     this.paused = true;
     if (this.touch) this.touch.el.hidden = true;
     this.held.clear();
-    this.mouse = 0;
+    this.mouse.clear();
     if (this.locked) document.exitPointerLock();
   }
 
@@ -240,7 +243,7 @@ export class FpsController {
     if (inj?.pitch !== undefined) this.view.pitch = inj.pitch;
     let forward = this.axis('f', 'b');
     let side = this.axis('r', 'l');
-    let buttons = this.mouse;
+    let buttons = this.mouse.take();
     if (this.held.has('jump')) buttons |= Buttons.Jump;
     if (this.held.has('crouch')) buttons |= Buttons.Crouch;
     if (this.held.has('walk')) buttons |= Buttons.Walk;
