@@ -7,7 +7,8 @@
 //                         (benches and bins are the street's own instances, from the props layer built
 //                         on the baked town's plan with dynamicProps, through its PropHandles)
 //   crates=40             with set=budget: every prop a crate (the worst case for this lane's own meshes)
-//   set=viewmodel         the first-person arms; weapon=1|2, hold=1
+//   set=viewmodel         the first-person arms; weapon=1|2, hold=1; guides=1 outlines the
+//                         crosshair and the touch buttons' box (touch.css) to check clearance
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
 //   cam=close             with set=lineup: the swing and grabber-hold researchers up close
 //   motion=reduce         PickupsView with reduced motion (no spin or bob)
@@ -409,6 +410,16 @@ if (set === 'lineup') {
   model.holding(params.get('hold') === '1');
   model.theme(mode === 'dusk' ? 1 : 0);
   overlay = { scene: vm, camera: vmCamera };
+  if (params.get('guides') === '1') {
+    // The crosshair, and the 2 x 2 touch pad (64 px buttons, 14 px gap, 18 px from the right, 96 px up).
+    const guide = (css: string) => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:fixed;pointer-events:none;border:2px dashed #0ea5e9;${css}`;
+      document.body.append(el);
+    };
+    guide('left:calc(50% - 6px);top:calc(50% - 6px);width:8px;height:8px;border-radius:50%');
+    guide('right:18px;bottom:96px;width:142px;height:142px;border-radius:12px');
+  }
   let last = 0;
   steps.push((t, dt) => {
     // Attack every 1.2 s once raised; walk at full speed between attacks.
