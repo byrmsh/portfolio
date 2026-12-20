@@ -414,11 +414,13 @@
   }
 }
 
-/* Phones: no room beside the street minimap (bottom left), so the panel sits
-   above it, and grows to the screen's width. */
+/* Phones: no room beside the street minimap (bottom left), and the bottom
+   middle belongs to the walking arrows, so the panel sits at the top, over
+   the sky, under the Back button and compass, and grows to the screen's width. */
 @media (max-width: 640px) {
   .explorer-hud__slot:has(.guess-panel) {
-    bottom: calc(var(--hud-bottom) + 112px + 10px);
+    top: calc(var(--hud-top) + 64px);
+    bottom: auto;
   }
 
   .guess-panel {
