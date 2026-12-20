@@ -53,6 +53,26 @@ spec:
                   optional: true
             {{- end }}
             {{- end }}
+            - name: REDIS_URL
+              value: {{ .Values.web.env.redisUrl | quote }}
+            - name: ARENA_ENABLED
+              value: {{ .Values.arena.mode | quote }}
+            - name: ARENA_PUBLIC_ORIGIN
+              value: {{ default (include "portfolio.siteOrigin" .) .Values.web.arena.publicOrigin | quote }}
+            - name: ARENA_SESSION_COOKIE
+              value: {{ .Values.arena.sessionCookie | quote }}
+            - name: ARENA_MIN_ACCOUNT_AGE_DAYS
+              value: {{ .Values.arena.minAccountAgeDays | quote }}
+            - name: ARENA_ADMIN_GITHUB_IDS
+              value: {{ .Values.arena.adminGithubIds | quote }}
+            - name: ARENA_SECRETS_DIR
+              value: /var/run/arena-secrets
+          {{- if .Values.web.arena.secretName }}
+          volumeMounts:
+            - name: arena-secrets
+              mountPath: /var/run/arena-secrets
+              readOnly: true
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -76,6 +96,13 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 5
+      {{- if .Values.web.arena.secretName }}
+      volumes:
+        - name: arena-secrets
+          secret:
+            secretName: {{ .Values.web.arena.secretName | quote }}
+            optional: true
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

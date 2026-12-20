@@ -48,6 +48,12 @@ The arena (`apps/arena`) is the realtime game server behind `wss://<domain>/aren
 - `arena.env.redisUrl`, `arena.env.maxPlayers` (16), and `arena.env.allowedOrigin` (`ARENA_ALLOWED_ORIGIN`, the exact `Origin` every upgrade must carry; empty means `https://<global.domain>`).
 - The pod listens on 3100 (`ws`) and 3101 (`metrics`: `/health`, `/ready`, `/metrics`). It runs as a single replica with a surge rollout (`maxSurge: 1`, `maxUnavailable: 0`), so a new pod is ready before the old one drains its players with close code 1012. It holds no secret and mounts nothing; the root filesystem is read-only.
 
+`web.arena:` and `web.env.redisUrl` configure the web's arena routes (`/auth/github/*`, `/auth/logout`, `/api/arena/*`).
+
+- `web.env.redisUrl` feeds `REDIS_URL` (Dragonfly holds the sessions, OAuth state, bans and the arena heartbeat).
+- `web.arena.publicOrigin` feeds `ARENA_PUBLIC_ORIGIN`, the exact `Origin` every arena `POST` must carry and the base of the GitHub OAuth `redirect_uri`; empty means `https://<global.domain>`, or `http://127.0.0.1:8080` when `global.domain` is empty.
+- `web.arena.secretName` names an existing Secret holding `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (`arena-secrets` in production, created by a `BitwardenSecret` in homelab). It is mounted `optional` and read-only at `/var/run/arena-secrets` (`ARENA_SECRETS_DIR`), and the web reads the files at request time with a 30 s cache, so a missing Secret only keeps sign-in off: `GET /api/arena/status` then reports `auth: false`. The chart never sets `ARENA_TEST_LOGIN`.
+
 ## Install / Upgrade
 
 ```bash

@@ -59,6 +59,17 @@ web:
     # The street explorer's guess game: the country (ISO alpha-2) it answers with when
     # a request has no Cloudflare x-owner-country header.
     geoAnswerCountry: BR
+    # Dragonfly, for the arena's sessions, OAuth state, bans and the arena heartbeat.
+    redisUrl: redis://db-service:6379/0
+  # The arena routes on the web (/auth/github/*, /auth/logout, /api/arena/*).
+  arena:
+    # ARENA_PUBLIC_ORIGIN: the exact Origin every arena POST must carry and the base of the
+    # OAuth redirect_uri. Empty means https://<global.domain>.
+    publicOrigin: ''
+    # An existing Secret holding GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET (arena-secrets in
+    # production). Mounted optional and read-only at /var/run/arena-secrets; the web reads the
+    # files per request, so sign-in stays off (status reports auth: false) until both exist.
+    secretName: ''
   # An existing Secret holding the key that signs guess game rounds (GEO_ROUND_SECRET).
   # Unset, each web process signs with a random key, so rounds end on a restart.
   geoRoundSecret:
