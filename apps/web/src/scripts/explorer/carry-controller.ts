@@ -183,7 +183,12 @@ class Carry<T> {
       signal,
     });
     if (this.coarse) {
-      this.longPress = window.setTimeout(() => this.step({ type: 'longpress' }), LONG_PRESS_MS);
+      // Counted from the press, not from when this chunk finished loading.
+      const held = Math.max(0, performance.now() - event.timeStamp);
+      this.longPress = window.setTimeout(
+        () => this.step({ type: 'longpress' }),
+        Math.max(0, LONG_PRESS_MS - held),
+      );
     }
   }
 
