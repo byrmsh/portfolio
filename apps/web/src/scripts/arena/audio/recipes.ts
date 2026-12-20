@@ -504,6 +504,58 @@ const pickupArmour: Recipe = {
   },
 };
 
+// The power battery: a rising 180 to 720 Hz charge sweep under three blips
+// of the battery's cluster, each a step higher, ending on a bright ring.
+const pickupPower: Recipe = {
+  len: 1.0,
+  variants: 1,
+  level: 0.5,
+  build(v) {
+    const sweep = osc(v, 'triangle', 180, 0, 0.62);
+    sweep.frequency.exponentialRampToValueAtTime(720, v.t + 0.55);
+    chain(
+      sweep,
+      env(v, [
+        [0, 0],
+        [0.04, 0.5],
+        [0.5, 0.4],
+        [0.6, 0],
+      ]),
+      v.out,
+    );
+    const cluster: [number, number][] = [
+      [691, 0.3],
+      [762, 0.34],
+      [850, 0.34],
+    ];
+    const blip = (t0: number, k: number, tail: number) => {
+      const e = env(v, [
+        [t0, 0],
+        [t0 + 0.004, 1],
+        [t0 + 0.07, 0.35],
+        [t0 + tail, 0],
+      ]);
+      e.connect(v.out);
+      partials(
+        v,
+        cluster.flatMap(
+          ([f, g]) =>
+            [
+              [f * k, g],
+              [f * k * 2.02, g * 0.6],
+            ] as [number, number][],
+        ),
+        t0,
+        t0 + tail,
+        e,
+      );
+    };
+    blip(0.1, 1, 0.12);
+    blip(0.25, 1.26, 0.12);
+    blip(0.4, 1.5, 0.5);
+  },
+};
+
 const spawn: Recipe = {
   len: 1.08,
   variants: 1,
@@ -1183,6 +1235,7 @@ export const RECIPES = {
   gaussZing,
   pickupHealth,
   pickupArmour,
+  pickupPower,
   spawn,
   step,
   stepGrass,

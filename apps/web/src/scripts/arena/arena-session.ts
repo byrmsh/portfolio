@@ -27,6 +27,7 @@ import {
   type PlayerView,
   type PropView,
   type KillWeapon,
+  type PickupKind,
   type SnapshotMsg,
   type Vec3,
   type WeaponSlot,
@@ -51,7 +52,7 @@ import { loadSettings, saveSettings, type ArenaSettings } from './settings';
 import { fetchMe, startSignIn } from './signin';
 import { fetchStatus, type ArenaStatus } from './status';
 import { SnapshotBuffer } from './interp';
-import { Sfx } from './audio';
+import { Sfx, type SfxName } from './audio';
 import { Avatars } from './avatars';
 import { Beams } from './beams';
 import { Effects } from './effects';
@@ -67,6 +68,11 @@ export interface ArenaContext {
 }
 
 const TICK_MS = 1000 / TICK_HZ;
+const PICKUP_SOUND: Record<PickupKind, SfxName> = {
+  health: 'pickupHealth',
+  armour: 'pickupArmour',
+  power: 'pickupPower',
+};
 const MAX_CATCHUP = 3;
 /** Name tags show for players this close (m). */
 const TAG_RANGE = 30;
@@ -854,13 +860,18 @@ export class ArenaSession {
         case 'pickup': {
           const item = this.map.pickups[e.pickup];
           if (!item) break;
-          const health = item.kind === 'health';
-          sfx?.play(health ? 'pickupHealth' : 'pickupArmour', e.player === me ? undefined : item);
+          const sound = PICKUP_SOUND[item.kind];
+          sfx?.play(sound, e.player === me ? undefined : item);
           if (e.player === me)
             this.hud.pickup(
-              format(health ? this.ctx.labels.pickup_health : this.ctx.labels.pickup_armour, {
-                n: e.amount,
-              }),
+              format(
+                item.kind === 'health'
+                  ? this.ctx.labels.pickup_health
+                  : this.ctx.labels.pickup_armour,
+                {
+                  n: e.amount,
+                },
+              ),
             );
           break;
         }

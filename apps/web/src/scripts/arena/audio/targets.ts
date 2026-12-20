@@ -75,6 +75,12 @@ export const ONE_SHOT_TARGETS = {
     source: 'measured',
     note: 'battery: two blips of a 690 to 850 Hz cluster',
   },
+  pickupPower: {
+    duration: 0.9,
+    centroid: 1500,
+    source: 'design',
+    note: 'power battery: a rising charge sweep under three climbing battery blips',
+  },
   spawn: {
     duration: 0.99,
     centroid: 568,
