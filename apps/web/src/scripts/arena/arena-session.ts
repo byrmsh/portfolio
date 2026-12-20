@@ -62,6 +62,10 @@ const TICK_MS = 1000 / TICK_HZ;
 const MAX_CATCHUP = 3;
 /** Name tags show for players this close (m). */
 const TAG_RANGE = 30;
+/** Name tags sit this far (m) above the head centre: the head top plus 0.35 m. */
+const TAG_ABOVE_HEAD = 0.55;
+/** Inside this range (m) name tags are hidden. */
+const TAG_MIN = 2;
 
 type Phase = 'loading' | 'open' | 'exiting' | 'closed';
 
@@ -737,8 +741,10 @@ export class ArenaSession {
     for (const [id, p] of this.heads) {
       const who = this.roster.get(id);
       if (!who) continue;
-      this.v.set(p.x, p.y, p.z);
-      const near = this.v.distanceTo(cam.position) < TAG_RANGE;
+      // Above the head top rather than on the head centre; dropped up close, where the face says who it is.
+      this.v.set(p.x, p.y + TAG_ABOVE_HEAD, p.z);
+      const d = this.v.distanceTo(cam.position);
+      const near = d < TAG_RANGE && d > TAG_MIN;
       this.v.project(cam);
       const visible = near && this.v.z < 1 && Math.abs(this.v.x) < 1 && Math.abs(this.v.y) < 1;
       out.push({
