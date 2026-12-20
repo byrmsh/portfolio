@@ -15,6 +15,8 @@ export const FOOTPRINT_PER_PX = 0.03;
 export const WIDTH_M = { min: 6, max: 40 };
 export const DEPTH_M = { min: 6, max: 60 };
 
+/** Height of the paved slabs (sidewalk kerb height), which buildings stand on (m). */
+export const SLAB_H = 0.15;
 /** Raised sidewalk along every street (m). */
 export const SIDEWALK_M = 1.6;
 /** Carriageway of the avenues and ring roads (m). */

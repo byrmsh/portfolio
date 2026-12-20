@@ -19,6 +19,7 @@ import {
   type Intersection,
   type Object3D,
 } from 'three';
+import { SLAB_H } from '../../../lib/explorer/constants';
 import {
   cityBlocks,
   outskirtLots,
@@ -43,8 +44,8 @@ import { retint, type Palette, type Themes } from './theme';
  */
 export const SHADOW_LAYER = 1;
 
-/** Height of the paved slabs (sidewalk kerb height), which buildings stand on (m). */
-export const SLAB_H = 0.15;
+/** Height of the paved slabs, which buildings stand on (m); lives in lib/explorer/constants.ts. */
+export { SLAB_H };
 
 function roundedRect({ x0, z0, x1, z1 }: GroundRect, r: number): Shape {
   // Shape space is (x, -z) so that rotating the extrusion by -90 degrees about X lays it on the ground.
