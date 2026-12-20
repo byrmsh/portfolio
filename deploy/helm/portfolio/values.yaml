@@ -55,6 +55,11 @@ web:
     # The street explorer's guess game: the country (ISO alpha-2) it answers with when
     # a request has no Cloudflare x-owner-country header.
     geoAnswerCountry: BR
+  # An existing Secret holding the key that signs guess game rounds (GEO_ROUND_SECRET).
+  # Unset, each web process signs with a random key, so rounds end on a restart.
+  geoRoundSecret:
+    name: ''
+    key: GEO_ROUND_SECRET
   resources:
     requests:
       memory: 128Mi

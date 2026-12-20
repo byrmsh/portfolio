@@ -43,6 +43,16 @@ spec:
               value: {{ .Values.web.env.prometheusUrl | quote }}
             - name: GEO_ANSWER_COUNTRY
               value: {{ .Values.web.env.geoAnswerCountry | quote }}
+            {{- with .Values.web.geoRoundSecret }}
+            {{- if .name }}
+            - name: GEO_ROUND_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .name | quote }}
+                  key: {{ .key | quote }}
+                  optional: true
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080

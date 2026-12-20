@@ -30,8 +30,10 @@ Some web widgets fetch JSON endpoints during SSR (for example `/system-status.js
   - Recommended in-cluster value is an in-pod origin like `http://127.0.0.1:8080` (chart default) to avoid hairpinning out via ingress/Cloudflare.
 - `web.env.apiOrigin` feeds `API_ORIGIN` for server-side calls to the API (default `http://api-service:3000`).
 - `web.env.prometheusUrl` feeds `PROMETHEUS_URL` for `/system-status.json` Prometheus queries.
-- `web.env.geoAnswerCountry` feeds `GEO_ANSWER_COUNTRY`, the country (ISO 3166-1 alpha-2, default `BR`) the street explorer's guess game answers with when a request has no `x-owner-country` header (which a Cloudflare Transform Rule sets and which takes precedence). The web server reads it per request, so changing it needs a rollout but no image rebuild.
   - Recommended in-cluster value is `http://grafana-stack-kube-prometh-prometheus.monitoring.svc.cluster.local:9090`.
+- `web.env.geoAnswerCountry` feeds `GEO_ANSWER_COUNTRY`, the country (ISO 3166-1 alpha-2, default `BR`) the street explorer's guess game answers with when a request has no `x-owner-country` header (which a Cloudflare Transform Rule sets and which takes precedence). The web server reads it per request, so changing it needs a rollout but no image rebuild.
+- `web.geoRoundSecret.name` and `.key` name an existing Secret and key that feed `GEO_ROUND_SECRET`, the key that signs the guess game's round tokens. The chart creates no Secret; with no name set (the default) the variable is left out and each web process signs with a random key, so rounds in progress end when a pod restarts. The reference is `optional`, so a missing Secret does not block the pod.
+- The guess game endpoints (`/api/geo/*`) rate-limit each client address (`cf-connecting-ip`, else the socket address) in the web process's memory, which holds while `web.replicas` is 1.
 
 ## Install / Upgrade
 
