@@ -6,6 +6,8 @@
 // as float32, a clean replay lands on the same bits and the error is zero.
 
 import {
+  dequantPos,
+  hullBox,
   roundState,
   seqNewer,
   stepPlayer,
@@ -13,6 +15,7 @@ import {
   type CollisionWorld,
   type MoveCmd,
   type PlayerState,
+  type PlayerView,
   type SelfState,
 } from '@portfolio/arena-core';
 
@@ -20,20 +23,46 @@ import {
 export const SNAP_M = 0.25;
 export const SMOOTH_MS = 100;
 /**
- * The snap threshold for a correction from a tick that touched a prop. The server carries a
- * player standing on a rising prop (prop flying) by up to 0.16 m a tick, which prediction
- * does not model; corrections of that size are smoothed rather than snapped every snapshot.
+ * The snap threshold for a correction from a tick that touched a prop or another player. The
+ * server carries a player standing on a rising prop (prop flying) by up to 0.16 m a tick, and
+ * another player keeps moving after the snapshot prediction saw them in, neither of which
+ * prediction models; corrections of that size are smoothed rather than snapped every snapshot.
  */
 export const PROP_SNAP_M = 1;
 const MAX_PENDING = 64;
+/**
+ * Snapshots carry other players' positions in steps of 1/64 m, off by up to half a step. Their
+ * hulls are shrunk by half a step and a millimetre, so a predicted box resting on a head or
+ * pressed against a side touches the remote hull instead of starting inside it (which would
+ * let it pass through); the cost is a correction of under 2 cm on contact, smoothed.
+ */
+const REMOTE_SHRINK = dequantPos(1) / 2 + 0.001;
+
+/** The hulls prediction collides with besides props: every other living player in the newest snapshot, standing or ducked. */
+export function remoteHulls(players: readonly PlayerView[], you: number): Aabb[] {
+  const out: Aabb[] = [];
+  for (const p of players) {
+    if (p.id === you || !p.alive) continue;
+    const b = hullBox(p.x, p.y, p.z, p.duck >= 1);
+    out.push({
+      minX: b.minX + REMOTE_SHRINK,
+      minY: b.minY + REMOTE_SHRINK,
+      minZ: b.minZ + REMOTE_SHRINK,
+      maxX: b.maxX - REMOTE_SHRINK,
+      maxY: b.maxY - REMOTE_SHRINK,
+      maxZ: b.maxZ - REMOTE_SHRINK,
+    });
+  }
+  return out;
+}
 
 export interface PredictStats {
-  /** Reconciles that moved the state (prop-contact and synth ones excluded). */
+  /** Reconciles that moved the state (prop-contact, player-contact and synth ones excluded). */
   corrections: number;
   /** Corrections of SNAP_M or more (excluded ones not counted). */
   snaps: number;
   maxErr: number;
-  /** Reconciles left out of the stats: a prop was touched, or the server simulated neutral ticks. */
+  /** Reconciles left out of the stats: a prop or another player was touched, or the server simulated neutral ticks. */
   skippedPropTicks: number;
   /** Every counted correction, for the 99th percentile in the stats hook (last 2000). */
   errors: number[];
@@ -87,7 +116,7 @@ export class Predictor {
     if (this.pending.length > MAX_PENDING) this.pending.shift();
   }
 
-  /** Resets to self.state at ackSeq and replays the rest; errors under 0.25 m are smoothed over 100 ms, larger ones snap. Ticks whose step touched a prop, and synth snapshots, are left out of the stats (a synth correction snaps). */
+  /** Resets to self.state at ackSeq and replays the rest; errors under 0.25 m are smoothed over 100 ms, larger ones snap. Ticks whose step touched a prop or another player, and synth snapshots, are left out of the stats (a synth correction snaps). */
   reconcile(self: SelfState, ackSeq: number, dynamic: readonly Aabb[]): void {
     this.pending = this.pending.filter((p) => seqNewer(p.seq, ackSeq));
     let s = roundState(self.state);

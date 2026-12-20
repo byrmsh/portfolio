@@ -1,16 +1,22 @@
 import {
   buildCollisionWorld,
+  dequantPos,
+  hullBox,
+  MOVE,
   moveCmdOf,
+  penetrates,
+  quantPos,
   roundState,
   spawnState,
   stepPlayer,
   type Aabb,
   type MoveCmd,
   type PlayerState,
+  type PlayerView,
   type SelfState,
 } from '@portfolio/arena-core';
 import { describe, expect, it } from 'vitest';
-import { Predictor, SNAP_M } from './predict';
+import { Predictor, remoteHulls, SNAP_M } from './predict';
 
 const world = buildCollisionWorld({
   statics: [{ minX: 5, minY: 0, minZ: -50, maxX: 6, maxY: 3, maxZ: 50 }],
@@ -154,5 +160,97 @@ describe('Predictor', () => {
     });
     expect(touching.stats.corrections).toBe(0);
     expect(touching.stats.skippedPropTicks).toBe(1);
+  });
+});
+
+describe('other players in prediction', () => {
+  const q = (m: number) => dequantPos(quantPos(m));
+  const view = (o: Partial<PlayerView> & { id: number }): PlayerView => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    pitch: 0,
+    duck: 0,
+    alive: true,
+    protected: false,
+    onGround: true,
+    weapon: 1,
+    holding: false,
+    ...o,
+  });
+
+  it('collides with every other living player, standing or ducked, not with itself or the dead', () => {
+    const hulls = remoteHulls(
+      [
+        view({ id: 0 }),
+        view({ id: 1, x: 3 }),
+        view({ id: 2, x: 6, duck: 1 }),
+        view({ id: 3, alive: false }),
+      ],
+      0,
+    );
+    expect(hulls).toHaveLength(2);
+    expect(hulls[0].maxY).toBeCloseTo(MOVE.hullStand, 1);
+    expect(hulls[1].maxY).toBeCloseTo(MOVE.hullDuck, 1);
+    // Shrunk inside the server hull by more than the snapshot rounds a position off.
+    const full = hullBox(3, 0, 0, false);
+    expect(hulls[0].minX).toBeGreaterThan(full.minX);
+    expect(hulls[0].maxY).toBeLessThan(full.maxY);
+  });
+
+  /** The local player runs `cmd` for `ticks`; the server steps it against the exact remote hull, the client against the snapshot's quantised one. */
+  function against(other: PlayerState, start: PlayerState, cmd: MoveCmd, ticks: number) {
+    let t = 0;
+    const pred = new Predictor(world, () => t);
+    const exact = [hullBox(other.x, other.y, other.z, other.ducked)];
+    const seen = remoteHulls([view({ id: 1, x: q(other.x), y: q(other.y), z: q(other.z) })], 0);
+    let server = f32(start);
+    pred.reset(server);
+    const lag = 4;
+    const sent: MoveCmd[] = [];
+    for (let i = 1; i <= ticks; i++) {
+      t += 1000 / 30;
+      sent.push(cmd);
+      pred.apply(i, cmd, seen);
+      // Never inside the hull it predicts against, so it cannot pass through it.
+      expect(
+        penetrates(hullBox(pred.current!.x, pred.current!.y, pred.current!.z, false), seen[0]),
+      ).toBe(false);
+      const ack = i - lag;
+      if (ack < 1) continue;
+      server = f32(stepPlayer(server, sent[ack - 1], world, exact).state);
+      pred.reconcile(self(server), ack, seen);
+    }
+    return { pred, server };
+  }
+
+  it('stops a run into another player at contact without snapping', () => {
+    const other = f32(spawnState(0.1234, -3.0101, 0));
+    const { pred, server } = against(
+      other,
+      spawnState(0, 0, 0),
+      moveCmdOf({ buttons: 0, forward: 127, side: 0, yaw: 0 }),
+      60,
+    );
+    expect(server.z - other.z).toBeCloseTo(2 * MOVE.hullHalf, 2);
+    expect(Math.abs(pred.current!.z - server.z)).toBeLessThan(0.02);
+    expect(pred.stats.snaps).toBe(0);
+  });
+
+  it('keeps standing on a head the snapshot rounds a little off', () => {
+    const other = f32(spawnState(0.2, 0.1, 0.0037));
+    const head = hullBox(other.x, other.y, other.z, false).maxY;
+    const { pred, server } = against(
+      other,
+      { ...spawnState(0.2, 0.1, 0), y: head + 0.3, onGround: false },
+      moveCmdOf({ buttons: 0, forward: 0, side: 0, yaw: 0 }),
+      40,
+    );
+    expect(server.onGround).toBe(true);
+    expect(server.y - head).toBeLessThan(0.01);
+    expect(pred.current!.onGround).toBe(true);
+    expect(Math.abs(pred.current!.y - server.y)).toBeLessThan(0.02);
+    expect(pred.stats.snaps).toBe(0);
   });
 });

@@ -44,7 +44,7 @@ import { format } from './hud/labels';
 import { ArenaHud, type ArenaLabels, type ArenaUiState, type HudAction, type NameTag } from './hud';
 import { Net, OFFLINE, shouldRetry } from './net';
 import { PauseGate } from './pause';
-import { Predictor } from './predict';
+import { Predictor, remoteHulls } from './predict';
 import { loadSettings, saveSettings, type ArenaSettings } from './settings';
 import { fetchMe, startSignIn } from './signin';
 import { fetchStatus, type ArenaStatus } from './status';
@@ -97,6 +97,8 @@ export class ArenaSession {
   private readonly propAabbs: Aabb[] = this.map.props.map((p) =>
     propBounds(p.kind, p.x, p.y, p.z, restQuat(p.yaw)),
   );
+  /** What prediction collides with besides the statics: propAabbs and the other living players at the newest snapshot. */
+  private solids: Aabb[] = this.propAabbs;
   private readonly propIndex = new Map(this.map.props.map((p, i) => [p.id, i]));
   /** The prop this player holds (by id), as the newest snapshot says. */
   private heldId: number | null = null;
@@ -399,6 +401,7 @@ export class ArenaSession {
       if (i !== undefined)
         this.propAabbs[i] = propBounds(this.map.props[i].kind, p.x, p.y, p.z, p.q);
     }
+    this.solids = [...this.propAabbs, ...remoteHulls(m.players, this.you)];
     const first = this.latest === null;
     this.latest = m;
     this.onEvents(m);
@@ -531,7 +534,7 @@ export class ArenaSession {
     const kg = this.heldKg();
     const cmd =
       kg !== null && kg >= 50 ? { ...s.cmd, speedFactor: MOVE.heavyPropSpeedFactor } : s.cmd;
-    if (this.alive) this.predictor.apply(this.seq, cmd, this.propAabbs);
+    if (this.alive) this.predictor.apply(this.seq, cmd, this.solids);
     if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
   }
 
@@ -613,7 +616,7 @@ export class ArenaSession {
     if (m.tick === this.reconciled) return;
     this.reconciled = m.tick;
     const self = m.self;
-    if (self.alive) this.predictor.reconcile(self, m.ackSeq, this.propAabbs);
+    if (self.alive) this.predictor.reconcile(self, m.ackSeq, this.solids);
     else this.predictor.reset(self.state);
     if (self.alive !== this.alive) {
       this.alive = self.alive;
