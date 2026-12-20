@@ -1,11 +1,8 @@
 // The world around the buildings, as a list of independent layers: light,
-// sky and ground today. Each layer adds its objects to the scene, registers
-// its GPU resources with the session's disposer, and may react to camera
-// movement.
-//
-// Extension point (slice 3): street trees, lamps, benches and other props are
-// new layers. Write a `LayerFactory` in its own file and append it to
-// LAYERS; nothing else in the scene needs to change.
+// sky, ground, and street furniture and greenery. Each layer adds its objects
+// to the scene, registers its GPU resources with the session's disposer, and
+// may react to camera movement. A new layer is a `LayerFactory` in its own
+// file, appended to LAYERS.
 
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { CityPlan } from '../../../../lib/explorer/types';
@@ -14,6 +11,7 @@ import type { Quality } from '../quality';
 import type { Palette } from '../theme';
 import { groundLayer } from './ground';
 import { lightingLayer } from './lighting';
+import { propsLayer } from './props';
 import { skyLayer } from './sky';
 
 export interface EnvironmentContext {
@@ -33,7 +31,7 @@ export interface EnvironmentLayer {
 
 export type LayerFactory = (ctx: EnvironmentContext) => EnvironmentLayer;
 
-const LAYERS: LayerFactory[] = [lightingLayer, skyLayer, groundLayer];
+const LAYERS: LayerFactory[] = [lightingLayer, skyLayer, groundLayer, propsLayer];
 
 export interface Environment {
   update(dt: number, camera: Camera): boolean;

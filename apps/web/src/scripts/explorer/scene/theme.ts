@@ -21,6 +21,18 @@ export interface Palette {
   lawn: [string, string];
   /** Gutters along the kerbs, manhole covers and drains, and the rims round the covers. */
   roadDetail: { gutter: string; cover: string; rim: string };
+  /** Street furniture and trees; `glow` is the lamp light at dusk. */
+  props: {
+    canopy: [string, string];
+    conifer: string;
+    trunk: string;
+    metal: string;
+    wood: string;
+    bin: string;
+    band: string;
+    glass: string;
+    glow: string;
+  };
   exposure: number;
 }
 
@@ -36,6 +48,17 @@ const day: Omit<Palette, 'accent'> = {
   markingOpacity: 0.85,
   lawn: ['#7c9a6a', '#6b8a5c'],
   roadDetail: { gutter: '#3c3c43', cover: '#35353b', rim: '#6b6b72' },
+  props: {
+    canopy: ['#5f8a5a', '#4e7a4c'],
+    conifer: '#3f6b4a',
+    trunk: '#78716c',
+    metal: '#3f4148',
+    wood: '#a47148',
+    bin: '#2f4a3c',
+    band: '#e7e5e4',
+    glass: '#e5e7eb',
+    glow: '#fde68a',
+  },
   exposure: 1,
 };
 
@@ -52,6 +75,17 @@ const dusk: Omit<Palette, 'accent'> = {
   markingOpacity: 0.6,
   lawn: ['#34503c', '#2b4433'],
   roadDetail: { gutter: '#222228', cover: '#1d1d22', rim: '#45454d' },
+  props: {
+    canopy: ['#2f5236', '#284a30'],
+    conifer: '#22412d',
+    trunk: '#57524e',
+    metal: '#2b2d33',
+    wood: '#6b4a32',
+    bin: '#22352b',
+    band: '#9ca3af',
+    glass: '#fef3c7',
+    glow: '#fde68a',
+  },
   exposure: 1.2,
 };
 
