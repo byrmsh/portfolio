@@ -83,4 +83,15 @@ describe('SnapshotBuffer', () => {
     b.sample(10, o);
     expect(o.players.map((p) => p.id)).toEqual([1]);
   });
+
+  it('counts interpolated, extrapolated and held samples', () => {
+    const b = new SnapshotBuffer();
+    b.push(snap(10, [view(1, 0)]));
+    b.push(snap(11, [view(1, 0.3)]));
+    const o = out();
+    b.sample(10.5, o);
+    b.sample(12, o);
+    b.sample(30, o);
+    expect(b.stats).toEqual({ interp: 1, extrap: 1, hold: 1 });
+  });
 });

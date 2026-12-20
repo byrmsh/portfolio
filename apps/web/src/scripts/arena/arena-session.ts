@@ -138,6 +138,8 @@ export class ArenaSession {
   private diedAt = 0;
   private acc = 0;
   private lastNow = 0;
+  /** The render tick remote players were last sampled at, for the debug hook. */
+  private lastRenderTick = 0;
   private failingSince: number | null = null;
   private connectingDetail: string | undefined;
   private retryTimer = 0;
@@ -277,6 +279,10 @@ export class ArenaSession {
           tick: this.latest?.tick ?? -1,
           spawnTick: this.lastSpawnTick,
           yaw: this.ctrl.view.yaw,
+          frameAt: this.lastNow,
+          renderTick: this.lastRenderTick,
+          newestTick: this.buffer.newestTick,
+          samples: { ...this.buffer.stats },
         }),
       });
       this.disposer.add(() => this.debug?.remove());
@@ -581,7 +587,8 @@ export class ArenaSession {
       }
       if (this.acc >= TICK_MS) this.acc = 0;
       this.reconcile(now);
-      this.buffer.sample(this.net.renderTick(now), this.sampled);
+      this.lastRenderTick = this.net.renderTick(now);
+      this.buffer.sample(this.lastRenderTick, this.sampled);
       this.avatars.sync(this.sampled.players, this.roster, now);
       this.pickupsView.sync(this.latest.pickups, now / 1000);
     }

@@ -4,7 +4,14 @@
 // 100 ms past the newest sample. A teleport (a respawn) is never blended.
 
 import type { PlayerView, PropView, SnapshotMsg } from '@portfolio/arena-core';
-import { bracket, lerp, lerpAngle, nlerpQuat, TELEPORT_M } from '../../lib/arena/interp-math';
+import {
+  bracket,
+  lerp,
+  lerpAngle,
+  MAX_EXTRAP_TICKS,
+  nlerpQuat,
+  TELEPORT_M,
+} from '../../lib/arena/interp-math';
 
 const TRACK = 12;
 
@@ -36,6 +43,8 @@ export class SnapshotBuffer {
   private newest = -1;
   /** This client's id, left out of the remote players. */
   self = -1;
+  /** Remote player samples by kind since the last reset, for the debug hook. */
+  readonly stats = { interp: 0, extrap: 0, hold: 0 };
 
   /** Forgets every track: a new connection may come from a restarted server whose ticks start over. */
   reset(): void {
@@ -82,6 +91,7 @@ export class SnapshotBuffer {
     if (b.i < 0) return null;
     const a = t.views[b.i];
     if (b.j >= 0) {
+      this.stats.interp++;
       const c = t.views[b.j];
       if (far(a, c) || a.alive !== c.alive) return b.t < 1 ? a : c;
       return {
@@ -94,7 +104,10 @@ export class SnapshotBuffer {
         duck: lerp(a.duck, c.duck, b.t),
       };
     }
-    if (b.t === 0 || b.i === 0) return a;
+    if (b.t === 0 || b.i === 0 || b.t >= MAX_EXTRAP_TICKS) {
+      this.stats.hold++;
+      if (b.t === 0 || b.i === 0) return a;
+    } else this.stats.extrap++;
     // Past the newest sample: carry on at the last velocity for at most 100 ms.
     const p = t.views[b.i - 1];
     const dt = t.ticks[b.i] - t.ticks[b.i - 1];
