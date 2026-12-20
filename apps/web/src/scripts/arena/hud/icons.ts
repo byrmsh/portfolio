@@ -33,6 +33,19 @@ export function gaussIcon(w = 48, h = 24): string {
   );
 }
 
+/** The shotgun: a stock left, a receiver over the trigger, a pump grip under a long barrel to the right. 48 by 24. */
+export function shotgunIcon(w = 48, h = 24): string {
+  return svg(
+    '0 0 48 24',
+    w,
+    h,
+    '<path d="M3 13.2 13 9.5H22V15H15.5L13.6 19.4A1.2 1.2 0 0 1 12.5 20.1H10.2A.8.8 0 0 1 9.5 19L11 15.6 4.6 17.4A1.2 1.2 0 0 1 3 16.2Z" fill="currentColor"/>' +
+      '<path d="M22 10.4H45.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<rect x="27" y="12.2" width="9" height="4" rx="1.4" fill="currentColor"/>' +
+      '<path d="M29.2 13v2.4M31.5 13v2.4M33.8 13v2.4" stroke="var(--arena-icon-ink, #fff)" stroke-width="1" stroke-linecap="round" opacity=".55"/>',
+  );
+}
+
 /** A crate, for kills by a flying prop. 24 by 24. */
 export function crateIcon(size = 24): string {
   return svg(
@@ -126,7 +139,7 @@ export function githubIcon(size = 18): string {
   );
 }
 
-export type KillIconKind = 'crowbar' | 'gauss' | 'crate' | 'fall' | 'skull';
+export type KillIconKind = 'crowbar' | 'gauss' | 'shotgun' | 'crate' | 'fall' | 'skull';
 
 export function killIcon(kind: KillIconKind): string {
   switch (kind) {
@@ -134,6 +147,8 @@ export function killIcon(kind: KillIconKind): string {
       return crowbarIcon(36, 18);
     case 'gauss':
       return gaussIcon(36, 18);
+    case 'shotgun':
+      return shotgunIcon(36, 18);
     case 'crate':
       return crateIcon(18);
     case 'fall':

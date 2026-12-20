@@ -24,6 +24,7 @@ import {
   type PlayerState,
   type PlayerView,
   type SelfState,
+  type WeaponSlot,
 } from '@portfolio/arena-core';
 
 /** Corrections under this are smoothed out over SMOOTH_MS; larger ones snap. */
@@ -104,7 +105,7 @@ export interface PredictStats {
 /** What the gun reads from an input: the raw buttons, the slot and the aim. */
 export interface GunInput {
   buttons: number;
-  weapon: 1 | 2;
+  weapon: WeaponSlot;
   yaw: number;
   pitch: number;
 }

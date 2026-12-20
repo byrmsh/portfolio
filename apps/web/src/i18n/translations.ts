@@ -259,6 +259,7 @@ const enTranslations = {
     you_fragged: 'You fragged {login} with the {weapon}',
     weapon_crowbar: 'crowbar',
     weapon_gauss: 'gauss gun',
+    weapon_shotgun: 'shotgun',
     weapon_prop: 'a flying prop',
     weapon_fall: 'a fall',
     scoreboard: 'Scoreboard',

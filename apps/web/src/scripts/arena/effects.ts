@@ -109,10 +109,10 @@ export class Effects {
     disposer.add(() => scene.remove(this.blobsMesh));
   }
 
-  /** A burst of sparks at `at`. */
-  sparks(at: Vec3, kind: 'metal' | 'dust'): void {
+  /** A burst of `count` sparks at `at` (a shotgun pellet throws fewer). */
+  sparks(at: Vec3, kind: 'metal' | 'dust', count: number = SPARKS_PER_HIT): void {
     const speed = kind === 'metal' ? 4 : 2;
-    for (let n = 0; n < SPARKS_PER_HIT; n++) {
+    for (let n = 0; n < count; n++) {
       const i = this.next;
       this.next = (this.next + 1) % SPARK_POOL;
       this.position.setXYZ(i, at.x, at.y, at.z);

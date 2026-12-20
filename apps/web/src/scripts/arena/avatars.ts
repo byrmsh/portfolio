@@ -21,6 +21,7 @@ import {
 import { wrapAngle, type PlayerView, type Vec3 } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
+import { shotgunBody } from './models/shotgun';
 import { CORE_COLOR, gaussBody, gaussCore, gaussVane, VANE_SPIN, vaneMatrix } from './models/gauss';
 import { FLASH, HAIR } from './models/palette';
 import {
@@ -153,8 +154,8 @@ export function animate(
   out.torsoPitch += pitch / 3;
   out.headPitch += (pitch * 2) / 3;
 
-  if (v.weapon === 2) {
-    // Both hands forward on the gauss gun.
+  if (v.weapon === 2 || v.weapon === 3) {
+    // Both hands forward on the gauss gun or the shotgun.
     const h = 1;
     out.armR.pitch = 1.05 * h + pitch / 3;
     out.armR.bend = 0.45;
@@ -217,6 +218,7 @@ const GRABBER_IN_TORSO = new Vector3(0.12, 0.17, -0.42);
 export class Avatars {
   private readonly parts: InstancedMesh[] = [];
   private readonly crowbars: InstancedMesh;
+  private readonly shotguns: InstancedMesh;
   private readonly bodies: InstancedMesh;
   private readonly prongs: InstancedMesh;
   private readonly cores: InstancedMesh;
@@ -266,6 +268,7 @@ export class Avatars {
     researcherParts().forEach((g, i) => this.parts.push(make(g, flat, max * PART_INSTANCES[i])));
     this.crowbars = make(crowbarGeometry(), satin, max);
     this.bodies = make(gaussBody(), flat, max);
+    this.shotguns = make(shotgunBody(), flat, max);
     this.prongs = make(gaussVane(), satin, max * 3);
     this.cores = make(gaussCore(), glow, max);
   }
@@ -280,6 +283,7 @@ export class Avatars {
     this.now = nowMs;
     const counts = new Array<number>(PART_COUNT).fill(0);
     let crowbars = 0;
+    let shotguns = 0;
     let bodies = 0;
     let prongs = 0;
     let drawn = 0;
@@ -351,6 +355,17 @@ export class Avatars {
           this.prongs.setColorAt(prongs, tint(this.white));
           prongs++;
         }
+      } else if (v.weapon === 3) {
+        // The shotgun rides where the gauss gun does, kicking back on a shot.
+        const pitch = clamp(v.pitch, -60 * DEG, 60 * DEG);
+        const recoil =
+          swingT !== null && swingT < ANIM.recoil ? ANIM.recoilM * (1 - swingT / ANIM.recoil) : 0;
+        this.m2.makeRotationX((pitch * 2) / 3);
+        this.m2.setPosition(GRABBER_IN_TORSO.x, GRABBER_IN_TORSO.y, GRABBER_IN_TORSO.z + recoil);
+        this.m.multiplyMatrices(p.torso, this.m2);
+        this.shotguns.setMatrixAt(shotguns, this.m);
+        this.shotguns.setColorAt(shotguns, tint(this.white));
+        shotguns++;
       } else {
         this.crowbars.setMatrixAt(crowbars, p.gripR);
         this.crowbars.setColorAt(crowbars, tint(this.white));
@@ -362,6 +377,7 @@ export class Avatars {
 
     this.parts.forEach((mesh, i) => this.finish(mesh, counts[i]));
     this.finish(this.crowbars, crowbars);
+    this.finish(this.shotguns, shotguns);
     this.finish(this.bodies, bodies);
     this.finish(this.cores, bodies);
     this.finish(this.prongs, prongs);

@@ -413,7 +413,8 @@ html[data-theme='dark'] .arena-hud {
 }
 
 .arena-weapons[data-weapon='2'] .arena-weapons__inf,
-.arena-weapons[data-weapon='1'] .arena-charge {
+.arena-weapons[data-weapon='1'] .arena-charge,
+.arena-weapons[data-weapon='3'] .arena-charge {
   display: none;
 }
 

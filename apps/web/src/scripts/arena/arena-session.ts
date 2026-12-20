@@ -20,7 +20,11 @@ import {
   propBounds,
   PROTOCOL_MINOR,
   restQuat,
+  SHOTGUN,
+  SHOTGUN_IDLE,
+  shotgunInput,
   TICK_HZ,
+  traceShotgun,
   type Aabb,
   type ArenaMap,
   type CollisionWorld,
@@ -28,6 +32,8 @@ import {
   type PropView,
   type KillWeapon,
   type PickupKind,
+  type ShotgunFire,
+  type ShotgunState,
   type SnapshotMsg,
   type Vec3,
   type WeaponSlot,
@@ -73,6 +79,8 @@ const PICKUP_SOUND: Record<PickupKind, SfxName> = {
   armour: 'pickupArmour',
   power: 'pickupPower',
 };
+/** The wheel and Q step through the slots that hold a weapon. */
+const NEXT_WEAPON: Record<WeaponSlot, WeaponSlot> = { 1: 2, 2: 3, 3: 1, 4: 1 };
 const MAX_CATCHUP = 3;
 /** Name tags show for players this close (m). */
 const TAG_RANGE = 30;
@@ -137,6 +145,10 @@ export class ArenaSession {
   private you = -1;
   private seq = 0;
   private weapon: WeaponSlot = 1;
+  /** Our own shotgun's pump cycle, stepped on every sent input as the server steps it: shots play at once. */
+  private shotgun: ShotgunState = SHOTGUN_IDLE;
+  /** Pump sounds due (performance.now ms): ours have no player, others are heard where they stand. */
+  private pumps: { at: number; player: number | null }[] = [];
   private readonly roster = new Map<number, { login: string; gid: number; hair: number }>();
   private latest: SnapshotMsg | null = null;
   private reconciled = -1;
@@ -252,7 +264,7 @@ export class ArenaSession {
       signal,
       onPause: () => this.onUnlock(),
       onWeapon: (slot) => {
-        this.weapon = slot === 0 ? (this.weapon === 1 ? 2 : 1) : slot;
+        this.weapon = slot === 0 ? NEXT_WEAPON[this.weapon] : slot;
         this.viewmodel.setWeapon(this.weapon);
         this.weaponHudUpdate();
       },
@@ -584,6 +596,11 @@ export class ArenaSession {
     const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
     const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
     if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
+    if (this.alive) {
+      const pump = shotgunInput(this.shotgun, s.buttons, this.weapon);
+      this.shotgun = pump.next;
+      if (pump.fire) this.shotgunShot(pump.fire, this.seq & 0xff, s.yaw, s.pitch, now);
+    }
     if (this.alive && this.predictor.longJumped) {
       if (!this.reducedMotion) this.punchDeg = MOVE.longJumpPunchDeg;
       this.sfx?.play('longJump');
@@ -638,6 +655,74 @@ export class ArenaSession {
     }
     this.beams.add(t.segments, charged);
     for (const m of t.marks) this.effects.sparks(m.at, 'metal');
+  }
+
+  /** A predicted shotgun blast of our own: the kick, the sound, the pump to come, and the pellets traced from the eye. */
+  private shotgunShot(fire: ShotgunFire, seed: number, yaw: number, pitch: number, now: number) {
+    const double = fire === 'double';
+    this.viewmodel.shotgunShot(double);
+    this.sfx?.shotgunFire(undefined, double);
+    this.pumps.push({
+      at: now + (double ? SHOTGUN.doublePumpAfter : SHOTGUN.pumpAfter) * TICK_MS,
+      player: null,
+    });
+    const s = this.predictor.current;
+    if (!s) return;
+    const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
+    this.drawPellets(this.you, eye, yaw, pitch, fire, seed, true);
+  }
+
+  /**
+   * Redraws a shot's pellets from its seed on the client, against the other players at the
+   * newest snapshot, the props and the world: a muzzle flash at the gun, and impact sparks where
+   * pellets strike the world (dust) or a prop (metal). Pellets that strike a player show as the
+   * hit event's flash instead.
+   */
+  private drawPellets(
+    shooter: number,
+    eye: Vec3,
+    yaw: number,
+    pitch: number,
+    fire: ShotgunFire,
+    seed: number,
+    own: boolean,
+  ) {
+    const players = remoteHulls(
+      (this.latest?.players ?? []).filter((p) => p.id !== shooter),
+      this.you,
+    ).map((box, i) => ({ id: i, box }));
+    const props = this.map.props.map((p, i) => ({ id: p.id, box: this.propAabbs[i] }));
+    const t = traceShotgun({ eye, yaw, pitch, fire, seed, players, props, world: this.world });
+    // The muzzle, placed as drawBeam places the gauss gun's.
+    const dir = viewDir(yaw, pitch);
+    const rx = -Math.cos(yaw);
+    const rz = Math.sin(yaw);
+    const side = own ? 0.12 : 0;
+    const drop = own ? 0.1 : 0.25;
+    const reach = own ? 0.5 : 0.7;
+    this.effects.sparks(
+      {
+        x: eye.x + dir.x * reach - rx * side,
+        y: eye.y + dir.y * reach - drop,
+        z: eye.z + dir.z * reach - rz * side,
+      },
+      'metal',
+      fire === 'double' ? 10 : 6,
+    );
+    for (const p of t.pellets) {
+      if (!p.hit || p.hit.kind === 'player') continue;
+      this.effects.sparks(p.end, p.hit.kind === 'world' ? 'dust' : 'metal', 2);
+    }
+  }
+
+  /** Pump sounds whose time has come. */
+  private playPumps(now: number) {
+    if (this.pumps.length === 0) return;
+    const due = this.pumps.filter((p) => p.at <= now);
+    if (due.length === 0) return;
+    this.pumps = this.pumps.filter((p) => p.at > now);
+    for (const p of due)
+      this.sfx?.shotgunPump(p.player === null ? undefined : this.posOf(p.player));
   }
 
   /** Fire held for a tick: a predicted crowbar swing, or a respawn request while dead. */
@@ -712,6 +797,7 @@ export class ArenaSession {
       Math.hypot(state.vx, state.vz),
       this.settings.bob && !this.reducedMotion,
     );
+    this.playPumps(now);
     this.effects.frame(dt);
     this.beams.frame(dt);
     this.town.env.update(dt, this.stage.camera);
@@ -732,6 +818,9 @@ export class ArenaSession {
     else this.predictor.reset(self.state);
     if (self.alive !== this.alive) {
       this.alive = self.alive;
+      // The server starts every life with the shotgun ready.
+      this.shotgun = SHOTGUN_IDLE;
+      this.pumps = this.pumps.filter((p) => p.player !== null);
       if (!self.alive) {
         this.diedAt = now;
         this.hud.deathCard({
@@ -886,6 +975,29 @@ export class ArenaSession {
           this.drawBeam({ x: e.x, y: e.y, z: e.z }, e.yaw, e.pitch, e.damage, e.charged, false);
           this.gaussSound(e.charged ? 'charged' : 'fire', this.posOf(e.player));
           break;
+        case 'shotgun': {
+          // Our own blasts are drawn when predicted.
+          if (e.player === me) break;
+          this.avatars.swing(e.player);
+          const fire: ShotgunFire = e.double ? 'double' : 'single';
+          this.drawPellets(
+            e.player,
+            { x: e.x, y: e.y, z: e.z },
+            e.yaw,
+            e.pitch,
+            fire,
+            e.seed,
+            false,
+          );
+          sfx?.shotgunFire(this.posOf(e.player), e.double);
+          this.pumps.push({
+            at:
+              performance.now() +
+              (e.double ? SHOTGUN.doublePumpAfter : SHOTGUN.pumpAfter) * TICK_MS,
+            player: e.player,
+          });
+          break;
+        }
         case 'overcharge':
           this.gaussSound('overcharge', e.player === me ? undefined : this.posOf(e.player));
           break;

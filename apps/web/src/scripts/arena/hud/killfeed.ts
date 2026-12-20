@@ -24,6 +24,7 @@ const ICON: Record<KillWeapon, KillIconKind> = {
   crowbar: 'crowbar',
   prop: 'crate',
   gauss: 'gauss',
+  shotgun: 'shotgun',
   fall: 'fall',
   world: 'skull',
 };
@@ -34,6 +35,8 @@ export function weaponName(labels: ArenaLabels, weapon: KillWeapon): string {
       return labels.weapon_crowbar;
     case 'gauss':
       return labels.weapon_gauss;
+    case 'shotgun':
+      return labels.weapon_shotgun;
     case 'prop':
       return labels.weapon_prop;
     default:

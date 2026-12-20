@@ -45,9 +45,12 @@ export interface FpsOptions {
   signal: AbortSignal;
   /** Pointer lock was lost while playing (Escape, or the window lost focus). */
   onPause(): void;
-  /** A weapon key: 1, 2, or a wheel step (0 = toggle). */
+  /** A weapon key: 1 to 3, or a wheel step or Q (0 = next). */
   onWeapon(slot: WeaponSlot | 0): void;
 }
+
+/** Weapon keys: slots 1 to 3 (slot 4 has no weapon yet), and Q for the next one. */
+const WEAPON_KEYS: Record<string, WeaponSlot | 0> = { Digit1: 1, Digit2: 2, Digit3: 3, KeyQ: 0 };
 
 const KEYS: Record<string, string> = {
   KeyW: 'f',
@@ -205,8 +208,9 @@ export class FpsController {
 
   private key(e: KeyboardEvent, down: boolean) {
     if (this.paused && down) return;
-    if (down && !e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'KeyQ')) {
-      this.o.onWeapon(e.code === 'Digit1' ? 1 : e.code === 'Digit2' ? 2 : 0);
+    const slot = WEAPON_KEYS[e.code];
+    if (down && !e.repeat && slot !== undefined) {
+      this.o.onWeapon(slot);
       return;
     }
     const k = KEYS[e.code];

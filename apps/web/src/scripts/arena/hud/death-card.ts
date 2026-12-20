@@ -23,6 +23,7 @@ const ICON: Record<KillWeapon, KillIconKind> = {
   crowbar: 'crowbar',
   prop: 'crate',
   gauss: 'gauss',
+  shotgun: 'shotgun',
   fall: 'fall',
   world: 'skull',
 };

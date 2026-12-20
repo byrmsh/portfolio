@@ -5,7 +5,8 @@
 // Animations: an idle sway and a walk bob (both off when the bob setting is
 // off), lowering and raising on a weapon switch, the crowbar swing, the
 // gauss gun's kick on a shot (harder for a charged one), and its coil drum
-// spinning up and its core heating while it charges.
+// spinning up and its core heating while it charges, and the shotgun's kick
+// and its pump, the left hand racking the fore-end back and forth.
 
 import {
   BoxGeometry,
@@ -23,7 +24,7 @@ import {
   type Scene,
   Vector2,
 } from 'three';
-import type { WeaponSlot } from '@portfolio/arena-core';
+import { SHOTGUN, TICK_HZ, type WeaponSlot } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
 import {
@@ -36,6 +37,7 @@ import {
   vaneMatrix,
 } from './models/gauss';
 import { model, piece } from './models/kit';
+import { shotgunBody } from './models/shotgun';
 import { EMERALD, GLOVE, SUIT, SUIT_SHADOW } from './models/palette';
 
 /** Seconds. */
@@ -46,6 +48,8 @@ export const VIEW_ANIM = {
   strike: 0.09,
   recover: 0.22,
   recoil: 0.28,
+  /** The shotgun's pump: the fore-end back, then forward. */
+  pump: 0.3,
 } as const;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -73,8 +77,8 @@ const LAYOUT = {
  * 640 px breakpoint.
  */
 const PANEL = {
-  wide: { w: 276, h: 74, right: 18, bottom: 18 },
-  narrow: { w: 178, h: 56, right: 10, bottom: 12 },
+  wide: { w: 358, h: 74, right: 18, bottom: 18 },
+  narrow: { w: 236, h: 56, right: 10, bottom: 12 },
 } as const;
 /** The glove's reach right of the grip, as a share of the screen height per unit of scale. */
 const GLOVE_REACH = 0.1;
@@ -117,6 +121,12 @@ const HANDS: Record<WeaponSlot, { right: Rest; left: Rest | null }> = {
     right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
     left: { x: 0.02, y: -0.3, z: -0.86, rx: 0.4, ry: -0.75, rz: -0.4 },
   },
+  3: {
+    right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
+    left: { x: 0.04, y: -0.33, z: -0.9, rx: 0.4, ry: -0.75, rz: -0.4 },
+  },
+  // Slot 4 is not selectable yet: the crowbar's rest stands in.
+  4: { right: { x: 0.3, y: -0.29, z: -0.6, rx: 0.15, ry: 0.25, rz: 0.3 }, left: null },
 };
 
 export class Viewmodel {
@@ -129,6 +139,7 @@ export class Viewmodel {
   private readonly left = new Group();
   private readonly crowbar: Mesh;
   private readonly gun = new Group();
+  private readonly shotgun: Mesh;
   private readonly vanes: InstancedMesh;
   private readonly coreMaterial: MeshBasicMaterial;
   private readonly hemi: HemisphereLight;
@@ -143,6 +154,9 @@ export class Viewmodel {
   private switchT = Infinity;
   private swingT = Infinity;
   private shotT = Infinity;
+  /** Seconds since the shotgun's pump started; the pump starts `pumpIn` after a shot. */
+  private pumpT = Infinity;
+  private pumpIn = Infinity;
   /** The last shot's kick: 1 for a full charge, less for a primary. */
   private kick = 0.4;
   private hold = 0;
@@ -197,6 +211,10 @@ export class Viewmodel {
     this.gun.position.set(0, -0.01, 0);
     this.right.add(this.gun);
 
+    this.shotgun = mesh(shotgunBody(), flat);
+    this.shotgun.position.set(0, -0.01, 0);
+    this.right.add(this.shotgun);
+
     this.sway.add(this.right, this.left);
     this.place.add(this.sway);
     this.root.add(this.place);
@@ -230,6 +248,15 @@ export class Viewmodel {
     this.kick = charged ? 1 : 0.35;
   }
 
+  /** A shotgun blast: the double kicks harder; the pump racks after HL's delay. */
+  shotgunShot(double: boolean): void {
+    if (this.weapon !== 3) return;
+    this.shotT = 0;
+    this.kick = double ? 1 : 0.6;
+    this.pumpT = Infinity;
+    this.pumpIn = (double ? SHOTGUN.doublePumpAfter : SHOTGUN.pumpAfter) / TICK_HZ;
+  }
+
   /** The gun's charge, 0 idle to 1 full: spins the drum and heats the core. */
   charge(k: number): void {
     this.holdTarget = clamp(k, 0, 1);
@@ -246,6 +273,14 @@ export class Viewmodel {
     this.time += dt;
     this.swingT += dt;
     this.shotT += dt;
+    this.pumpT += dt;
+    if (this.pumpIn !== Infinity) {
+      this.pumpIn -= dt;
+      if (this.pumpIn <= 0) {
+        this.pumpIn = Infinity;
+        this.pumpT = 0;
+      }
+    }
     this.hold += (this.holdTarget - this.hold) * Math.min(1, dt * 12);
     this.spin = (this.spin + dt * VANE_SPIN * this.hold) % (Math.PI * 2);
 
@@ -279,12 +314,14 @@ export class Viewmodel {
     this.right.position.set(r.x, r.y, r.z);
     this.right.rotation.set(r.rx, r.ry, r.rz);
     if (this.weapon === 1) this.animateSwing();
+    else if (this.weapon === 3) this.animateShotgun();
     else this.animateGun();
     const l = HANDS[this.weapon].left;
     if (l) {
       this.left.position.set(l.x, l.y, l.z);
       this.left.rotation.set(l.rx, l.ry, l.rz);
       if (this.weapon === 2) this.left.position.z += this.recoil() * 0.6;
+      if (this.weapon === 3) this.left.position.z += this.recoil() * 0.07 + this.pump() * 0.09;
     }
   }
 
@@ -316,6 +353,9 @@ export class Viewmodel {
     this.weapon = slot;
     this.crowbar.visible = slot === 1;
     this.gun.visible = slot === 2;
+    this.shotgun.visible = slot === 3;
+    this.pumpIn = Infinity;
+    this.pumpT = Infinity;
     this.left.visible = HANDS[slot].left !== null;
   }
 
@@ -347,6 +387,21 @@ export class Viewmodel {
         ? t / 0.04
         : Math.exp(-(t - 0.04) * 14) * (1 - (t - 0.04) / (VIEW_ANIM.recoil - 0.04));
     return k * this.kick;
+  }
+
+  /** 0 to 1 and back over VIEW_ANIM.pump: how far the fore-end is racked. */
+  private pump(): number {
+    const t = this.pumpT / VIEW_ANIM.pump;
+    if (t >= 1) return 0;
+    return t < 0.45 ? smooth(t / 0.45) : 1 - smooth((t - 0.45) / 0.55);
+  }
+
+  private animateShotgun() {
+    const k = this.recoil();
+    // A shot kicks the gun back and its muzzle up; the pump tips it a little.
+    this.right.position.z += k * 0.07;
+    this.right.position.y += k * 0.02;
+    this.right.rotation.x += k * 0.3 + this.pump() * 0.06;
   }
 
   private animateGun() {

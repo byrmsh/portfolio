@@ -1,10 +1,11 @@
-// Bottom right: the two weapon slots (1 crowbar, 2 gauss gun; the active one
-// lit) and the readout beside them. Neither uses ammo, so the crowbar reads ∞;
+// Bottom right: the weapon slots (1 crowbar, 2 gauss gun, 3 shotgun; the active
+// one lit) and the readout beside them. None uses ammo, so the crowbar and the
+// shotgun read ∞;
 // the gauss gun reads a charge ring, full when ready, that empties as a charge
 // starts and fills to a full charge.
 
 import type { WeaponSlot } from '@portfolio/arena-core';
-import { crowbarIcon, gaussIcon, iconEl } from './icons';
+import { crowbarIcon, gaussIcon, iconEl, shotgunIcon } from './icons';
 import { format, type ArenaLabels } from './labels';
 
 const RING_R = 19;
@@ -13,7 +14,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export class Weapons {
   readonly el: HTMLDivElement;
-  private readonly slots: Record<WeaponSlot, HTMLDivElement>;
+  private readonly slots: Partial<Record<WeaponSlot, HTMLDivElement>>;
   private readonly infinity: HTMLSpanElement;
   private readonly ring: HTMLDivElement;
   private readonly holdText: HTMLSpanElement;
@@ -31,8 +32,9 @@ export class Weapons {
     this.slots = {
       1: this.slot(1, crowbarIcon(52, 26), labels.weapon_crowbar),
       2: this.slot(2, gaussIcon(52, 26), labels.weapon_gauss),
+      3: this.slot(3, shotgunIcon(52, 26), labels.weapon_shotgun),
     };
-    strip.append(this.slots[1], this.slots[2]);
+    for (const el of Object.values(this.slots)) strip.append(el);
 
     const readout = document.createElement('div');
     readout.className = 'arena-weapons__readout';
@@ -91,8 +93,8 @@ export class Weapons {
   }
 
   set(slot: WeaponSlot, o: { charge: number; holdingKg: number | null }) {
-    this.slots[1].classList.toggle('is-active', slot === 1);
-    this.slots[2].classList.toggle('is-active', slot === 2);
+    for (const [n, el] of Object.entries(this.slots))
+      el.classList.toggle('is-active', Number(n) === slot);
     this.el.dataset.weapon = String(slot);
     const charge = Math.min(1, Math.max(0, o.charge));
     this.ringArc.setAttribute('stroke-dashoffset', (RING_C * (1 - charge)).toFixed(2));
