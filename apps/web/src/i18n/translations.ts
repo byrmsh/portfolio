@@ -186,7 +186,7 @@ const enTranslations = {
     open_page: 'Go to {page}',
     opening_page: 'Walking to {page}…',
     page_failed: "Couldn't open {page}.",
-    guess_prompt: "Guess the country I'm in right now",
+    guess_prompt: 'Guess where I am',
     guess_map: 'World map: pick a country. Press plus or minus to zoom.',
     guess_search: 'Find a country',
     guess_submit: 'Submit guess',
