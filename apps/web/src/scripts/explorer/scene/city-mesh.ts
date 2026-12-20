@@ -7,9 +7,13 @@
 // then blends to it (theme).
 
 import {
+  BufferAttribute,
+  BufferGeometry,
   ExtrudeGeometry,
   Group,
+  Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Shape,
   type Intersection,
@@ -32,6 +36,12 @@ import {
 import type { Disposer } from './disposer';
 import { pavingTexture } from './textures';
 import { retint, type Palette, type Themes } from './theme';
+
+/**
+ * The layer of shadow-only meshes: the sun's shadow camera sees it, the
+ * street camera and the pickers do not.
+ */
+export const SHADOW_LAYER = 1;
 
 /** Height of the paved slabs (sidewalk kerb height), which buildings stand on (m). */
 export const SLAB_H = 0.15;
@@ -107,6 +117,8 @@ export class CityMesh {
       );
       place(built, lot.x, lot.z, lot.rotation);
     }
+
+    this.group.add(shadowCaster(this.built, disposer));
 
     const slabs = [...cityBlocks(plan), ...outskirtsStrip(plan)].map((r) => roundedRect(r, 0.6));
     const geometry = disposer.track(
@@ -189,6 +201,68 @@ export class CityMesh {
   tickAll(t: number) {
     for (const b of this.ticks) b.tick(t);
   }
+}
+
+/**
+ * One shadow-only mesh for every building's still body, so the shadow map
+ * costs one draw call for them rather than one per building (the street
+ * camera still draws, and culls, each body on its own). Moving parts keep
+ * casting their own shadows.
+ */
+function shadowCaster(built: BuiltBuilding[], disposer: Disposer): Mesh {
+  const parts: { geometry: BufferGeometry; matrix: Matrix4 }[] = [];
+  let vertices = 0;
+  let indices = 0;
+  for (const b of built) {
+    b.object.updateMatrixWorld(true);
+    b.object.traverse((o) => {
+      if (!(o instanceof Mesh) || o.name !== 'body' || !o.castShadow) return;
+      o.castShadow = false;
+      const g = o.geometry as BufferGeometry;
+      parts.push({ geometry: g, matrix: o.matrixWorld });
+      const n = g.getAttribute('position').count;
+      vertices += n;
+      indices += g.index ? g.index.count : n;
+    });
+  }
+  const position = new Float32Array(vertices * 3);
+  const index = new Uint32Array(indices);
+  let v = 0;
+  let i = 0;
+  const e = new Float32Array(16);
+  for (const { geometry, matrix } of parts) {
+    const from = geometry.getAttribute('position');
+    matrix.toArray(e);
+    for (let k = 0; k < from.count; k++) {
+      const x = from.getX(k);
+      const y = from.getY(k);
+      const z = from.getZ(k);
+      const o = (v + k) * 3;
+      position[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      position[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      position[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+    if (geometry.index) {
+      const src = geometry.index.array;
+      for (let k = 0; k < src.length; k++) index[i + k] = src[k] + v;
+      i += src.length;
+    } else {
+      for (let k = 0; k < from.count; k++) index[i + k] = v + k;
+      i += from.count;
+    }
+    v += from.count;
+  }
+  const geometry = disposer.track(new BufferGeometry());
+  geometry.setAttribute('position', new BufferAttribute(position, 3));
+  geometry.setIndex(new BufferAttribute(index, 1));
+  geometry.computeBoundingSphere();
+  const material = disposer.track(new MeshBasicMaterial());
+  const mesh = new Mesh(geometry, material);
+  mesh.name = 'shadow-caster';
+  mesh.castShadow = true;
+  mesh.layers.set(SHADOW_LAYER);
+  mesh.matrixAutoUpdate = false;
+  return mesh;
 }
 
 /** The building a picked object belongs to, if any. */

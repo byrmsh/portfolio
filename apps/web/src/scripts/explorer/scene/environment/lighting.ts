@@ -4,6 +4,7 @@
 // colours, strengths and the sun's direction (the moon stands elsewhere).
 
 import { DirectionalLight, HemisphereLight, Vector3 } from 'three';
+import { SHADOW_LAYER } from '../city-mesh';
 import { mixColor, mixNumber } from '../theme';
 import type { LayerFactory } from './index';
 
@@ -25,6 +26,8 @@ export const lightingLayer: LayerFactory = ({
   sun.position.copy(centre).addScaledVector(dir, radius + 60);
   sun.target.position.copy(centre);
   sun.castShadow = true;
+  // The town's merged shadow-only mesh (city-mesh.ts) lives on its own layer.
+  sun.shadow.camera.layers.enable(SHADOW_LAYER);
   sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
   const cam = sun.shadow.camera;
   cam.left = cam.bottom = -radius;
