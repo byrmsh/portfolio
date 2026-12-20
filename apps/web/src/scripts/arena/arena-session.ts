@@ -8,7 +8,10 @@ import {
   buildCollisionWorld,
   Close,
   mapHash,
+  Buttons,
+  CROWBAR,
   MATCH,
+  viewDir,
   parseArenaMap,
   propBounds,
   PROTOCOL_MINOR,
@@ -19,6 +22,7 @@ import {
   type CollisionWorld,
   type PlayerView,
   type PropView,
+  type KillWeapon,
   type SnapshotMsg,
   type WeaponSlot,
 } from '@portfolio/arena-core';
@@ -33,6 +37,7 @@ import { ThemeFade } from '../explorer/scene/theme-fade';
 import '../explorer/scene/hud.css';
 import { installDebug, debugEnabled } from './debug';
 import { FpsController } from './fps-controller';
+import { format } from './hud/labels';
 import { ArenaHud, type ArenaLabels, type ArenaUiState, type HudAction, type NameTag } from './hud';
 import { Net, OFFLINE, shouldRetry } from './net';
 import { PauseGate } from './pause';
@@ -98,6 +103,12 @@ export class ArenaSession {
   /** Made on the first play click, the gesture an AudioContext needs. */
   private sfx: Sfx | null = null;
   private lastSpawnTick = -1;
+  /** Local crowbar readiness (performance.now ms): swings play at once and the server corrects. */
+  private swingReadyAt = 0;
+  private lastSwingAt = 0;
+  private respawnAskedAt = 0;
+  private protectedShown: boolean | null = null;
+  private death: { by: string | null; weapon: KillWeapon } | null = null;
   private readonly buffer = new SnapshotBuffer();
   private readonly sampled = { players: [] as PlayerView[], props: [] as PropView[] };
   private net: Net | null = null;
@@ -495,6 +506,25 @@ export class ArenaSession {
       weapon: this.weapon,
     });
     if (this.alive) this.predictor.apply(this.seq, s.cmd, this.propAabbs);
+    if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
+  }
+
+  /** Fire held for a tick: a predicted crowbar swing, or a respawn request while dead. */
+  private fire(now: number) {
+    if (!this.alive) {
+      const since = now - this.diedAt;
+      if (since >= MATCH.respawnMin * TICK_MS && now - this.respawnAskedAt > 500) {
+        this.respawnAskedAt = now;
+        this.net?.respawn();
+      }
+      return;
+    }
+    if (this.weapon !== 1 || now < this.swingReadyAt) return;
+    this.lastSwingAt = now;
+    this.swingReadyAt = now + CROWBAR.hitCooldown * TICK_MS;
+    this.viewmodel.swing();
+    this.hud.crosshair('swing');
+    this.sfx?.play('swing');
   }
 
   private frame(dt: number, now: number): boolean {
@@ -561,41 +591,139 @@ export class ArenaSession {
     else this.predictor.reset(self.state);
     if (self.alive !== this.alive) {
       this.alive = self.alive;
-      if (!self.alive) this.diedAt = now;
+      if (!self.alive) {
+        this.diedAt = now;
+        this.hud.deathCard({
+          by: this.death?.by ?? null,
+          weapon: this.death?.weapon ?? 'world',
+          canRespawnIn: MATCH.respawnMin / TICK_HZ,
+          forcedIn: MATCH.respawnForce / TICK_HZ,
+        });
+      } else this.hud.deathCard(null);
       if (this.ui === 'playing' || this.ui === 'dead') this.setUi(self.alive ? 'playing' : 'dead');
     }
     this.hud.setVitals(self.health, self.armour);
-    this.hud.crosshair(self.protected ? 'protected' : 'idle');
+    if (self.protected !== this.protectedShown) {
+      this.protectedShown = self.protected;
+      this.hud.crosshair(self.protected ? 'protected' : 'idle');
+    }
   }
 
   /** Game events this slice acts on; the combat slice adds the rest. */
   private onEvents(m: SnapshotMsg) {
     const sfx = this.sfx;
+    const me = this.you;
     for (const e of m.events) {
-      const mine = 'player' in e && e.player === this.you;
       switch (e.kind) {
-        case 'spawn':
+        case 'spawn': {
+          const mine = e.player === me;
           // The server's spawn yaw: the join snapshot and the next one both carry it.
           if (mine && e.tick > this.lastSpawnTick) {
             this.lastSpawnTick = e.tick;
             this.ctrl.view = { yaw: e.yaw, pitch: 0 };
+            this.death = null;
           }
-          if (sfx) sfx.play('spawn', mine ? undefined : this.posOf(e.player));
+          sfx?.play('spawn', mine ? undefined : this.posOf(e.player));
           break;
+        }
+        case 'swing': {
+          if (e.player === me) {
+            // The server's cooldown wins: a miss waits longer than the predicted hit cooldown.
+            if (e.result === 'miss')
+              this.swingReadyAt = this.lastSwingAt + CROWBAR.missCooldown * TICK_MS;
+          } else {
+            this.avatars.swing(e.player);
+            sfx?.play('swing', this.posOf(e.player));
+          }
+          if (e.result === 'world' || e.result === 'prop') {
+            const at = this.swingEnd(e.player);
+            if (at) {
+              this.effects.sparks(at, e.result === 'world' ? 'dust' : 'metal');
+              sfx?.play(e.result === 'world' ? 'thudWorld' : 'clangMetal', at);
+            }
+          }
+          break;
+        }
+        case 'hit': {
+          if (e.victim !== me) this.avatars.flash(e.victim);
+          if (e.attacker === me && e.victim !== me) {
+            this.hud.hitMarker();
+            sfx?.play('hitFlesh', this.posOf(e.victim));
+          }
+          if (e.victim === me) {
+            if (e.attacker !== me) this.hud.damageFrom(e.fromYaw - this.ctrl.view.yaw);
+            sfx?.play(e.amount >= 20 ? 'painHeavy' : 'pain');
+          }
+          break;
+        }
+        case 'kill': {
+          const login = (id: number | null) =>
+            id === null ? null : (this.roster.get(id)?.login ?? '?');
+          const victim = login(e.victim) ?? '?';
+          const killer = e.suicide ? null : login(e.killer);
+          this.hud.killFeed({
+            killer,
+            victim,
+            weapon: e.weapon,
+            mine: e.killer === me || e.victim === me,
+          });
+          if (e.victim === me) {
+            this.death = { by: killer, weapon: e.weapon };
+            sfx?.play('flatline');
+          } else {
+            this.avatars.die(e.victim);
+            if (e.killer === me) sfx?.play('killConfirm');
+          }
+          break;
+        }
         case 'pickup': {
           const item = this.map.pickups[e.pickup];
-          if (sfx && item)
-            sfx.play(
-              item.kind === 'health' ? 'pickupHealth' : 'pickupArmour',
-              mine ? undefined : item,
+          if (!item) break;
+          const health = item.kind === 'health';
+          sfx?.play(health ? 'pickupHealth' : 'pickupArmour', e.player === me ? undefined : item);
+          if (e.player === me)
+            this.hud.pickup(
+              format(health ? this.ctx.labels.pickup_health : this.ctx.labels.pickup_armour, {
+                n: e.amount,
+              }),
             );
           break;
         }
         case 'land':
-          if (sfx && mine) sfx.play('land');
+          if (e.player === me) sfx?.play('land');
+          else if (e.damage > 0) sfx?.play('land', this.posOf(e.player));
           break;
+        case 'quick': {
+          const who = this.roster.get(e.player)?.login;
+          const key = `quick_${e.index}` as 'quick_0';
+          const text = this.ctx.labels[key];
+          if (who && typeof text === 'string') this.hud.quick(who, text);
+          break;
+        }
       }
     }
+  }
+
+  /** Where a swing by `id` ends: the eye plus the crowbar's reach along the view. */
+  private swingEnd(id: number): { x: number; y: number; z: number } | null {
+    if (id === this.you) {
+      const c = this.stage.camera.position;
+      const d = viewDir(this.ctrl.view.yaw, this.ctrl.view.pitch);
+      return {
+        x: c.x + d.x * CROWBAR.reach,
+        y: c.y + d.y * CROWBAR.reach,
+        z: c.z + d.z * CROWBAR.reach,
+      };
+    }
+    const p = this.sampled.players.find((q) => q.id === id);
+    if (!p) return null;
+    const d = viewDir(p.yaw, p.pitch);
+    const eye = p.y + 1.6;
+    return {
+      x: p.x + d.x * CROWBAR.reach,
+      y: eye + d.y * CROWBAR.reach,
+      z: p.z + d.z * CROWBAR.reach,
+    };
   }
 
   private posOf(id: number): { x: number; y: number; z: number } | undefined {
