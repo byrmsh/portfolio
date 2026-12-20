@@ -134,6 +134,50 @@ export const ONE_SHOT_TARGETS = {
     source: 'design',
     note: 'long jump module: air band rising to 1.5 kHz then falling, a take-off hiss',
   },
+  bombPin: {
+    duration: 0.13,
+    centroid: 3400,
+    source: 'design',
+    note: 'pin pulled: a 2.9 kHz snap and a softer second click 55 ms later',
+  },
+  bombThrow: {
+    duration: 0.27,
+    centroid: 900,
+    source: 'design',
+    note: 'bomb thrown: an air band rising 500 to 1400 Hz and falling',
+  },
+  bombBounce: {
+    duration: 0.12,
+    centroid: 2300,
+    dominant: 1720,
+    source: 'design',
+    note: 'bomb on the ground: a hollow metal tick over a dull knock',
+  },
+  grenadeExplode: {
+    duration: 1.9,
+    centroid: 400,
+    source: 'design',
+    note: 'frag blast: crack, a boom falling 70 to 32 Hz, a debris crackle out to 1.8 s',
+  },
+  smokeHiss: {
+    duration: 3.05,
+    centroid: 3500,
+    source: 'design',
+    note: 'smoke canister venting: a steady bright hiss',
+  },
+  flashBang: {
+    duration: 0.3,
+    centroid: 3000,
+    source: 'design',
+    note: 'flash going off: a dry crack with a 150 Hz pop',
+  },
+  flashRing: {
+    duration: 3.05,
+    centroid: 3520,
+    dominant: 3520,
+    source: 'design',
+    note: 'tinnitus after a flash: 3.52 kHz beating at 6 Hz, fading over 3 s',
+  },
 } as const satisfies Record<string, Target>;
 
 export interface LoopTarget {

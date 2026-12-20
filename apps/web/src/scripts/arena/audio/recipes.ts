@@ -858,6 +858,320 @@ const longJump: Recipe = {
   },
 };
 
+/** The pin pulled: a bright snap as the ring frees, then the pin sliding clear. */
+const bombPin: Recipe = {
+  len: 0.16,
+  variants: 3,
+  level: 0.4,
+  build(v) {
+    const k = span(v.r, 0.95, 1.05);
+    for (const [t0, g] of [
+      [0, 1],
+      [span(v.r, 0.05, 0.065), 0.45],
+    ] as const) {
+      chain(
+        noise(v, v.sh.white, t0, t0 + 0.02),
+        filt(v, 'bandpass', 3600 * k, 1.4),
+        env(v, [
+          [t0, 0],
+          [t0 + 0.001, 2.2 * g],
+          [t0 + 0.012, 0],
+        ]),
+        v.out,
+      );
+      const ring = env(
+        v,
+        [
+          [t0, 0.0001],
+          [t0 + 0.001, 0.5 * g],
+          [t0 + 0.07, 0.0001],
+        ],
+        true,
+      );
+      ring.connect(v.out);
+      partials(
+        v,
+        [
+          [2870 * k, 0.6],
+          [4410 * k, 0.35],
+          [6150 * k, 0.15],
+        ],
+        t0,
+        t0 + 0.08,
+        ring,
+      );
+    }
+  },
+};
+
+/** The throw: a short air band swelling and falling past the ear. */
+const bombThrow: Recipe = {
+  len: 0.3,
+  variants: 3,
+  level: 0.38,
+  build(v) {
+    const k = span(v.r, 0.92, 1.08);
+    const band = filt(v, 'bandpass', 500 * k, 2.2);
+    band.frequency.setValueAtTime(500 * k, v.t);
+    band.frequency.exponentialRampToValueAtTime(1400 * k, v.t + 0.1);
+    band.frequency.exponentialRampToValueAtTime(420 * k, v.t + 0.26);
+    chain(
+      noise(v, v.sh.pink, 0, 0.28),
+      band,
+      amp(v, 3),
+      env(v, [
+        [0, 0],
+        [0.09, 1],
+        [0.14, 0.6],
+        [0.27, 0],
+      ]),
+      v.out,
+    );
+    chain(
+      noise(v, v.sh.white, 0, 0.28),
+      filt(v, 'bandpass', 2200 * k, 2),
+      amp(v, 0.5),
+      env(v, [
+        [0, 0],
+        [0.08, 1],
+        [0.2, 0],
+      ]),
+      v.out,
+    );
+  },
+};
+
+/** A bomb hitting the ground: a hollow metal tick over a dull knock, short because it repeats. */
+const bombBounce: Recipe = {
+  len: 0.16,
+  variants: 4,
+  level: 0.42,
+  build(v) {
+    const k = span(v.r, 0.9, 1.12);
+    chain(
+      noise(v, v.sh.white, 0, 0.015),
+      filt(v, 'bandpass', 2400 * k, 1.2),
+      env(v, [
+        [0, 0],
+        [0.0008, 1.6],
+        [0.008, 0],
+      ]),
+      v.out,
+    );
+    // The can's ring: inharmonic partials, the higher ones dying first.
+    const ring = env(
+      v,
+      [
+        [0, 0.0001],
+        [0.001, 0.7],
+        [0.12, 0.0001],
+      ],
+      true,
+    );
+    ring.connect(v.out);
+    partials(
+      v,
+      [
+        [1720 * k, 0.5],
+        [2930 * k, 0.4],
+        [4610 * k, 0.22],
+      ],
+      0,
+      0.13,
+      ring,
+    );
+    const knock = osc(v, 'sine', 210 * k, 0, 0.06);
+    knock.frequency.exponentialRampToValueAtTime(120 * k, v.t + 0.04);
+    chain(
+      knock,
+      env(v, [
+        [0, 0],
+        [0.002, 0.6],
+        [0.05, 0],
+      ]),
+      v.out,
+    );
+  },
+};
+
+/**
+ * The frag going off: a hard crack, a saturated low boom that drops from
+ * 70 to 32 Hz over a second, a mid roar of noise, and a crackling debris
+ * tail of falling bits out to about 1.8 s.
+ */
+const grenadeExplode: Recipe = {
+  len: 2.1,
+  variants: 2,
+  level: 1,
+  build(v) {
+    const k = span(v.r, 0.93, 1.07);
+    // The crack: a few milliseconds of full-band noise.
+    chain(
+      noise(v, v.sh.white, 0, 0.04),
+      filt(v, 'lowpass', 7000),
+      env(v, [
+        [0, 0],
+        [0.001, 3],
+        [0.025, 0.4],
+        [0.04, 0],
+      ]),
+      v.out,
+    );
+    // The boom: a falling sine and low noise, driven into the clipper.
+    const drive = shaper(v, 3);
+    drive.connect(v.out);
+    const boom = osc(v, 'sine', 70 * k, 0, 1.3);
+    boom.frequency.exponentialRampToValueAtTime(32 * k, v.t + 1.1);
+    chain(
+      boom,
+      env(
+        v,
+        [
+          [0, 0.0001],
+          [0.006, 1.4],
+          [0.25, 0.6],
+          [1.25, 0.0001],
+        ],
+        true,
+      ),
+      drive,
+    );
+    const lowNoise = filt(v, 'lowpass', 900 * k);
+    lowNoise.frequency.setValueAtTime(900 * k, v.t);
+    lowNoise.frequency.exponentialRampToValueAtTime(160, v.t + 1.2);
+    chain(
+      noise(v, v.sh.pink, 0, 1.4),
+      lowNoise,
+      env(
+        v,
+        [
+          [0, 0.0001],
+          [0.004, 3.2],
+          [0.3, 1],
+          [1.4, 0.0001],
+        ],
+        true,
+      ),
+      drive,
+    );
+    // The roar: mid noise that rolls off fast.
+    const roar = chain(
+      noise(v, v.sh.white, 0, 0.8),
+      filt(v, 'bandpass', 1300 * k, 0.8),
+      env(
+        v,
+        [
+          [0, 0.0001],
+          [0.005, 1.1],
+          [0.7, 0.0001],
+        ],
+        true,
+      ),
+    );
+    withRoom(v, roar, 0.7);
+    // The debris: crackle through a bright band, rising then fading as bits land.
+    const bits = chain(
+      noise(v, v.sh.crackle, 0.12, 1.95),
+      filt(v, 'bandpass', 2600 * k, 1.1),
+      env(v, [
+        [0.12, 0],
+        [0.3, 0.55],
+        [0.8, 0.35],
+        [1.9, 0],
+      ]),
+    );
+    withRoom(v, bits, 0.5);
+  },
+};
+
+/** The smoke canister venting: a steady bright hiss with a little flutter, about 3 s. */
+const smokeHiss: Recipe = {
+  len: 3.1,
+  variants: 1,
+  level: 0.3,
+  build(v) {
+    const flutter = tremolo(v, 9, 0.25, 0, 3.05, 'triangle');
+    flutter.connect(v.out);
+    const e = () =>
+      env(v, [
+        [0, 0],
+        [0.06, 1],
+        [0.3, 0.85],
+        [2.4, 0.75],
+        [3.05, 0],
+      ]);
+    chain(noise(v, v.sh.white, 0, 3.05), filt(v, 'highpass', 1800), amp(v, 0.7), e(), flutter);
+    chain(noise(v, v.sh.white, 0, 3.05), filt(v, 'bandpass', 4200, 1.2), amp(v, 1.2), e(), flutter);
+    chain(noise(v, v.sh.pink, 0, 3.05), filt(v, 'bandpass', 700, 1.5), amp(v, 0.6), e(), flutter);
+  },
+};
+
+/** The flash going off: a sharp dry crack with a short pop under it. */
+const flashBang: Recipe = {
+  len: 0.6,
+  variants: 2,
+  level: 0.95,
+  build(v) {
+    const crack = chain(
+      noise(v, v.sh.white, 0, 0.12),
+      filt(v, 'highpass', 900),
+      shaper(v, 4),
+      env(
+        v,
+        [
+          [0, 0.0001],
+          [0.0008, 2.5],
+          [0.11, 0.0001],
+        ],
+        true,
+      ),
+    );
+    withRoom(v, crack, 0.6);
+    const pop = osc(v, 'sine', span(v.r, 140, 160), 0, 0.1);
+    pop.frequency.exponentialRampToValueAtTime(60, v.t + 0.08);
+    chain(
+      pop,
+      env(v, [
+        [0, 0],
+        [0.002, 1.2],
+        [0.09, 0],
+      ]),
+      v.out,
+    );
+  },
+};
+
+/** The ringing in a flashed player's ears: a high tone with a slow beat, fading over 3 s. */
+const flashRing: Recipe = {
+  len: 3.1,
+  variants: 1,
+  level: 0.22,
+  build(v) {
+    const e = env(
+      v,
+      [
+        [0, 0.0001],
+        [0.08, 1],
+        [0.6, 0.7],
+        [3.05, 0.0001],
+      ],
+      true,
+    );
+    e.connect(v.out);
+    partials(
+      v,
+      [
+        [3520, 0.6],
+        [3526, 0.4],
+        [7040, 0.05],
+      ],
+      0,
+      3.05,
+      e,
+    );
+  },
+};
+
 export const RECIPES = {
   swing,
   hitFlesh,
@@ -879,6 +1193,13 @@ export const RECIPES = {
   killConfirm,
   land,
   longJump,
+  bombPin,
+  bombThrow,
+  bombBounce,
+  grenadeExplode,
+  smokeHiss,
+  flashBang,
+  flashRing,
 } satisfies Record<string, Recipe>;
 
 export type SfxName = keyof typeof RECIPES;
