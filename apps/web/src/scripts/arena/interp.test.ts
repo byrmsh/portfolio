@@ -1,0 +1,76 @@
+import type { PlayerView, SnapshotMsg } from '@portfolio/arena-core';
+import { describe, expect, it } from 'vitest';
+import { SnapshotBuffer } from './interp';
+
+const view = (id: number, x: number, o: Partial<PlayerView> = {}): PlayerView => ({
+  id,
+  x,
+  y: 0,
+  z: 0,
+  yaw: 0,
+  pitch: 0,
+  duck: 0,
+  alive: true,
+  protected: false,
+  onGround: true,
+  weapon: 1,
+  holding: false,
+  ...o,
+});
+
+const snap = (tick: number, players: PlayerView[]): SnapshotMsg =>
+  ({
+    type: 'snapshot',
+    tick,
+    ackSeq: 0,
+    full: false,
+    pickups: 0,
+    players,
+    props: [],
+    events: [],
+  }) as unknown as SnapshotMsg;
+
+const out = () => ({ players: [] as PlayerView[], props: [] });
+
+describe('SnapshotBuffer', () => {
+  it('samples between ticks', () => {
+    const b = new SnapshotBuffer();
+    b.push(snap(10, [view(1, 0)]));
+    b.push(snap(11, [view(1, 0.3)]));
+    const o = out();
+    b.sample(10.5, o);
+    expect(o.players[0].x).toBeCloseTo(0.15);
+  });
+
+  it('extrapolates past the newest sample and stops after 100 ms', () => {
+    const b = new SnapshotBuffer();
+    b.push(snap(10, [view(1, 0)]));
+    b.push(snap(11, [view(1, 0.3)]));
+    const o = out();
+    b.sample(12, o);
+    expect(o.players[0].x).toBeCloseTo(0.6);
+    b.sample(14, o);
+    expect(o.players[0].x).toBeCloseTo(1.2);
+    b.sample(30, o);
+    expect(o.players[0].x).toBeCloseTo(1.2);
+  });
+
+  it('never blends across a respawn and drops players that left', () => {
+    const b = new SnapshotBuffer();
+    b.push(snap(10, [view(1, 0), view(2, 5)]));
+    b.push(snap(11, [view(1, 40)]));
+    const o = out();
+    b.sample(10.5, o);
+    expect(o.players.map((p) => p.id)).toEqual([1]);
+    expect([0, 40]).toContain(o.players[0].x);
+  });
+
+  it('leaves out its own id', () => {
+    const b = new SnapshotBuffer();
+    b.self = 3;
+    b.push(snap(10, [view(3, 0), view(1, 1)]));
+    const o = out();
+    b.sample(10, o);
+    expect(o.players.map((p) => p.id)).toEqual([1]);
+  });
+});

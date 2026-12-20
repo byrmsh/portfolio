@@ -1,0 +1,108 @@
+// Remote players and props drawn INTERP_DELAY_MS behind the newest snapshot
+// (plan sections 2.2 and 3.11): each entity keeps a short track of samples by
+// tick, sampled at the render tick with a blend, or extrapolated for at most
+// 100 ms past the newest sample. A teleport (a respawn) is never blended.
+
+import type { PlayerView, PropView, SnapshotMsg } from '@portfolio/arena-core';
+import { bracket, lerp, lerpAngle, nlerpQuat, TELEPORT_M } from '../../lib/arena/interp-math';
+
+const TRACK = 12;
+
+interface Track<T> {
+  ticks: number[];
+  views: T[];
+}
+
+function push<T>(tracks: Map<number, Track<T>>, id: number, tick: number, view: T): void {
+  let t = tracks.get(id);
+  if (!t) tracks.set(id, (t = { ticks: [], views: [] }));
+  if (t.ticks.length && t.ticks[t.ticks.length - 1] >= tick) return;
+  t.ticks.push(tick);
+  t.views.push(view);
+  if (t.ticks.length > TRACK) {
+    t.ticks.shift();
+    t.views.shift();
+  }
+}
+
+const far = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+  Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > TELEPORT_M;
+
+export class SnapshotBuffer {
+  private readonly players = new Map<number, Track<PlayerView>>();
+  private readonly props = new Map<number, Track<PropView>>();
+  /** Ids in the newest snapshot; a player missing from it has left. */
+  private present = new Set<number>();
+  private newest = -1;
+  /** This client's id, left out of the remote players. */
+  self = -1;
+
+  push(m: SnapshotMsg): void {
+    if (m.tick <= this.newest) return;
+    this.newest = m.tick;
+    this.present = new Set();
+    for (const p of m.players) {
+      if (p.id === this.self) continue;
+      this.present.add(p.id);
+      push(this.players, p.id, m.tick, p);
+    }
+    for (const id of this.players.keys()) if (!this.present.has(id)) this.players.delete(id);
+    // A prop missing from a snapshot is asleep where its last sample left it.
+    for (const p of m.props) push(this.props, p.id, m.tick, p);
+  }
+
+  get newestTick(): number {
+    return this.newest;
+  }
+
+  sample(renderTick: number, out: { players: PlayerView[]; props: PropView[] }): void {
+    out.players.length = 0;
+    out.props.length = 0;
+    for (const [id, t] of this.players) {
+      if (!this.present.has(id)) continue;
+      const v = this.samplePlayer(t, renderTick);
+      if (v) out.players.push(v);
+    }
+    for (const t of this.props.values()) {
+      const v = this.sampleProp(t, renderTick);
+      if (v) out.props.push(v);
+    }
+  }
+
+  private samplePlayer(t: Track<PlayerView>, rt: number): PlayerView | null {
+    const b = bracket(t.ticks, rt);
+    if (b.i < 0) return null;
+    const a = t.views[b.i];
+    if (b.j >= 0) {
+      const c = t.views[b.j];
+      if (far(a, c) || a.alive !== c.alive) return b.t < 1 ? a : c;
+      return {
+        ...a,
+        x: lerp(a.x, c.x, b.t),
+        y: lerp(a.y, c.y, b.t),
+        z: lerp(a.z, c.z, b.t),
+        yaw: lerpAngle(a.yaw, c.yaw, b.t),
+        pitch: lerp(a.pitch, c.pitch, b.t),
+        duck: lerp(a.duck, c.duck, b.t),
+      };
+    }
+    if (b.t === 0 || b.i === 0) return a;
+    // Past the newest sample: carry on at the last velocity for at most 100 ms.
+    const p = t.views[b.i - 1];
+    const dt = t.ticks[b.i] - t.ticks[b.i - 1];
+    if (far(p, a) || !a.alive) return a;
+    const k = b.t / dt;
+    return { ...a, x: a.x + (a.x - p.x) * k, y: a.y + (a.y - p.y) * k, z: a.z + (a.z - p.z) * k };
+  }
+
+  private sampleProp(t: Track<PropView>, rt: number): PropView | null {
+    const b = bracket(t.ticks, rt);
+    if (b.i < 0) return null;
+    const a = t.views[b.i];
+    if (b.j < 0) return a;
+    const c = t.views[b.j];
+    const q: [number, number, number, number] = [0, 0, 0, 1];
+    nlerpQuat(a.q, c.q, b.t, q);
+    return { id: a.id, x: lerp(a.x, c.x, b.t), y: lerp(a.y, c.y, b.t), z: lerp(a.z, c.z, b.t), q };
+  }
+}
