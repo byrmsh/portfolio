@@ -25,6 +25,7 @@ export function recordShop(ctx: Ctx) {
   const top = groundH + upperH;
 
   // Shop block (painted), with poster-wall wings when wide.
+  kit.solid(shopW, groundH, d - SHOPFRONT_RECESS, 0, 0, cz - SHOPFRONT_RECESS / 2, true);
   kit.slab(
     shopW,
     groundH,
@@ -96,6 +97,7 @@ export function recordShop(ctx: Ctx) {
   // Speaker cabinets either side of the door and a bench.
   for (const s of [-1, 1]) {
     const sx = s * (shopW / 2 - 0.55);
+    kit.solid(0.55, 0.9, 0.42, sx, 0, z + 0.4);
     kit.chamfer(0.55, 0.9, 0.42, sx, 0, z + 0.4, 0.03, p.c.vinyl, { surface: SATIN });
     kit.pipeZ(0.16, 0.04, sx, 0.58, z + 0.62, shade(p.c.vinyl, 2), 10);
     kit.pipeZ(0.08, 0.04, sx, 0.25, z + 0.62, shade(p.c.vinyl, 2), 8);
@@ -108,6 +110,7 @@ export function recordShop(ctx: Ctx) {
     for (const s of [-1, 1]) {
       const wx = s * (shopW / 2 + wing / 2);
       const wh = groundH + 1.2;
+      kit.solid(wing, wh, d, wx, 0, cz, true);
       kit.slab(wing, wh, d, wx, 0, cz, wallC);
       kit.slab(wing + 0.04, 0.2, d + 0.04, wx, wh, cz, p.c.concrete);
       // Posters pasted in a loose grid.

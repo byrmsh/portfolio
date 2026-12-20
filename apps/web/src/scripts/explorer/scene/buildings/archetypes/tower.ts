@@ -23,6 +23,7 @@ export function tower(ctx: Ctx) {
   const clockH = Math.max(2.4, T * 0.62);
   const belfryH = Math.max(2.4, T * 0.55);
   // Base: wider, rusticated courses.
+  kit.solid(T + 0.5, baseH, T + 0.5, 0, 0, tz, true);
   kit.slab(T + 0.5, baseH, T + 0.5, 0, 0, tz, shade(stone, 0.92));
   for (let y = 0.5; y < baseH; y += 0.5)
     kit.slab(T + 0.56, 0.05, T + 0.56, 0, y, tz, shade(stone, 0.82));
@@ -161,6 +162,7 @@ export function tower(ctx: Ctx) {
 
   // Entrance: an arched portal with the name board over it, lamps, the tagline plaque.
   const fz = tz + T / 2 + 0.25;
+  kit.solid(Math.min(T, 2.8) + 0.5, 3.6, 0.3, 0, 0, fz - 0.05);
   kit.slab(Math.min(T, 2.8) + 0.5, 3.6, 0.3, 0, 0, fz - 0.05, shade(stone, 1.05));
   door(ctx, 0, 0.15, fz + 0.1, Math.min(1.6, T * 0.4), 2.5, {
     double: true,
@@ -187,6 +189,7 @@ export function tower(ctx: Ctx) {
     for (const s of [-1, 1]) {
       const wx = s * (T / 2 + 0.25 + wing / 2);
       const wz = z - wd / 2;
+      kit.solid(wing, 3.6, wd - 1.6, wx, 0, wz - 0.8, true);
       kit.slab(wing, 3.6, wd - 1.6, wx, 0, wz - 0.8, stone);
       rearWindows(ctx, {
         x: wx,

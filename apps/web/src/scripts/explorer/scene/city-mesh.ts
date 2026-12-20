@@ -29,6 +29,8 @@ import {
 import type { CityPlan } from '../../../lib/explorer/types';
 import {
   buildBuilding,
+  buildingSpecOf,
+  lotSpecOf,
   themeBuildings,
   type BuildingTheme,
   type BuiltBuilding,
@@ -98,24 +100,13 @@ export class CityMesh {
     };
 
     for (const b of plan.buildings) {
-      const width = b.x1 - b.x0;
-      const built = buildBuilding({ ...b.design, width, depth: b.depth }, builtTheme);
+      const built = buildBuilding(buildingSpecOf(b), builtTheme);
       built.object.userData.buildingId = b.id;
       place(built, (b.x0 + b.x1) / 2, b.zFront - b.depth / 2, 0);
       this.roots.push(built.object);
     }
     for (const lot of outskirtLots(plan)) {
-      const built = buildBuilding(
-        {
-          archetype: lot.archetype,
-          width: lot.width,
-          depth: lot.depth,
-          name: '',
-          seed: lot.seed,
-          storeys: 1 + (lot.seed % 3),
-        },
-        builtTheme,
-      );
+      const built = buildBuilding(lotSpecOf(lot), builtTheme);
       place(built, lot.x, lot.z, lot.rotation);
     }
 

@@ -21,13 +21,19 @@
 // other theme's signs and tickers as hidden meshes, shown by showTheme().
 // The geometry is the same in both themes (the archetypes draw the same
 // shapes and only pick other colours), which buildings.test.ts checks.
+//
+// Collision: each archetype records boxes for its solid parts (kit.solid,
+// beside the parts they stand for), which the arena map bake turns into the
+// town's colliders (lib/arena/build-map.ts); colliders.test.ts checks they
+// hug what is drawn.
 
 import { Float32BufferAttribute, Group, Mesh, type BufferGeometry, type Object3D } from 'three';
 import { ARCHETYPES } from '../../../../lib/explorer/archetype';
-import type { Archetype, BuildingDesign } from '../../../../lib/explorer/types';
+import type { Lot } from '../../../../lib/explorer/townscape';
+import type { Archetype, Building, BuildingDesign } from '../../../../lib/explorer/types';
 import { archetypes } from './archetypes';
 import type { Ctx } from './context';
-import { Kit } from './kit';
+import { Kit, type Solid } from './kit';
 import { labelsFor, rng } from './layout';
 import { createBodyMaterial, type BodyMaterial } from './material';
 import { townPalette } from './palette';
@@ -38,6 +44,7 @@ import { Signs, createTicker, signFontsReady } from './signs';
 export type { Archetype };
 export { ARCHETYPES };
 export type { SignFace } from './signs';
+export type { Solid } from './kit';
 
 /**
  * What buildBuilding models: a building's design (lib/explorer/types.ts),
@@ -61,6 +68,8 @@ export interface BuiltBuilding {
   object: Group;
   /** Highest point (m above ground). */
   height: number;
+  /** Collision boxes of the solid parts, in the local frame (see Solid in kit.ts). */
+  solids: readonly Solid[];
   dispose(): void;
   /** Animation; t in seconds. Only present when the building has something to animate. */
   tick?(t: number): void;
@@ -69,6 +78,23 @@ export interface BuiltBuilding {
   /** Shows the other theme's signs (true) or the built theme's (false). */
   showTheme(other: boolean): void;
 }
+
+/** What the town models for a planned building (city-mesh.ts), and so what the arena takes its colliders from. */
+export const buildingSpecOf = (b: Building): BuildingSpec => ({
+  ...b.design,
+  width: b.x1 - b.x0,
+  depth: b.depth,
+});
+
+/** What the town models on an outskirts lot: an unnamed house or shop. */
+export const lotSpecOf = (lot: Lot): BuildingSpec => ({
+  archetype: lot.archetype,
+  width: lot.width,
+  depth: lot.depth,
+  name: '',
+  seed: lot.seed,
+  storeys: 1 + (lot.seed % 3),
+});
 
 /** Smallest footprint a builder works with (m). */
 export const MIN_FOOTPRINT_M = 3;
@@ -121,6 +147,7 @@ interface Assembly {
   /** Moving parts' updates, then tickers' (tickers last, so the other theme's can be added). */
   updates: ((t: number) => void)[];
   tickers: ((t: number) => void)[];
+  solids: Solid[];
 }
 
 function assemble(spec: BuildingSpec, theme: BuildingTheme): Assembly {
@@ -212,7 +239,7 @@ function assemble(spec: BuildingSpec, theme: BuildingTheme): Assembly {
     extras.unshift(signMesh.mesh);
     owned.push(signMesh);
   }
-  return { object, body, bodies, extras, owned, updates, tickers };
+  return { object, body, bodies, extras, owned, updates, tickers, solids: kit.solids };
 }
 
 /** A copy of a geometry's attribute under another name, or of `fallback` when it has none. */
@@ -246,6 +273,7 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
   return {
     object,
     height,
+    solids: built.solids,
     dispose() {
       if (disposed) return;
       disposed = true;

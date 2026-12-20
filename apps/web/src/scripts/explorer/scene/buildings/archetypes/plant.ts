@@ -21,6 +21,7 @@ export function plant(ctx: Ctx) {
   const cx = -w / 2 + cw / 2;
   const ch = w < 8 ? 4.2 : 3.8;
   const ccz = z - cd / 2;
+  kit.solid(cw, ch, cd, cx, 0, ccz, true);
   kit.slab(cw, 0.3, cd, cx, 0, ccz, p.c.concreteDark);
   kit.slab(cw - 0.06, ch - 0.3, cd - 0.06, cx, 0.3, ccz, concrete);
   // Horizontal formwork lines.
@@ -130,6 +131,7 @@ export function plant(ctx: Ctx) {
   const posts = Math.max(2, Math.round(rackL / 3) + 1);
   for (let i = 0; i < posts; i++) {
     const px = rackX - rackL / 2 + 0.1 + ((rackL - 0.2) * i) / (posts - 1);
+    kit.solid(0.12, 3.35, 0.12, px, 0, rackZ);
     kit.slab(0.12, 3.35, 0.12, px, 0, rackZ, p.c.metalDark, { surface: METAL });
     kit.slab(0.12, 0.08, 0.6, px, 2.45, rackZ, p.c.metalDark, { surface: METAL });
   }
@@ -146,6 +148,7 @@ export function plant(ctx: Ctx) {
       // Cooling tower: a waisted shell of stacked frustums with a dark rim.
       const rr = Math.min(mw, md) * 0.45;
       const th = rr * 2.6;
+      kit.solidCylinder(rr, 0.32 + th, mx2, 0, mz, true);
       kit.cylinder(rr * 0.82, rr, th * 0.45, mx2, 0.2, mz, shade(concrete, 1.03), 12);
       kit.cylinder(
         rr * 0.78,
@@ -185,6 +188,7 @@ export function plant(ctx: Ctx) {
     } else if (kind === 'hall') {
       // Server hall: glazed front with rack lights behind, louvres above, fans on the roof.
       const hh = 3.4;
+      kit.solid(mw, 0.2 + hh, md, mx2, 0, mz, true);
       kit.slab(mw, hh, md, mx2, 0.2, mz, shade(p.c.metal, 1.1), { surface: SATIN });
       const gz = mz + md / 2;
       kit.box(mw - 0.6, 1.7, 0.04, mx2, 1.35, gz + 0.02, p.c.glassDeep, { surface: GLASS });
@@ -251,6 +255,7 @@ export function plant(ctx: Ctx) {
     } else {
       // Twin tanks on saddles with a catwalk.
       const tr = Math.min(0.95, md * 0.22);
+      kit.solid(mw - 0.3, 0.61 + tr * 2, 2 * (2 * tr + 0.15), mx2, 0, mz);
       for (const s of [-1, 1]) {
         const tz = mz + s * (tr + 0.15);
         kit.pipeX(tr, mw - 0.3, mx2, 0.45 + tr, tz, shade(p.c.white, 0.96), 12, { surface: SATIN });
@@ -296,6 +301,7 @@ export function plant(ctx: Ctx) {
   const fenceL = rest - 0.2;
   const fx0 = -w / 2 + cw + 0.1;
   const fz = z - 0.08;
+  kit.solid(fenceL, 1.125, 0.05, fx0 + fenceL / 2, 0, fz);
   kit.box(fenceL, 0.05, 0.05, fx0 + fenceL / 2, 1.1, fz, p.c.metalDark, { surface: METAL });
   kit.box(fenceL, 0.05, 0.05, fx0 + fenceL / 2, 0.15, fz, p.c.metalDark, { surface: METAL });
   for (let x = fx0; x <= fx0 + fenceL + 1e-3; x += 0.25)

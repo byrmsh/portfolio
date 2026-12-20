@@ -33,6 +33,29 @@ export const GLASS: Surface = { rough: 0.16, metal: 0.25 };
 
 const NO_EMISSION = new Color(0, 0, 0);
 
+/**
+ * A collision box in the kit's root frame (the building's local frame), for
+ * the arena's colliders: what a player walking up to the building bumps
+ * into. `sky` marks a main mass, which the map raises to its building ceiling
+ * so nobody stands on a roof.
+ */
+export interface Solid {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+  sky: boolean;
+}
+
+/** Corners of a w x h x d box standing on y0, centred on x and z. */
+const corners = (w: number, h: number, d: number, x: number, y0: number, z: number) =>
+  [0, 1, 2, 3, 4, 5, 6, 7].map(
+    (i) =>
+      new Vector3(x + (i & 1 ? w / 2 : -w / 2), y0 + (i & 2 ? h : 0), z + (i & 4 ? d / 2 : -d / 2)),
+  );
+
 export interface PartOptions {
   surface?: Surface;
   emission?: Color | null;
@@ -51,9 +74,54 @@ interface Part {
 export class Kit {
   private readonly parts: Part[] = [];
   private readonly stack: Matrix4[] = [new Matrix4()];
+  /** Collision boxes recorded by solid() and solidCylinder(), in the root frame; build() leaves them. */
+  readonly solids: Solid[] = [];
 
   get count() {
     return this.parts.length;
+  }
+
+  /**
+   * Records a collision box w x h x d standing on y0, centred on x and z, in
+   * the current frame (its axis-aligned bounds when the frame is rotated). It
+   * draws nothing: call it beside the parts it stands for, with their numbers.
+   */
+  solid(w: number, h: number, d: number, x: number, y0: number, z: number, sky = false) {
+    if (w <= 0 || h <= 0 || d <= 0) return;
+    const s: Solid = {
+      minX: Infinity,
+      minY: Infinity,
+      minZ: Infinity,
+      maxX: -Infinity,
+      maxY: -Infinity,
+      maxZ: -Infinity,
+      sky,
+    };
+    for (const c of corners(w, h, d, x, y0, z)) {
+      c.applyMatrix4(this.top);
+      s.minX = Math.min(s.minX, c.x);
+      s.minY = Math.min(s.minY, c.y);
+      s.minZ = Math.min(s.minZ, c.z);
+      s.maxX = Math.max(s.maxX, c.x);
+      s.maxY = Math.max(s.maxY, c.y);
+      s.maxZ = Math.max(s.maxZ, c.z);
+    }
+    this.solids.push(s);
+  }
+
+  /**
+   * A vertical cylinder of radius r standing on y0 as collision boxes: one
+   * square for a thin one, else three boxes inscribed in the circle (a cross
+   * and a square), which leave at most 8% of r uncovered at its rim.
+   */
+  solidCylinder(r: number, h: number, x: number, y0: number, z: number, sky = false) {
+    if (r < 0.5) return this.solid(2 * r, h, 2 * r, x, y0, z, sky);
+    const a = r * Math.cos(Math.PI / 8);
+    const b = r * Math.sin(Math.PI / 8);
+    const c = r * Math.SQRT1_2;
+    this.solid(2 * a, h, 2 * b, x, y0, z, sky);
+    this.solid(2 * b, h, 2 * a, x, y0, z, sky);
+    this.solid(2 * c, h, 2 * c, x, y0, z, sky);
   }
 
   private get top(): Matrix4 {

@@ -32,6 +32,7 @@ export function postOffice(ctx: Ctx) {
   const sh = 3.4;
   const top = plinth + storeys * sh;
 
+  kit.solid(w, top, bd, 0, 0, cz, true);
   kit.slab(w, plinth, bd, 0, 0, cz, shade(p.c.stoneDark, 1.05));
   kit.slab(w - 0.1, top - plinth, bd - 0.1, 0, plinth, cz, brick);
   rearWindows(ctx, {
@@ -68,6 +69,7 @@ export function postOffice(ctx: Ctx) {
 
   // Projecting entrance bay with a gable and clock.
   const ew = Math.min(4.4, w - 0.3, Math.max(3, w * 0.34));
+  kit.solid(ew, top - 0.1, 0.62, 0, 0, z - 0.31, true);
   kit.slab(ew, top - 0.1, 0.62, 0, 0, z - 0.31, shade(brick, 1.04));
   kit.slab(ew + 0.1, 0.24, 0.7, 0, top - 0.12, z - 0.31, stone);
   const gh = Math.min(1.7, ew * 0.38);
@@ -153,6 +155,7 @@ export function postOffice(ctx: Ctx) {
   }
   // Pillar box and flag.
   const px = w > 6 ? -(ew / 2 + 1.0) : -w / 2 + 0.5;
+  kit.solidCylinder(0.32, 1.5, px, 0, z + 0.35);
   kit.cylinder(0.27, 0.27, 1.2, px, 0, z + 0.35, p.c.red, 10, { surface: SATIN });
   kit.cylinder(0.32, 0.3, 0.12, px, 0, z + 0.35, shade(p.c.red, 0.6), 10);
   kit.dome(0.3, px, 1.2, z + 0.35, p.c.red, 10, { surface: SATIN });

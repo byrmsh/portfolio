@@ -1,7 +1,10 @@
 // The arena map, baked from the home page's blocks (plan section 5, lane L2,
-// slice 3). Pure: it runs the explorer's own planCity, furnish, cityBlocks,
-// outskirtLots and gateLayout, so the colliders the server uses line up with
-// the town the client draws from `plan`. scripts/bake-arena-map.ts writes the
+// slice 3). Deterministic: it runs the explorer's own planCity, furnish,
+// cityBlocks and outskirtLots, and models every building and outskirts lot
+// with the town's own builder (buildBuilding, three.js in node, no DOM),
+// taking its colliders from the solids each archetype records beside the
+// parts they stand for, so the colliders the server uses line up with the
+// town the client draws from `plan`. scripts/bake-arena-map.ts writes the
 // result to packages/arena-core/src/map/town.json, and town-sync.test.ts
 // fails when the explorer changes underneath it.
 //
@@ -25,8 +28,14 @@ import {
 import { planCity } from '../explorer/city';
 import { ROAD_M, SIDEWALK_M, SLAB_H } from '../explorer/constants';
 import { furnish, type Furniture, type Spot } from '../explorer/furniture';
-import { gateLayout } from '../explorer/gate-layout';
 import { seededRandom } from '../explorer/math';
+import {
+  buildBuilding,
+  buildingSpecOf,
+  disposeBuildingCache,
+  lotSpecOf,
+  type BuildingSpec,
+} from '../../scripts/explorer/scene/building-kit';
 import {
   cityBlocks,
   OUTSKIRTS_M,
@@ -34,12 +43,12 @@ import {
   outskirtsStrip,
   streetLines,
 } from '../explorer/townscape';
-import type { BlockSpec, Building, CityPlan } from '../explorer/types';
+import type { BlockSpec, CityPlan } from '../explorer/types';
 
 /** The page the town is read from: the home page at a 1440 px wide window. */
 export const ARENA_PAGE = { pageWidth: 1440, pageKey: '/' } as const;
 
-/** Buildings are walls up to this height (m). */
+/** Buildings' main masses are walls up to this height (m), so nobody stands on a roof. */
 const BUILDING_TOP = 30;
 /** Collision widths and heights of the street furniture, from the models in scene/environment/props.ts. */
 const LAMP = { w: 0.32, h: 4.5 };
@@ -48,10 +57,6 @@ const TRUNK = { w: 0.28, h: 2.4 };
 /** The woods band beyond the outskirts (furnish) and the wall thickness at its outer edge. */
 const WOODS_BAND = 26;
 const WALL = 1;
-/** Building frames in scene/buildings/index.ts: the modelled plot is the footprint less these margins. */
-const SIDE_MARGIN = 0.25;
-const BACK_MARGIN = 0.4;
-const MIN_FOOTPRINT = 3;
 
 const MAX_SPOT_PROPS = 24;
 const MAX_PROPS: number = PROPS.maxDynamic;
@@ -105,41 +110,49 @@ export function spawnBox(s: Pick<MapSpawn, 'x' | 'z'>): Aabb {
   return box(s.x - h, 0, s.z - h, s.x + h, MOVE.hullStand, s.z + h);
 }
 
-/** Non-blank signs, at most 8: what the gate hangs under its lintel (labelsFor in scene/buildings/layout.ts). */
-function gateLabelCount(b: Building): number {
-  return Math.min(8, b.design.signs.filter((s) => s.trim()).length);
-}
-
-function buildingStatics(b: Building): Aabb[] {
-  if (b.design.archetype !== 'gate') {
-    return [box(b.x0, SLAB_H, b.zFront - b.depth, b.x1, BUILDING_TOP, b.zFront)];
-  }
-  // The gate's frame: origin at the footprint centre on the slab top, +z toward the street.
-  const cx = (b.x0 + b.x1) / 2;
-  const cz = b.zFront - b.depth / 2;
-  const w = Math.max(MIN_FOOTPRINT, b.x1 - b.x0) - 2 * SIDE_MARGIN;
-  const d = Math.max(MIN_FOOTPRINT, b.depth) - BACK_MARGIN;
-  const { piers, lintel } = gateLayout(w, d, (d + BACK_MARGIN) / 2, gateLabelCount(b));
-  return [
-    ...piers.map((p) =>
-      box(
-        cx + p.x - p.w / 2,
-        SLAB_H,
-        cz + p.z - p.d / 2,
-        cx + p.x + p.w / 2,
-        SLAB_H + p.h,
-        cz + p.z + p.d / 2,
-      ),
-    ),
-    box(
-      cx - lintel.w / 2,
-      SLAB_H + lintel.y,
-      cz + lintel.z - lintel.d / 2,
-      cx + lintel.w / 2,
-      BUILDING_TOP,
-      cz + lintel.z + lintel.d / 2,
-    ),
-  ];
+/**
+ * The colliders of one building modelled from `spec` and placed the way
+ * city-mesh.ts places it: its local origin at (x, SLAB_H, z), turned by
+ * `rotation` about y (quarter turns in the town). Each solid becomes its
+ * world-space bounds, a sky solid raised to BUILDING_TOP, and a solid that
+ * another of the building's solids contains is dropped.
+ */
+export function buildingColliders(
+  spec: BuildingSpec,
+  x: number,
+  z: number,
+  rotation: number,
+): Aabb[] {
+  const built = buildBuilding(spec, { mode: 'day', accent: '#10b981' });
+  const solids = built.solids;
+  built.dispose();
+  const c = Math.cos(rotation);
+  const s = Math.sin(rotation);
+  const boxes = solids.map((b) => {
+    // Three's rotation.y: local (lx, lz) lands at (x + lx c + lz s, z - lx s + lz c).
+    const xs = [b.minX, b.maxX].flatMap((lx) => [b.minZ, b.maxZ].map((lz) => x + lx * c + lz * s));
+    const zs = [b.minX, b.maxX].flatMap((lx) => [b.minZ, b.maxZ].map((lz) => z - lx * s + lz * c));
+    return box(
+      Math.min(...xs),
+      SLAB_H + b.minY,
+      Math.min(...zs),
+      Math.max(...xs),
+      b.sky ? Math.max(BUILDING_TOP, SLAB_H + b.maxY) : SLAB_H + b.maxY,
+      Math.max(...zs),
+    );
+  });
+  const eps = 1e-6;
+  const inside = (a: Aabb, b: Aabb) =>
+    a.minX >= b.minX - eps &&
+    a.minY >= b.minY - eps &&
+    a.minZ >= b.minZ - eps &&
+    a.maxX <= b.maxX + eps &&
+    a.maxY <= b.maxY + eps &&
+    a.maxZ <= b.maxZ + eps;
+  // Of two equal boxes the first stays.
+  return boxes.filter(
+    (a, i) => !boxes.some((b, j) => j !== i && inside(a, b) && (!inside(b, a) || j < i)),
+  );
 }
 
 /** The playable rectangle: the outer edge of the woods band around the town. */
@@ -156,14 +169,13 @@ function edge(plan: CityPlan) {
 
 function staticsOf(plan: CityPlan, f: Furniture): Aabb[] {
   const statics: Aabb[] = [];
-  for (const b of plan.buildings) statics.push(...buildingStatics(b));
-  for (const lot of outskirtLots(plan)) {
-    // Lots face the ring roads; a quarter turn swaps width and depth.
-    const quarter = Math.round(lot.rotation / (Math.PI / 2)) % 2 !== 0;
-    const hx = (quarter ? lot.depth : lot.width) / 2;
-    const hz = (quarter ? lot.width : lot.depth) / 2;
-    statics.push(box(lot.x - hx, SLAB_H, lot.z - hz, lot.x + hx, BUILDING_TOP, lot.z + hz));
-  }
+  for (const b of plan.buildings)
+    statics.push(
+      ...buildingColliders(buildingSpecOf(b), (b.x0 + b.x1) / 2, b.zFront - b.depth / 2, 0),
+    );
+  for (const lot of outskirtLots(plan))
+    statics.push(...buildingColliders(lotSpecOf(lot), lot.x, lot.z, lot.rotation));
+  disposeBuildingCache();
   for (const r of [...cityBlocks(plan), ...outskirtsStrip(plan)]) {
     statics.push(box(r.x0, 0, r.z0, r.x1, SLAB_H, r.z1));
   }

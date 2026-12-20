@@ -30,6 +30,9 @@ export function park(ctx: Ctx) {
   if (big) {
     // Bandstand: octagonal platform, posts, a flared roof.
     const br = Math.min(2.6, d * 0.24);
+    // The platform, then the ring of posts and rails up to the roof.
+    kit.solidCylinder(br + 0.3, 0.55, fx, 0, fz);
+    kit.solidCylinder(br + 0.06, 3.05, fx, 0, fz);
     kit.cylinder(br + 0.2, br + 0.3, 0.45, fx, 0.1, fz, p.c.stone, 8);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
@@ -53,6 +56,8 @@ export function park(ctx: Ctx) {
     kit.sphere(0.15, fx, 4.7, fz, shade(p.c.warn, 0.9), { surface: METAL });
   } else {
     // Fountain: round basin, water, a two-tier column.
+    kit.solidCylinder(R + 0.08, 0.6, fx, 0, fz);
+    kit.solid(0.5, 1.85, 0.5, fx, 0, fz);
     kit.cylinder(R, R + 0.08, 0.5, fx, 0.1, fz, p.c.stone, 14);
     kit.cylinder(R - 0.18, R - 0.18, 0.02, fx, 0.52, fz, p.c.water, 14, {
       surface: { rough: 0.1, metal: 0.2 },
@@ -98,6 +103,7 @@ export function park(ctx: Ctx) {
     const ah = 2.9;
     const az = z - 0.3;
     for (const s of [-1, 1]) {
+      kit.solid(0.16, ah + 0.1, 0.16, s * (aw / 2), 0, az);
       kit.slab(0.16, ah, 0.16, s * (aw / 2), 0.1, az, p.c.iron, { surface: METAL });
       kit.sphere(0.09, s * (aw / 2), ah + 0.2, az, p.c.iron);
     }
@@ -122,6 +128,7 @@ export function park(ctx: Ctx) {
     const fpx = Math.min(w / 2 - 0.9, pathW / 2 + 1.2);
     const fpz = z - 0.7;
     const n = Math.min(4, ctx.labels.length);
+    kit.solid(0.14, 1.7 + n * 0.36, 0.14, fpx, 0, fpz);
     kit.cylinder(0.06, 0.07, 1.6 + n * 0.36, fpx, 0.1, fpz, p.c.white, 6, { surface: SATIN });
     kit.sphere(0.08, fpx, 1.75 + n * 0.36, fpz, p.c.white);
     ctx.labels.slice(0, n).forEach((label, i) => {
@@ -130,6 +137,7 @@ export function park(ctx: Ctx) {
       const bw = 1.15;
       const y = 1.45 + i * 0.36;
       kit.at(fpx, y, fpz, ry, () => {
+        kit.solid(bw, 0.26, 0.05, (dir * bw) / 2, -0.13, 0);
         kit.box(bw, 0.26, 0.05, (dir * bw) / 2, 0, 0, p.c.white, { surface: SATIN });
       });
       // Sign faces both ways along the blade.

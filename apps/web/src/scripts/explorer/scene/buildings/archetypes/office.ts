@@ -35,6 +35,7 @@ export function office(ctx: Ctx) {
   const vx = (outer + inner) / 2;
   const volume = shade(clad, 0.86);
   kit.slab(vw, top - lobbyH, d - 0.3, vx, lobbyH, cz - 0.15, volume, { surface: SATIN });
+  kit.solid(vw, lobbyH, d - 1.3, vx, 0, cz - 0.65, true);
   kit.slab(vw, lobbyH, d - 1.3, vx, 0, cz - 0.65, volume, { surface: SATIN });
   // Ribbon windows across the back, a band per storey like the sides.
   rearWindows(ctx, {
@@ -54,6 +55,7 @@ export function office(ctx: Ctx) {
     frame: fin,
   });
   // Stair core: solid cladding, full height plus a little.
+  kit.solid(coreW, top + 0.9, d, coreX, 0, cz, true);
   kit.slab(coreW, top + 0.9, d, coreX, 0, cz, clad, { surface: SATIN });
   // Core: vertical panel joints and a stair-window slot per floor, on the front and the outer side.
   for (const face of [0, coreLeft ? -1 : 1]) {
@@ -139,6 +141,8 @@ export function office(ctx: Ctx) {
 
   // Lobby: recessed glass box, canopy with the name.
   const lobbyZ = z - 1.2;
+  // The glass and its mullions, closing the gap to the volume behind.
+  kit.solid(glassW - 0.4, lobbyH, 0.18, glassX, 0, lobbyZ - 0.01);
   const lit = ctx.lit(1);
   kit.box(
     glassW - 0.4,
@@ -180,15 +184,9 @@ export function office(ctx: Ctx) {
   // Columns at the street line holding the floors above.
   for (let i = 0; i <= Math.max(1, Math.round(glassW / 5)); i++) {
     const n = Math.max(1, Math.round(glassW / 5));
-    kit.slab(
-      0.4,
-      lobbyH,
-      0.4,
-      glassX - glassW / 2 + 0.3 + ((glassW - 0.6) * i) / n,
-      0,
-      z - 0.35,
-      clad,
-    );
+    const px = glassX - glassW / 2 + 0.3 + ((glassW - 0.6) * i) / n;
+    kit.solid(0.4, lobbyH, 0.4, px, 0, z - 0.35);
+    kit.slab(0.4, lobbyH, 0.4, px, 0, z - 0.35, clad);
   }
   kit.slab(glassW, 0.12, 1.2, glassX, 0, z - 0.6, p.c.stone);
   const canopyW = Math.min(glassW - 0.6, 7);

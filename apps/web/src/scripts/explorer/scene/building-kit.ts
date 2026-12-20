@@ -2,5 +2,18 @@
 // imports buildBuilding and its types from here, never from ./buildings
 // directly, so the builder stays swappable.
 
-export { buildBuilding, disposeBuildingCache, themeBuildings } from './buildings';
-export type { Archetype, BuildingSpec, BuildingTheme, BuiltBuilding, SignFace } from './buildings';
+export {
+  buildBuilding,
+  buildingSpecOf,
+  disposeBuildingCache,
+  lotSpecOf,
+  themeBuildings,
+} from './buildings';
+export type {
+  Archetype,
+  BuildingSpec,
+  BuildingTheme,
+  BuiltBuilding,
+  SignFace,
+  Solid,
+} from './buildings';

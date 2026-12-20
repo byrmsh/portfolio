@@ -21,6 +21,7 @@ export function workshop(ctx: Ctx) {
   const roof = p.c.roofZinc;
 
   // Shell: plinth, brick walls, a concrete lintel band.
+  kit.solid(w + 0.06, wallH, d + 0.06, 0, 0, cz, true);
   kit.slab(w + 0.06, 0.35, d + 0.06, 0, 0, cz, p.c.concreteDark);
   kit.slab(w, wallH - 0.35, d, 0, 0.35, cz, brick);
   kit.slab(w + 0.08, 0.22, d + 0.08, 0, wallH - 0.22, cz, p.c.concrete);
@@ -38,6 +39,7 @@ export function workshop(ctx: Ctx) {
   });
   // Brick piers between bays.
   bays.centres.forEach((bc, i) => {
+    if (i > 0) kit.solid(0.34, wallH - 0.25, 0.12, bc - bays.width / 2, 0, z + 0.06);
     if (i > 0)
       kit.slab(0.34, wallH - 0.6, 0.12, bc - bays.width / 2, 0.35, z + 0.06, shade(brick, 0.9));
   });
@@ -106,10 +108,12 @@ export function workshop(ctx: Ctx) {
     const kind = r() < 0.55 ? 'shutter' : 'glazed';
     // Steel frame.
     kit.slab(dw + 0.24, 0.16, 0.16, bc, dh, z + 0.08, p.c.metalDark, { surface: METAL });
-    for (const s of [-1, 1])
+    for (const s of [-1, 1]) {
+      kit.solid(0.12, dh, 0.16, bc + s * (dw / 2 + 0.06), 0, z + 0.08);
       kit.slab(0.12, dh, 0.16, bc + s * (dw / 2 + 0.06), 0, z + 0.08, p.c.metalDark, {
         surface: METAL,
       });
+    }
     if (kind === 'shutter') {
       const open = r() < 0.4 ? range(r, 0.35, 0.6) : 0;
       const sh = dh * (1 - open);
@@ -167,9 +171,11 @@ export function workshop(ctx: Ctx) {
     const roll = r();
     const cx = bc + (r() < 0.5 ? -1 : 1) * (dw / 2 + 0.1);
     if (roll < 0.35) {
+      kit.solid(0.6, 1.0, 0.6, cx, 0, z + 0.45);
       kit.chamfer(0.6, 0.55, 0.6, cx, 0, z + 0.45, 0.03, p.c.timber);
       kit.chamfer(0.5, 0.45, 0.5, cx + 0.05, 0.55, z + 0.45, 0.03, shade(p.c.timber, 1.12));
     } else if (roll < 0.6) {
+      kit.solid(0.98, 0.85, 0.48, cx, 0, z + 0.4);
       for (const k of [0, 1])
         kit.cylinder(
           0.24,
@@ -184,6 +190,7 @@ export function workshop(ctx: Ctx) {
         );
     } else if (roll < 0.8 && i === 0) {
       // Workbench with a vice.
+      kit.solid(1.6, 1.1, 0.6, bc - dw / 2 + 0.6, 0, z + 0.5);
       kit.slab(1.6, 0.08, 0.6, bc - dw / 2 + 0.6, 0.86, z + 0.5, p.c.timber);
       for (const s of [-0.7, 0.7])
         kit.slab(0.07, 0.86, 0.5, bc - dw / 2 + 0.6 + s, 0, z + 0.5, p.c.timberDark);

@@ -20,6 +20,7 @@ export function factory(ctx: Ctx) {
   const spans = divideBays(w, 7.5, 5);
   const rise = Math.min(2.4, spans.width * 0.3);
 
+  kit.solid(w + 0.06, wallH, d + 0.06, 0, 0, cz, true);
   kit.slab(w + 0.06, 0.5, d + 0.06, 0, 0, cz, p.c.concreteDark);
   kit.slab(w, wallH - 0.5, d, 0, 0.5, cz, brick);
   rearWindows(ctx, {
@@ -62,17 +63,13 @@ export function factory(ctx: Ctx) {
       emission: lit ? shade(lit, 0.6) : null,
     });
     // Pilasters between spans and at the ends.
-    kit.slab(
-      0.4,
-      wallH - 0.5,
-      0.16,
-      sc - spans.width / 2 + (i === 0 ? 0.2 : 0),
-      0.5,
-      z + 0.08,
-      dark,
-    );
-    if (i === spans.count - 1)
+    const px = sc - spans.width / 2 + (i === 0 ? 0.2 : 0);
+    kit.solid(0.4, wallH, 0.16, px, 0, z + 0.08);
+    kit.slab(0.4, wallH - 0.5, 0.16, px, 0.5, z + 0.08, dark);
+    if (i === spans.count - 1) {
+      kit.solid(0.4, wallH, 0.16, sc + spans.width / 2 - 0.2, 0, z + 0.08);
       kit.slab(0.4, wallH - 0.5, 0.16, sc + spans.width / 2 - 0.2, 0.5, z + 0.08, dark);
+    }
     // Corbelled brick band under the gable.
     kit.slab(spans.width - 0.4, 0.18, 0.12, sc, wallH - 0.2, z + 0.06, dark);
     // Many-paned window; a round window in the gable.
@@ -177,6 +174,7 @@ export function factory(ctx: Ctx) {
   // Loading dock at the end span: platform, roll-up door, bumpers.
   const dx = spans.centres.at(-1)! + (spans.count === 1 ? spans.width * 0.25 : 0);
   if (w >= 9) {
+    kit.solid(3.4, 1.0, 1.2, dx, 0, z + 0.6);
     kit.slab(3.4, 1.0, 1.2, dx, 0, z + 0.6, p.c.concrete);
     for (const s of [-1, 1]) kit.slab(0.25, 0.4, 0.15, dx + s * 1.1, 0.3, z + 1.25, p.c.iron);
     kit.slab(2.8, 2.6, 0.06, dx, 1.0, z + 0.03, p.c.metal, { surface: METAL });

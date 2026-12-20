@@ -24,6 +24,8 @@ export function library(ctx: Ctx) {
   const cz = hallFront - hd / 2;
 
   // Podium and hall.
+  kit.solid(w, podium, d, 0, 0, z - d / 2);
+  kit.solid(w - 0.2, hallH, hd, 0, podium, cz, true);
   kit.slab(w, podium, d, 0, 0, z - d / 2, shade(p.c.stoneDark, 1.1));
   kit.slab(w + 0.1, 0.12, d + 0.1, 0, podium - 0.12, z - d / 2, shade(stone, 0.92));
   kit.slab(w - 0.2, hallH, hd, 0, podium, cz, stone);
@@ -95,15 +97,9 @@ export function library(ctx: Ctx) {
     bays.centres.forEach((bc, i) => {
       const bx = wingX + bc;
       // Pilasters between bays.
-      kit.slab(
-        0.36,
-        hallH - 0.2,
-        0.16,
-        bx - bays.width / 2 + (i === 0 && side === -1 ? 0.25 : 0),
-        podium + 0.1,
-        hallFront + 0.08,
-        shade(stone, 1.04),
-      );
+      const px = bx - bays.width / 2 + (i === 0 && side === -1 ? 0.25 : 0);
+      kit.solid(0.36, hallH - 0.2, 0.16, px, podium + 0.1, hallFront + 0.08);
+      kit.slab(0.36, hallH - 0.2, 0.16, px, podium + 0.1, hallFront + 0.08, shade(stone, 1.04));
       for (let s = 0; s < storeys; s++) {
         const winH = storeys === 1 ? 2.6 : 2.2;
         const y = podium + 0.9 + winH / 2 + s * 3.5;
@@ -125,6 +121,8 @@ export function library(ctx: Ctx) {
         });
       }
     });
+    if (side === 1)
+      kit.solid(0.36, hallH - 0.2, 0.16, w / 2 - 0.35, podium + 0.1, hallFront + 0.08);
     if (side === 1)
       kit.slab(
         0.36,

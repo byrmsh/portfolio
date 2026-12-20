@@ -22,6 +22,10 @@ function pier(
   lantern: boolean,
 ) {
   const { kit, p } = ctx;
+  // Plinth, shaft and cap cornice; the cap and lantern above are out of reach.
+  kit.solid(pw + 0.2, 0.5, pd + 0.2, x, 0, z);
+  kit.solid(pw, h, pd, x, 0, z);
+  kit.solid(pw + 0.24, 0.18, pd + 0.24, x, h, z);
   kit.slab(pw + 0.2, 0.5, pd + 0.2, x, 0, z, shade(stone, 0.85));
   kit.slab(pw, h - 0.5, pd, x, 0.5, z, stone);
   for (let y = 1.0; y < h - 0.3; y += 0.6)
@@ -57,6 +61,7 @@ export function gate(ctx: Ctx) {
   // Central piers.
   for (const q of piers) pier(ctx, q.x, q.z, q.w, q.d, q.h, stone, true);
   // Lintel: a deep beam with a stepped cornice and a raised parapet block in the middle.
+  kit.solid(lintel.w, lintel.h, lintel.d, 0, lintel.y, lintel.z, true);
   kit.slab(lintel.w, lintel.h, lintel.d, 0, lintel.y, lintel.z, stone);
   kit.slab(centre + 2 * pw + 0.5, 0.18, pd + 0.3, 0, H + beamH, gz, p.c.trim);
   kit.slab(centre + 0.2, 0.12, pd + 0.06, 0, H - 0.12, gz, shade(stone, 0.85));
@@ -129,6 +134,8 @@ export function gate(ctx: Ctx) {
     for (const s of [-1, 1]) {
       const x0 = s * edge;
       const x1 = s * (w / 2 - 0.15);
+      // The low wall and the railing on it, up to the spear tips.
+      kit.solid(rail, 1.55, 0.35, (x0 + x1) / 2, 0, gz);
       kit.slab(rail, 0.4, 0.35, (x0 + x1) / 2, 0, gz, shade(stone, 0.9));
       kit.box(rail, 0.05, 0.05, (x0 + x1) / 2, 1.5, gz, p.c.iron, { surface: METAL });
       for (let x = Math.min(x0, x1) + 0.12; x < Math.max(x0, x1); x += 0.16) {

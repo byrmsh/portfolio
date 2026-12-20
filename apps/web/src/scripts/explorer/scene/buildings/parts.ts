@@ -224,6 +224,7 @@ export function door(
   const steps = o.steps ?? 0;
   for (let i = 0; i < steps; i++) {
     const sd = 0.32 * (steps - i);
+    kit.solid(w + 0.5 - i * 0.08, (y0 / steps) * (i + 1), sd, x, 0, z + sd / 2);
     kit.slab(
       w + 0.5 - i * 0.08,
       y0 / steps,
@@ -267,6 +268,7 @@ export function wallLamp(ctx: Ctx, x: number, y: number, z: number) {
 export function postLamp(ctx: Ctx, x: number, z: number, h = 3.4) {
   const { kit, p } = ctx;
   const iron = p.c.iron;
+  kit.solid(0.24, h + 0.52, 0.24, x, 0, z);
   kit.cylinder(0.09, 0.12, 0.35, x, 0, z, iron, 6, { surface: METAL });
   kit.cylinder(0.045, 0.055, h - 0.35, x, 0.35, z, iron, 6, { surface: METAL });
   const glow = p.dusk ? shade(p.lamp, 2.4) : null;
@@ -453,6 +455,7 @@ export function steps(
   const rise = top / n;
   for (let i = 0; i < n; i++) {
     const depth = 0.34 * (n - i);
+    kit.solid(w - i * 0.12, rise * (i + 1), depth, x, 0, z + depth / 2);
     kit.slab(w - i * 0.12, rise, depth, x, rise * i, z + depth / 2, shade(c, 1 - i * 0.025));
   }
 }
@@ -468,6 +471,7 @@ export function column(
   color: Color,
 ) {
   const { kit } = ctx;
+  kit.solid(r * 2, h, r * 2, x, y0, z);
   kit.slab(r * 2.6, 0.12, r * 2.6, x, y0, z, shade(color, 0.95));
   kit.cylinder(r * 1.12, r * 1.2, 0.1, x, y0 + 0.12, z, color, 8);
   kit.cylinder(r * 0.88, r, h - 0.5, x, y0 + 0.22, z, color, 8);
@@ -479,6 +483,8 @@ export function column(
 export function tree(ctx: Ctx, x: number, z: number, h: number, kind: 'round' | 'cone' = 'round') {
   const { kit, p, r } = ctx;
   const leaf = pick(r, p.c.leaf);
+  // The trunk only: the crown starts above head height.
+  kit.solid(0.24 * h * 0.3, h * 0.45, 0.24 * h * 0.3, x, 0, z);
   kit.cylinder(0.08 * h * 0.3, 0.12 * h * 0.3, h * 0.45, x, 0, z, p.c.trunk, 5);
   if (kind === 'cone') {
     kit.cone(h * 0.26, h * 0.5, x, h * 0.3, z, leaf, 7);
@@ -494,6 +500,8 @@ export function tree(ctx: Ctx, x: number, z: number, h: number, kind: 'round' | 
 /** Planter box with shrubs (or a single round pot) at (x, z). */
 export function planter(ctx: Ctx, x: number, z: number, w: number, d = 0.45, h = 0.45) {
   const { kit, p, r } = ctx;
+  // Up into the shrubs, so a player bumps into them rather than wading through.
+  kit.solid(w, h + 0.2, d, x, 0, z);
   kit.chamfer(w, h, d, x, 0, z, 0.04, shade(p.c.concrete, 0.95));
   kit.slab(w - 0.1, 0.04, d - 0.1, x, h - 0.02, z, p.c.timberDark);
   const n = Math.max(1, Math.round(w / 0.4));
@@ -510,6 +518,7 @@ export function planter(ctx: Ctx, x: number, z: number, w: number, d = 0.45, h =
 
 export function pot(ctx: Ctx, x: number, z: number, s = 1) {
   const { kit, p, r } = ctx;
+  kit.solid(0.5 * s, 0.9 * s, 0.5 * s, x, 0, z);
   kit.cylinder(0.22 * s, 0.16 * s, 0.4 * s, x, 0, z, p.c.pot, 7);
   kit.blob(0.3 * s, x, 0.62 * s, z, pick(r, p.c.leaf), 1.1);
 }
@@ -518,6 +527,7 @@ export function pot(ctx: Ctx, x: number, z: number, s = 1) {
 export function bench(ctx: Ctx, x: number, z: number, ry = 0) {
   const { kit, p } = ctx;
   kit.at(x, 0, z, ry, () => {
+    kit.solid(1.6, 0.84, 0.46, 0, 0, -0.015);
     for (const s of [-0.7, 0.7]) {
       kit.slab(0.06, 0.42, 0.42, s, 0, 0, p.c.iron, { surface: METAL });
       kit.slab(0.06, 0.45, 0.06, s, 0.42, -0.2, p.c.iron, { surface: METAL });
@@ -585,6 +595,7 @@ export function led(
 /** A low hedge run along x at (x, z). */
 export function hedge(ctx: Ctx, x: number, z: number, w: number, h = 0.7, d = 0.6) {
   const { kit, p } = ctx;
+  kit.solid(w, h, d, x, 0, z);
   kit.chamfer(w, h, d, x, 0, z, 0.12, shade(p.c.leaf[1], 0.95));
 }
 
@@ -630,6 +641,9 @@ export function mass(ctx: Ctx, o: MassOptions): number {
   const cz = o.cz ?? ctx.fz - o.d / 2;
   const ph = o.plinthH ?? 0.45;
   const top = ph + o.storeys * o.storeyH;
+  // One box to the sky over the plinth's outline, or from the wall bottom when the caller models the ground floor.
+  if (o.plinth !== null) kit.solid(o.w + 0.08, top, o.d + 0.08, x, 0, cz, true);
+  else kit.solid(o.w, top - ph, o.d, x, ph, cz, true);
   if (o.plinth !== null) kit.slab(o.w + 0.08, ph, o.d + 0.08, x, 0, cz, o.plinth ?? p.c.plinth);
   kit.slab(o.w, top - ph, o.d, x, ph, cz, o.wall);
   if (o.bands) {

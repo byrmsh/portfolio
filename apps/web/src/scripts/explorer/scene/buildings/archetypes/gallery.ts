@@ -75,6 +75,8 @@ export function gallery(ctx: Ctx) {
     const shell = i % 2 ? grey : white;
     // Glazed ground floor recessed under the upper box.
     const lit = ctx.lit(1);
+    // Out to the mullions on the glass.
+    kit.solid(vw - 0.6, groundH, vd - 1.31, vx, 0, vcz - 0.655, true);
     kit.slab(vw - 0.6, groundH, vd - 1.4, vx, 0, vcz - 0.7, shade(p.c.glassDeep, 1));
     kit.box(
       vw - 0.6,
@@ -100,6 +102,7 @@ export function gallery(ctx: Ctx) {
       );
     kit.slab(vw, 0.12, 1.4, vx, 0, vz - 0.7, p.c.stone);
     // End walls at the plot edge so volumes read as solid.
+    for (const s of [-1, 1]) kit.solid(0.4, groundH, vd, vx + s * (vw / 2 - 0.2), 0, vcz, true);
     kit.slab(0.4, groundH, vd, vx - vw / 2 + 0.2, 0, vcz, shell);
     kit.slab(0.4, groundH, vd, vx + vw / 2 - 0.2, 0, vcz, shell);
     // Upper box with a thin shadow gap and a deep reveal frame.
@@ -169,6 +172,7 @@ export function gallery(ctx: Ctx) {
   // Wide steps and the sculpture.
   kit.slab(Math.min(w - 1, 6), 0.12, 0.6, 0, 0, z + 0.3, p.c.stone);
   const sx = -w / 2 + Math.min(1.4, w * 0.2);
+  kit.solid(0.9, 2.9, 0.9, sx, 0, z - 0.2);
   kit.slab(0.9, 0.8, 0.9, sx, 0, z - 0.2, grey);
   kit.at(sx, 0.8, z - 0.2, range(r, 0, 1.5), () => {
     kit.box(0.18, 1.6, 0.18, 0, 0.8, 0, p.accent, { surface: METAL });

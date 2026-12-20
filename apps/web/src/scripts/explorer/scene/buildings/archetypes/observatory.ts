@@ -84,6 +84,8 @@ export function observatory(ctx: Ctx) {
   const drumH = 3.6 + R * 0.3;
 
   // Podium and drum.
+  kit.solid(Math.min(w, R * 2 + 1.6), podH, body, 0, 0, cz);
+  kit.solidCylinder(R + 0.05, drumH, 0, podH, cz, true);
   kit.slab(Math.min(w, R * 2 + 1.6), podH, body, 0, 0, cz, shade(p.c.stoneDark, 1.1));
   kit.cylinder(R, R + 0.05, drumH, 0, podH, cz, stone, 16);
   kit.cylinder(R + 0.18, R + 0.18, 0.22, 0, podH + drumH - 0.22, cz, p.c.trim, 16);
@@ -104,6 +106,7 @@ export function observatory(ctx: Ctx) {
   }
   // Entrance portal facing the street.
   const portalZ = cz + R - 0.1;
+  kit.solid(2.6, 3.4, 1.2, 0, podH, portalZ + 0.5);
   kit.slab(2.6, 3.4, 1.2, 0, podH, portalZ + 0.5, shade(stone, 1.04));
   kit.at(0, podH + 3.4, portalZ + 0.5, 0, () => kit.gable(2.9, 0.7, 1.4, 0, 0, 0, p.c.trim));
   door(ctx, 0, podH, portalZ + 1.1, 1.3, 2.4, {
@@ -131,6 +134,7 @@ export function observatory(ctx: Ctx) {
     let li = 0;
     for (const s of [-1, 1]) {
       const wx = s * (R + 0.8 + wing / 2);
+      kit.solid(wing, podH + wingH, wd, wx, 0, front - wd / 2, true);
       kit.slab(wing, podH, wd, wx, 0, front - wd / 2, shade(p.c.stoneDark, 1.1));
       kit.slab(wing - 0.1, wingH, wd - 0.1, wx, podH, front - wd / 2, stone);
       kit.slab(wing + 0.1, 0.25, wd + 0.1, wx, podH + wingH, front - wd / 2, p.c.trim);
@@ -167,6 +171,14 @@ export function observatory(ctx: Ctx) {
     );
   }
   nodes.push(new Vector3(gx, 1.7, gz));
+  // The plinth, and the bounds of the nodes and rods above it.
+  kit.solidCylinder(0.6, 0.45, gx, 0, gz);
+  const nx0 = Math.min(...nodes.map((n) => n.x)) - 0.16;
+  const nx1 = Math.max(...nodes.map((n) => n.x)) + 0.16;
+  const nz0 = Math.min(...nodes.map((n) => n.z)) - 0.16;
+  const nz1 = Math.max(...nodes.map((n) => n.z)) + 0.16;
+  const ny1 = Math.max(...nodes.map((n) => n.y)) + 0.16;
+  kit.solid(nx1 - nx0, ny1 - 0.45, nz1 - nz0, (nx0 + nx1) / 2, 0.45, (nz0 + nz1) / 2);
   kit.cylinder(0.5, 0.6, 0.45, gx, 0, gz, shade(stone, 0.95), 8);
   kit.cylinder(0.05, 0.05, 1.3, gx, 0.45, gz, p.c.metalDark, 6);
   const brass = shade(p.c.warn, 0.85);

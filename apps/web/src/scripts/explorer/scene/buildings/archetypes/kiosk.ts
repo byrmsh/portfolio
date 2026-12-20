@@ -18,6 +18,8 @@ function pavilion(ctx: Ctx, x: number, zc: number, R: number) {
   const rot = Math.PI / seg;
   const apothem = R * Math.cos(Math.PI / seg);
   const side = 2 * R * Math.sin(Math.PI / seg);
+  // The octagon's faces lie on the axes, so its bounds are the apothem square.
+  kit.solid(2 * apothem, 3, 2 * apothem, x, 0, zc, true);
   kit.at(x, 0, zc, rot, () => {
     kit.cylinder(R + 0.08, R + 0.12, 0.2, 0, 0, 0, p.c.stone, seg);
     kit.cylinder(R, R, 0.95, 0, 0.2, 0, body, seg, { surface: SATIN });
@@ -60,6 +62,7 @@ function pavilion(ctx: Ctx, x: number, zc: number, R: number) {
   }
   // Serving hatch on the front face with a small striped awning.
   const fz = zc + apothem;
+  kit.solid(side * 0.8, 0.05, 0.32, x, 1.175, fz + 0.14);
   kit.box(side * 0.8, 0.05, 0.32, x, 1.2, fz + 0.14, p.c.timber);
   const stripes = 5;
   for (let i = 0; i < stripes; i++) {
@@ -86,6 +89,7 @@ function pavilion(ctx: Ctx, x: number, zc: number, R: number) {
     });
   }
   // Newspaper rack.
+  kit.solid(side * 0.9, 1.1, 0.4, x, 0, fz + 0.3);
   kit.slab(side * 0.9, 0.06, 0.4, x, 0.75, fz + 0.3, p.c.iron, { surface: METAL });
   for (let i = 0; i < 4; i++)
     kit.box(
@@ -112,6 +116,7 @@ export function kiosk(ctx: Ctx) {
   pavilion(ctx, 0, zc, R);
   if (!wide) {
     if (ctx.labels[0]) {
+      kit.solid(0.1, 1.6, 0.1, R + 0.3, 0, z - 0.4);
       kit.box(0.05, 1.1, 0.05, R + 0.3, 0.55, z - 0.4, p.c.iron);
       signs.add(ctx.labels[0], 1, 0.6, R + 0.3, 1.3, z - 0.37, 0.3, {
         style: 'paper',
@@ -129,6 +134,7 @@ export function kiosk(ctx: Ctx) {
     if (s < 0) {
       // Notice board on two posts with pinned cards.
       const bw = 2.2;
+      kit.solid(bw, 2.1, 0.1, bx, 0, z - 1.0);
       for (const k of [-1, 1])
         kit.slab(0.08, 2.1, 0.08, bx + k * (bw / 2 - 0.1), 0, z - 1.0, p.c.timberDark);
       kit.slab(bw, 1.2, 0.08, bx, 0.85, z - 1.0, shade(p.c.timber, 1.15));
@@ -150,6 +156,7 @@ export function kiosk(ctx: Ctx) {
     } else {
       // Advertising column: a drum with a cornice and a little dome.
       const cr = 0.55;
+      kit.solidCylinder(cr + 0.12, 2.8, bx, 0, z - 1.0);
       kit.cylinder(cr + 0.1, cr + 0.12, 0.3, bx, 0, z - 1.0, p.c.iron, 12);
       kit.cylinder(cr, cr, 2.3, bx, 0.3, z - 1.0, shade(p.c.white, 0.95), 12);
       kit.cylinder(cr + 0.14, cr + 0.08, 0.2, bx, 2.6, z - 1.0, p.c.iron, 12);

@@ -5,7 +5,16 @@ import { furnish } from '../explorer/furniture';
 import { planCity } from '../explorer/city';
 import { cityBlocks, outskirtLots, outskirtsStrip } from '../explorer/townscape';
 import type { BlockSpec } from '../explorer/types';
-import { ARENA_PAGE, buildArenaMap, overlaps, pickupBox, propBox, spawnBox } from './build-map';
+import { buildingSpecOf, lotSpecOf } from '../../scripts/explorer/scene/building-kit';
+import {
+  ARENA_PAGE,
+  buildArenaMap,
+  buildingColliders,
+  overlaps,
+  pickupBox,
+  propBox,
+  spawnBox,
+} from './build-map';
 
 /** A home page in miniature: a fixed nav with links (the gate), a heading, cards in rows and a footer. */
 function page(): BlockSpec[] {
@@ -74,15 +83,23 @@ describe('buildArenaMap', () => {
     expect(map.version).toMatch(/^[0-9a-f]{8}$/);
   });
 
-  it('has one static per building, slab, furniture base and wall, with the gate split in three', () => {
+  it("has each building's and lot's colliders, then one static per slab, furniture base and wall", () => {
     const f = furnish(plan);
     const gates = plan.buildings.filter((b) => b.design.archetype === 'gate');
     expect(gates).toHaveLength(1);
+    const perBuilding = plan.buildings.map(
+      (b) =>
+        buildingColliders(buildingSpecOf(b), (b.x0 + b.x1) / 2, b.zFront - b.depth / 2, 0).length,
+    );
+    const perLot = outskirtLots(plan).map(
+      (l) => buildingColliders(lotSpecOf(l), l.x, l.z, l.rotation).length,
+    );
+    // A few boxes each, not a voxel soup.
+    for (const n of [...perBuilding, ...perLot]) expect(n).toBeGreaterThan(0);
+    for (const n of [...perBuilding, ...perLot]) expect(n).toBeLessThanOrEqual(40);
     const expected =
-      plan.buildings.length -
-      gates.length +
-      3 * gates.length +
-      outskirtLots(plan).length +
+      perBuilding.reduce((a, b) => a + b, 0) +
+      perLot.reduce((a, b) => a + b, 0) +
       cityBlocks(plan).length +
       outskirtsStrip(plan).length +
       f.lamps.length +
@@ -125,9 +142,50 @@ describe('buildArenaMap', () => {
         s.minZ >= g.zFront - g.depth - 1e-6 &&
         s.maxZ <= g.zFront + 1e-6,
     );
-    expect(inside.filter((s) => s.minY === SLAB_H && s.maxX < cx)).toHaveLength(1);
-    expect(inside.filter((s) => s.minY === SLAB_H && s.minX > cx)).toHaveLength(1);
+    // A pier shaft at each side of the opening.
+    const tall = inside.filter((s) => s.minY === SLAB_H && s.maxY > SLAB_H + 2);
+    expect(tall.some((s) => s.maxX < cx && s.maxX > cx - 4)).toBe(true);
+    expect(tall.some((s) => s.minX > cx && s.minX < cx + 4)).toBe(true);
     expect(inside.filter((s) => s.minY > SLAB_H + 2 && s.minX < cx && s.maxX > cx)).toHaveLength(1);
+  });
+
+  it('lets a player reach the walls: the strip behind every back wall that the old whole-plot box filled is clear', () => {
+    // The models stand inside their plot less a 0.4 m back margin (scene/buildings/index.ts),
+    // so a thin probe at body height in the back 0.3 m of every plot met the old collider
+    // (the whole plot from the slab to 30 m) and meets nothing now.
+    const probes = [
+      ...plan.buildings.map((b) => ({
+        x: (b.x0 + b.x1) / 2,
+        z: b.zFront - b.depth / 2,
+        d: b.depth,
+        r: 0,
+      })),
+      ...outskirtLots(plan).map((l) => ({ x: l.x, z: l.z, d: l.depth, r: l.rotation })),
+    ];
+    for (const p of probes) {
+      // Local (0, -d/2 + 0.15) turned by r (three's rotation.y).
+      const lz = -p.d / 2 + 0.15;
+      const px = p.x + lz * Math.sin(p.r);
+      const pz = p.z + lz * Math.cos(p.r);
+      const probe = {
+        minX: px - 0.1,
+        maxX: px + 0.1,
+        minY: SLAB_H + 0.6,
+        maxY: SLAB_H + 1.6,
+        minZ: pz - 0.1,
+        maxZ: pz + 0.1,
+      };
+      const old = {
+        minX: p.x - 50,
+        maxX: p.x + 50,
+        minY: SLAB_H,
+        maxY: 30,
+        minZ: p.z - p.d / 2,
+        maxZ: p.z + p.d / 2,
+      };
+      if (p.r === 0) expect(overlaps(probe, old)).toBe(true);
+      expect(solids.filter((s) => overlaps(probe, s))).toEqual([]);
+    }
   });
 
   it('spawns at least 16 players at least 6 m apart, clear of every static', () => {

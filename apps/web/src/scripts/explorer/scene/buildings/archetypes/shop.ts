@@ -53,6 +53,14 @@ export function shopfront(
   // Pilasters with consoles.
   for (const s of [-1, 1]) {
     const px = ux + s * (uw / 2 - pil / 2);
+    kit.solid(
+      pil,
+      glassTop + fasciaH + 0.1,
+      0.18 + SHOPFRONT_RECESS,
+      px,
+      0,
+      z + 0.09 - SHOPFRONT_RECESS / 2,
+    );
     kit.slab(
       pil,
       glassTop + fasciaH + 0.1,
@@ -112,6 +120,8 @@ export function shopfront(
   // Header band closing the gap between the fascia and the floor above.
   kit.slab(uw, 0.5, 0.06, ux, glassTop + fasciaH - 0.1, z + 0.02, frame);
   if (glazeW > 0.5) {
+    // The window, from the display's back wall out to the riser's face; the door recess stays open.
+    kit.solid(glazeW, glassTop, SHOPFRONT_RECESS, gx, 0, z - SHOPFRONT_RECESS / 2);
     kit.slab(glazeW, riser, 0.12, gx, 0, z + 0.06, shade(frame, 0.9), { surface: SATIN });
     const gh = glassTop - riser;
     // A faint pane only at the very top (reads as glass catching the sky), then the bars.
@@ -182,6 +192,7 @@ export function shop(ctx: Ctx) {
   const z = ctx.fz;
   const cz = z - d / 2;
   // Ground floor block and the floors above as one mass; shopfronts sit on its face.
+  kit.solid(w, groundH, d - SHOPFRONT_RECESS, 0, 0, cz - SHOPFRONT_RECESS / 2, true);
   kit.slab(w, groundH, d - SHOPFRONT_RECESS, 0, 0, cz - SHOPFRONT_RECESS / 2, shade(wall, 0.92));
   const upper = storeys - 1;
   const top = upper > 0 ? groundH + upper * sh : groundH;
