@@ -107,10 +107,10 @@ function arenaTarget(figure: HTMLButtonElement): CarryTarget<true> {
       dismissHint();
       void loadArena().catch(() => {});
       tint = document.createElement('div');
-      tint.className = 'arena-drop';
+      tint.className = 'explorer-arena-drop';
       tint.setAttribute('aria-hidden', 'true');
       const label = document.createElement('p');
-      label.className = 'arena-drop__label';
+      label.className = 'explorer-arena-drop__label';
       label.textContent = readArenaStrings().drop_here;
       tint.append(label);
       document.body.append(tint);

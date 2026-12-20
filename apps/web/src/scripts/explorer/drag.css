@@ -279,7 +279,7 @@ html[data-theme='dark'] .explorer-drop {
 }
 
 /* Carrying the armed figure: an orange tint over the page and what a drop does. */
-.arena-drop {
+.explorer-arena-drop {
   position: fixed;
   inset: 0;
   z-index: 62;
@@ -291,15 +291,15 @@ html[data-theme='dark'] .explorer-drop {
   transition: opacity 0.16s ease;
 }
 
-.arena-drop.is-visible {
+.explorer-arena-drop.is-visible {
   opacity: 1;
 }
 
-.arena-drop.is-active {
+.explorer-arena-drop.is-active {
   background: rgba(234, 88, 12, 0.2);
 }
 
-.arena-drop__label {
+.explorer-arena-drop__label {
   margin: 0;
   padding: 8px 14px;
   border-radius: 10px;
@@ -310,7 +310,7 @@ html[data-theme='dark'] .explorer-drop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arena-drop {
+  .explorer-arena-drop {
     transition: none;
   }
 }
