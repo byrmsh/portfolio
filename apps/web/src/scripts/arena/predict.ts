@@ -30,13 +30,22 @@ import {
 export const SNAP_M = 0.25;
 export const SMOOTH_MS = 100;
 /**
- * The snap threshold for a correction from a tick that touched a prop or another player. The
- * server carries a player standing on a rising prop (prop flying) by up to 0.16 m a tick, and
- * another player keeps moving after the snapshot prediction saw them in, neither of which
- * prediction models; corrections of that size are smoothed rather than snapped every snapshot.
+ * The snap threshold for a correction from a tick that touched, or came within NEAR_M of, a prop
+ * or another player. The server carries a player standing on a rising prop (prop flying) by up to
+ * 0.16 m a tick, and another player keeps moving after the snapshot prediction saw them in (over
+ * 1 m at a 120 ms round trip beside one strafing), neither of which prediction models; corrections
+ * of that size are smoothed rather than snapped every snapshot.
  */
-export const PROP_SNAP_M = 1;
+export const PROP_SNAP_M = 2;
 const MAX_PENDING = 64;
+/**
+ * A tick that ends within this distance (m) of a prop or another player counts as touching it.
+ * Prediction collides with the hulls of the newest snapshot, but the server steps the same input
+ * a few ticks later, against where the other player is by then: a player running at 8 m/s moves
+ * about 1 m in that time. A correction from beside a moving player is that misprediction, not a
+ * desync, so it is smoothed under PROP_SNAP_M like a touch rather than snapped at SNAP_M.
+ */
+export const NEAR_M = 1;
 /**
  * Snapshots carry other players' positions in steps of 1/64 m, off by up to half a step. Their
  * hulls are shrunk by half a step and a millimetre, so a predicted box resting on a head or
@@ -61,6 +70,23 @@ export function remoteHulls(players: readonly PlayerView[], you: number): Aabb[]
     });
   }
   return out;
+}
+
+/** Whether the hull of `s` comes within NEAR_M of any of `boxes`. */
+function near(s: PlayerState, boxes: readonly Aabb[]): boolean {
+  if (!boxes.length) return false;
+  const b = hullBox(s.x, s.y, s.z, s.ducked);
+  for (const o of boxes)
+    if (
+      o.minX - NEAR_M < b.maxX &&
+      o.maxX + NEAR_M > b.minX &&
+      o.minY - NEAR_M < b.maxY &&
+      o.maxY + NEAR_M > b.minY &&
+      o.minZ - NEAR_M < b.maxZ &&
+      o.maxZ + NEAR_M > b.minZ
+    )
+      return true;
+  return false;
 }
 
 export interface PredictStats {
@@ -133,7 +159,7 @@ export class Predictor {
       this.gun = shot.next;
       if (shot.fire?.charged) state = applyRecoil(state, gun.yaw, gun.pitch, shot.fire.damage);
     }
-    return { state, touched: r.touchedDynamic, shot, longJump: r.longJump };
+    return { state, touched: r.touchedDynamic || near(state, dynamic), shot, longJump: r.longJump };
   }
 
   /** Starts over from a server state (join, respawn, death). */
@@ -161,19 +187,21 @@ export class Predictor {
     return r.shot;
   }
 
-  /** Resets to self.state at ackSeq and replays the rest; errors under 0.25 m are smoothed over 100 ms, larger ones snap. Ticks whose step touched a prop or another player, and synth snapshots, are left out of the stats (a synth correction snaps). */
+  /** Resets to self.state at ackSeq and replays the rest; errors under 0.25 m are smoothed over 100 ms, larger ones snap. Ticks that touched or came within NEAR_M of a prop or another player, and synth snapshots, are left out of the stats (a synth correction snaps). */
   reconcile(self: SelfState, ackSeq: number, dynamic: readonly Aabb[]): void {
     this.pending = this.pending.filter((p) => seqNewer(p.seq, ackSeq));
     let s = roundState(self.state);
     this.gun = self.gauss;
     // A beam, a blast or a prop the server applied is not predicted: left out of the stats.
-    let touched = self.pushed;
+    let touched = self.pushed || near(s, dynamic);
     for (const p of this.pending) {
       const r = this.step(s, p.cmd, p.gun, dynamic);
       s = r.state;
       touched ||= r.touched || p.touched;
     }
     const was = this.state;
+    // Where prediction had us counts too: the replay may run clear of a hull we were beside.
+    if (was && !touched) touched = near(was, dynamic);
     if (!was) {
       this.state = this.prev = s;
       return;

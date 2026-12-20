@@ -17,7 +17,7 @@ import {
   type SelfState,
 } from '@portfolio/arena-core';
 import { describe, expect, it } from 'vitest';
-import { Predictor, remoteHulls, SNAP_M } from './predict';
+import { NEAR_M, Predictor, PROP_SNAP_M, remoteHulls, SNAP_M } from './predict';
 
 const world = buildCollisionWorld({
   statics: [{ minX: 5, minY: 0, minZ: -50, maxX: 6, maxY: 3, maxZ: 50 }],
@@ -254,5 +254,36 @@ describe('other players in prediction', () => {
     expect(pred.current!.onGround).toBe(true);
     expect(Math.abs(pred.current!.y - server.y)).toBeLessThan(0.02);
     expect(pred.stats.snaps).toBe(0);
+  });
+  it('smooths a correction beside a moving player instead of snapping it', () => {
+    // The server stepped our input against where the other player had moved to by then, and
+    // stopped us 1.2 m short of where prediction, seeing the older hull, ran on to.
+    let t = 0;
+    const pred = new Predictor(world, () => t);
+    const start = spawnState(0, 0, 0);
+    pred.reset(start);
+    const hulls = remoteHulls([view({ id: 1, x: 0, z: -2 + NEAR_M / 2 })], 0);
+    pred.apply(1, moveCmdOf({ buttons: 0, forward: 0, side: 0, yaw: 0 }), hulls);
+    t += 10;
+    pred.reconcile(self({ ...start, z: 1.2 }), 1, hulls);
+    expect(1.2).toBeLessThan(PROP_SNAP_M);
+    expect(pred.stats.snaps).toBe(0);
+    expect(pred.stats.corrections).toBe(0);
+    expect(pred.stats.skippedPropTicks).toBe(1);
+    // Still drawn where it was, the error left to fade over SMOOTH_MS.
+    expect(pred.current!.z).toBeCloseTo(1.2, 5);
+    expect(pred.render(1).z).toBeCloseTo(0, 5);
+  });
+
+  it('still snaps a correction of SNAP_M or more far from anything', () => {
+    let t = 0;
+    const pred = new Predictor(world, () => t);
+    const start = spawnState(0, 0, 0);
+    pred.reset(start);
+    const hulls = remoteHulls([view({ id: 1, x: 20, z: 20 })], 0);
+    pred.apply(1, moveCmdOf({ buttons: 0, forward: 0, side: 0, yaw: 0 }), hulls);
+    t += 10;
+    pred.reconcile(self({ ...start, z: SNAP_M + 0.1 }), 1, hulls);
+    expect(pred.stats.snaps).toBe(1);
   });
 });
