@@ -42,6 +42,8 @@ const keys = [
   'guess_continue',
   'guess_offline',
   'guess_expired',
+  'guess_limited',
+  'guess_retry',
 ] as const;
 const labels = Object.fromEntries(keys.map((key) => [key, t(`explorer.${key}`)]));
 const labelsJson = JSON.stringify(labels).replace(/</g, '\\u003c');

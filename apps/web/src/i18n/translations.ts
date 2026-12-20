@@ -203,6 +203,8 @@ const enTranslations = {
     guess_continue: 'Continue',
     guess_offline: 'Guessing is offline right now. Try again in a moment.',
     guess_expired: 'That round expired, so a new one started.',
+    guess_limited: 'Too many tries in a row. Wait a few seconds.',
+    guess_retry: 'Retry',
   },
   lyrics: {
     eyebrow: 'Playlist',

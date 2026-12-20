@@ -14,7 +14,7 @@ export interface Played {
 
 export class GameError extends Error {
   constructor(
-    readonly kind: 'offline' | 'expired' | 'rejected',
+    readonly kind: 'offline' | 'expired' | 'rejected' | 'limited',
     readonly code = '',
   ) {
     super(kind);
@@ -43,6 +43,7 @@ async function call(path: string, body: unknown): Promise<Played> {
     return json.data;
   }
   if (response.status === 404) throw new GameError('expired');
+  if (response.status === 429) throw new GameError('limited');
   if (response.status === 400 || response.status === 409)
     throw new GameError('rejected', json?.error);
   throw new GameError('offline');

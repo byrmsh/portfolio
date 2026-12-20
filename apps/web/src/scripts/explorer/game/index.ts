@@ -179,7 +179,7 @@ class GuessGame implements Game {
         this.played = played;
         this.render();
       })
-      .catch(() => this.say(this.o.labels.guess_offline))
+      .catch((error: unknown) => this.sayFailed(error, () => void this.ensureRound()))
       .finally(() => {
         this.starting = null;
       });
@@ -237,10 +237,8 @@ class GuessGame implements Game {
         this.played = null;
         this.say(this.o.labels.guess_expired);
         void this.ensureRound();
-      } else if (kind === 'rejected') {
-        this.say(this.o.labels.guess_offline);
       } else {
-        this.say(this.o.labels.guess_offline);
+        this.sayFailed(error, () => void this.send());
       }
     } finally {
       this.busy = false;
@@ -345,8 +343,28 @@ class GuessGame implements Game {
 
   // -- View --------------------------------------------------------------------
 
-  private say(text: string) {
-    this.status.textContent = text;
+  private say(text: string, retry?: () => void) {
+    if (!retry) {
+      this.status.textContent = text;
+      return;
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'guess-panel__retry';
+    button.textContent = this.o.labels.guess_retry;
+    button.addEventListener('click', () => {
+      this.say('');
+      retry();
+    });
+    this.status.replaceChildren(`${text} `, button);
+  }
+
+  /** A call that failed: too fast or offline, with a button to try it again. */
+  private sayFailed(error: unknown, retry: () => void) {
+    const L = this.o.labels;
+    const kind = error instanceof GameError ? error.kind : 'offline';
+    if (kind === 'rejected') this.say(L.guess_offline);
+    else this.say(kind === 'limited' ? L.guess_limited : L.guess_offline, retry);
   }
 
   private render() {

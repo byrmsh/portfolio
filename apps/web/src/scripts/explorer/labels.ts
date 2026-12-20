@@ -33,6 +33,8 @@ export interface ExplorerLabels {
   guess_continue: string;
   guess_offline: string;
   guess_expired: string;
+  guess_limited: string;
+  guess_retry: string;
 }
 
 let cached: ExplorerLabels | null = null;
