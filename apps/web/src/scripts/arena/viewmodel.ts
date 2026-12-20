@@ -122,16 +122,22 @@ interface Rest {
   rz: number;
 }
 
-/** Where each hand rests, per weapon, in camera space. */
-const HANDS: Partial<Record<WeaponSlot, { right: Rest; left: Rest | null }>> = {
+/**
+ * Where each hand rests, per weapon, in camera space. `wrist` pitches the right
+ * forearm down and back from the glove (radians), so it hangs below the gun
+ * rather than running straight back along it and hiding the glove from the eye.
+ */
+const HANDS: Partial<Record<WeaponSlot, { right: Rest; left: Rest | null; wrist?: number }>> = {
   1: { right: { x: 0.3, y: -0.29, z: -0.6, rx: 0.15, ry: 0.25, rz: 0.3 }, left: null },
   2: {
-    right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
-    left: { x: 0.02, y: -0.3, z: -0.86, rx: 0.4, ry: -0.75, rz: -0.4 },
+    right: { x: 0.26, y: -0.25, z: -0.62, rx: 0.1, ry: 0.4, rz: -0.15 },
+    left: { x: 0.115, y: -0.235, z: -0.78, rx: 0.4, ry: -0.75, rz: -0.4 },
+    wrist: 0.7,
   },
   3: {
     right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
-    left: { x: 0.04, y: -0.33, z: -0.9, rx: 0.4, ry: -0.75, rz: -0.4 },
+    left: { x: 0.1, y: -0.26, z: -0.8, rx: 0.4, ry: -0.75, rz: -0.4 },
+    wrist: 0.7,
   },
   4: { right: { x: 0.28, y: -0.27, z: -0.58, rx: 0.25, ry: 0.2, rz: 0.15 }, left: null },
 };
@@ -145,6 +151,7 @@ export class Viewmodel {
   private readonly sway = new Group();
   private readonly right = new Group();
   private readonly left = new Group();
+  private readonly rightArm: Mesh;
   private readonly crowbar: Mesh;
   private readonly gun = new Group();
   private readonly shotgun: Mesh;
@@ -202,6 +209,7 @@ export class Viewmodel {
       new Mesh(disposer.track(g), m);
 
     const rightArm = mesh(armGeometry(false), flat);
+    this.rightArm = rightArm;
     // The canvas size, read as the arm is drawn: the layout follows a resize
     // from the next frame, with no call needed from the session.
     rightArm.frustumCulled = false;
@@ -400,6 +408,7 @@ export class Viewmodel {
     this.pumpIn = Infinity;
     this.pumpT = Infinity;
     this.left.visible = hands(slot).left !== null;
+    this.rightArm.rotation.x = hands(slot).wrist ?? 0;
     if (slot !== 4) for (const m of this.bombs) m.visible = false;
   }
 
