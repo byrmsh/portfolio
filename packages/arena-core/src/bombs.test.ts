@@ -297,6 +297,18 @@ describe('flash', () => {
     expect(flashStrength(world, [box(-0.5, 0, -3, 0.5, 3, -2.5)], eye, north, at(-5))).toBe(0);
   });
 
+  it('blinds over a hedge or a curb beside a bomb on the floor, not through a wall', () => {
+    const floor = { x: 0, y: BOMBS.half, z: -6 };
+    // A knee-high hedge just in front of the bomb, as along the town's front gardens.
+    const hedge = openWorld([box(-3, 0, -5.3, 3, 0.8, -4.8)]);
+    expect(flashStrength(hedge, [], eye, north, floor)).toBeGreaterThan(0.5);
+    // A raised pavement 0.15 m high that the bomb rolled up against, the viewer on it.
+    const kerb = openWorld([box(-3, 0, -5.9, 3, 0.15, 3)]);
+    expect(flashStrength(kerb, [], { x: 0, y: 1.78, z: 20 }, north, floor)).toBeGreaterThan(0);
+    const wall = openWorld([box(-3, 0, -5.3, 3, 3, -4.8)]);
+    expect(flashStrength(wall, [], eye, north, floor)).toBe(0);
+  });
+
   it('holds white, then fades over 5 to 9 s at full strength', () => {
     expect(flashOpacity(1, 0)).toBe(1);
     expect(flashOpacity(1, BOMBS.flash.holdS)).toBe(1);

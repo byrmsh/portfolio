@@ -244,6 +244,8 @@ export const BOMBS = {
     sideOn: 0.8,
     /** How far past side-on (as a cosine) the strength reaches 0: 0.5 is 120 degrees off. */
     behind: 0.9,
+    /** Heights above the bomb's top (m) the burst is seen from; any clear line blinds. */
+    lightHeights: [0, 0.6, 1.2] as readonly number[],
     /** Seconds the screen stays fully white at full strength. */
     holdS: 3,
     /** Fade seconds at full strength, and at the weakest. */

@@ -281,7 +281,7 @@ const lineScratch: number[] = [];
 
 /**
  * How hard a flash at `at` blinds a viewer at `eye` looking along unit `dir`: 0 to 1.
- * Nothing past BOMBS.flash.range or behind a wall or prop; full within
+ * Nothing past BOMBS.flash.range or behind a wall or prop taller than the light (BOMBS.flash.lightHeights); full within
  * BOMBS.flash.near, falling linearly to 0 at the range; looking straight at it
  * counts fully, side-on BOMBS.flash.sideOn of that, and looking away nothing.
  */
@@ -307,9 +307,13 @@ export function flashStrength(
   if (angle <= 0) return 0;
   const near = clamp(1 - (dist - F.near) / (F.range - F.near), 0, 1);
   if (near <= 0) return 0;
-  // From the flash a little above its box, so a bomb lying on the floor still sees out.
-  if (!clearLine(world, blockers, { x: at.x, y: at.y + BOMBS.half, z: at.z }, eye)) return 0;
-  return angle * near;
+  // The burst lights the air above it, so a bomb behind a hedge, a low wall or a curb still
+  // blinds over it: seen if any of these points above the bomb's top has a clear line.
+  for (const h of F.lightHeights) {
+    const from = { x: at.x, y: at.y + BOMBS.half + h, z: at.z };
+    if (clearLine(world, blockers, from, eye)) return angle * near;
+  }
+  return 0;
 }
 
 /** The whiteout's opacity `t` s after a flash of `strength`: held fully white for strength × holdS, then faded linearly over fadeMinS to fadeS by strength. */
