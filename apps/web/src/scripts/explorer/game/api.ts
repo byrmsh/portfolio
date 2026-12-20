@@ -1,10 +1,8 @@
 // The guess game's server calls (pages/api/geo/*). The token is the round's
-// signed state; it is kept for the page's session so leaving and re-entering
-// the street resumes the round.
+// signed state; the panel holds it in memory only, so a round lasts as long as
+// the street stays open and nothing is written to storage.
 
 import type { PublicRound } from '../../../lib/geo/round';
-
-const STORE_KEY = 'explorer:round';
 
 export interface Played {
   round: PublicRound;
@@ -38,10 +36,7 @@ async function call(path: string, body: unknown): Promise<Played> {
     data?: Played;
     error?: string;
   } | null;
-  if (response.ok && json?.data) {
-    save(json.data);
-    return json.data;
-  }
+  if (response.ok && json?.data) return json.data;
   if (response.status === 404) throw new GameError('expired');
   if (response.status === 429) throw new GameError('limited');
   if (response.status === 400 || response.status === 409)
@@ -53,30 +48,3 @@ export const startRound = () => call('/api/geo/rounds', {});
 
 export const guess = (token: string, country: string) =>
   call('/api/geo/guesses', { token, country });
-
-function save(played: Played) {
-  try {
-    sessionStorage.setItem(STORE_KEY, JSON.stringify({ round: played.round, token: played.token }));
-  } catch {
-    // Storage off: the round lasts as long as the street.
-  }
-}
-
-/** The round this tab played last, if any. */
-export function savedRound(): Played | null {
-  try {
-    const raw = sessionStorage.getItem(STORE_KEY);
-    const saved = raw ? (JSON.parse(raw) as Played) : null;
-    return saved?.token && saved.round ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-export function forgetRound() {
-  try {
-    sessionStorage.removeItem(STORE_KEY);
-  } catch {
-    // Nothing kept.
-  }
-}

@@ -16,8 +16,7 @@
   width: min(600px, calc(100vw - 32px));
 }
 
-.guess-panel[hidden],
-.guess-chip[hidden] {
+.guess-panel[hidden] {
   display: none;
 }
 
@@ -165,7 +164,6 @@
 
 .guess-panel__search:focus-visible,
 .guess-panel__submit:focus-visible,
-.guess-chip:focus-visible,
 .guess-result__continue:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -310,27 +308,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* After the round: the answer, as a chip; it opens the result again. */
-.guess-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px 7px 8px;
-  border-radius: 999px;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.guess-chip__flag {
-  width: 24px;
-  height: 18px;
-  border-radius: 3px;
-  object-fit: cover;
 }
 
 /* -- Result ---------------------------------------------------------------- */

@@ -9,15 +9,16 @@
 // the country on the map; screen readers hear it from the panel's own live
 // region. Nothing is added to the panel during a round, so it never changes
 // height: failures show as a toast over the map. A hit or the third miss ends
-// the round and opens the result (result.ts); Continue returns to the street,
-// where the panel has become a chip naming the country. The round starts on
-// the first use of the panel; its signed token is kept for the tab's session.
+// the round and opens the result (result.ts); Continue returns to the street
+// with the panel empty again, ready for a new round. A round starts on the
+// first use of the panel and lives in memory only: it outlasts a theme or a
+// page switch in the street, but leaving the street or a reload starts afresh.
 
 import './game.css';
 import type { PublicRound } from '../../../lib/geo/round';
 import { InsetMap } from '../inset-map';
 import { format, type ExplorerLabels } from '../labels';
-import { forgetRound, GameError, guess, savedRound, startRound, type Played } from './api';
+import { GameError, guess, startRound, type Played } from './api';
 import { flagImage } from './flags';
 import { MapZoom } from './map-zoom';
 import { showResult } from './result';
@@ -50,16 +51,17 @@ class GuessGame implements Game {
   private readonly toast: HTMLDivElement;
   private readonly live: HTMLDivElement;
   private toastTimer = 0;
-  private readonly chip: HTMLButtonElement;
   private readonly names: Intl.DisplayNames | null;
   private readonly controller = new AbortController();
   private world: World | null = null;
-  private played: Played | null = savedRound();
+  private played: Played | null = null;
   private starting: Promise<void> | null = null;
   private selected: string | null = null;
   private hover: string | null = null;
   private busy = false;
   private closeResult: (() => void) | null = null;
+  /** Set while the panel moves focus itself, which is not a turn to the panel. */
+  private quiet = false;
 
   constructor(private readonly o: GameOptions) {
     const L = o.labels;
@@ -120,12 +122,6 @@ class GuessGame implements Game {
     live.className = 'guess-panel__live';
     live.setAttribute('aria-live', 'polite');
 
-    const chip = (this.chip = document.createElement('button'));
-    chip.type = 'button';
-    chip.className = 'guess-chip explorer-hud__glass';
-    chip.setAttribute('data-explorer-ui', '');
-    chip.hidden = true;
-
     const stage = document.createElement('div');
     stage.className = 'guess-panel__stage';
     root.append(head, stage);
@@ -150,11 +146,11 @@ class GuessGame implements Game {
     );
     stage.append(toast);
     root.append(row, live);
-    o.slot.append(root, chip);
+    o.slot.append(root);
 
     // The round starts when the visitor first turns to the panel.
     for (const type of ['pointerenter', 'focusin', 'pointerdown'])
-      root.addEventListener(type, () => void this.ensureRound(), { signal });
+      root.addEventListener(type, () => !this.quiet && void this.ensureRound(), { signal });
     search.addEventListener('focus', () => this.fillNames(list), { signal, once: true });
     search.addEventListener('input', () => this.searched(), { signal });
     search.addEventListener(
@@ -168,9 +164,6 @@ class GuessGame implements Game {
       { signal },
     );
     submit.addEventListener('click', () => void this.send(), { signal });
-    chip.addEventListener('click', () => this.played && this.openResult(this.played.round), {
-      signal,
-    });
     root.addEventListener(
       'pointermove',
       (e) => {
@@ -216,6 +209,17 @@ class GuessGame implements Game {
         this.starting = null;
       });
     return this.starting;
+  }
+
+  /** Back to an empty panel; the next round starts on the panel's next use. */
+  private clearRound() {
+    this.played = null;
+    this.selected = null;
+    this.hover = null;
+    this.search.value = '';
+    this.say('');
+    this.tell('');
+    this.render();
   }
 
   private name(code: string): string {
@@ -266,7 +270,6 @@ class GuessGame implements Game {
     } catch (error) {
       const kind = error instanceof GameError ? error.kind : 'offline';
       if (kind === 'expired') {
-        forgetRound();
         this.played = null;
         this.say(this.o.labels.guess_expired, undefined, true);
         void this.ensureRound();
@@ -299,11 +302,16 @@ class GuessGame implements Game {
       name: (c) => this.name(c),
       onContinue: () => {
         this.closeResult = null;
-        this.render();
-        this.chip.focus({ preventScroll: true });
+        this.clearRound();
+        // Focus back on the map, without starting the next round yet: that
+        // waits for the visitor to turn to the panel again.
+        this.quiet = true;
+        this.map.root.focus({ preventScroll: true });
+        this.quiet = false;
       },
       onLeave: () => {
         this.closeResult = null;
+        this.clearRound();
         this.o.leave();
       },
     });
@@ -427,7 +435,6 @@ class GuessGame implements Game {
 
   private render() {
     const round = this.round;
-    const L = this.o.labels;
     const guesses = round?.guesses ?? [];
     this.slots.forEach((li, i) => {
       const g = guesses[i];
@@ -450,14 +457,6 @@ class GuessGame implements Game {
     const over = !!round && round.status !== 'playing';
     this.submit.disabled = !this.selected || this.busy || over;
     this.submit.classList.toggle('is-busy', this.busy);
-    this.root.hidden = over && !this.closeResult ? true : false;
-    this.chip.hidden = !(over && round?.answer) || !!this.closeResult;
-    if (over && round?.answer) {
-      this.chip.replaceChildren(
-        flagImage(round.answer, 'guess-chip__flag'),
-        format(L.guess_answer, { country: this.name(round.answer) }),
-      );
-    }
     this.root.dataset.guessState = round?.status ?? 'idle';
     this.map.redraw();
   }
@@ -467,6 +466,5 @@ class GuessGame implements Game {
     this.closeResult?.();
     this.map.dispose();
     this.root.remove();
-    this.chip.remove();
   }
 }
