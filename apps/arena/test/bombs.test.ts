@@ -5,6 +5,7 @@
 import {
   BOMBS,
   Buttons,
+  DEPLOY,
   roundState,
   type ArenaMap,
   type BombKind,
@@ -164,6 +165,14 @@ describe('bombs', () => {
     await h.step(1);
     expect(player(a).bombs.hold).toBe(0);
     expect(h.arena.room.bombs).toHaveLength(0);
+    // Back on slot 4, the draw holds the pin for DEPLOY.lockout inputs.
+    for (let i = 0; i < DEPLOY.lockout; i++) {
+      a.input({ buttons: Buttons.Fire, weapon: 4 });
+      await h.step(1);
+      expect(player(a).bombs.hold).toBe(0);
+    }
+    a.input({ buttons: 0, weapon: 4 });
+    await h.step(1);
     for (let i = 0; i < 5; i++) {
       a.input({ buttons: Buttons.Fire, weapon: 4 });
       await h.step(1);

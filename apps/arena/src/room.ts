@@ -7,6 +7,7 @@ import {
   fullBombs,
   GAUSS_IDLE,
   SHOTGUN_IDLE,
+  DEPLOY_IDLE,
   encodeServer,
   encodeSnapshotShared,
   MATCH,
@@ -235,6 +236,7 @@ export class Room {
     p.attackReadyTick = 0;
     p.gauss = GAUSS_IDLE;
     p.shotgun = SHOTGUN_IDLE;
+    p.deploy = DEPLOY_IDLE;
     p.bombs = fullBombs();
     p.lastHitBy = null;
     p.fall = null;

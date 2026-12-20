@@ -3,6 +3,7 @@
 
 import {
   Buttons,
+  DEPLOY_IDLE,
   fullBombs,
   GAUSS_IDLE,
   SHOTGUN_IDLE,
@@ -13,6 +14,7 @@ import {
   type Aabb,
   type BombHand,
   type BombKind,
+  type DeployState,
   type GaussState,
   type ShotgunState,
   type InputMsg,
@@ -95,6 +97,8 @@ export class Player {
   gauss: GaussState = GAUSS_IDLE;
   /** The shotgun's pump cycle (timed in consumed inputs). */
   shotgun: ShotgunState = SHOTGUN_IDLE;
+  /** The weapon draw: the lockout after a switch (timed in consumed inputs). */
+  deploy: DeployState = DEPLOY_IDLE;
   /** Velocity changed from outside this player's inputs since the last snapshot. */
   pushed = false;
   /** Index of the prop under the feet after the last move, or -1. */

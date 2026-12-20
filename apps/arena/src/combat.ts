@@ -9,6 +9,9 @@ import {
   Buttons,
   CROWBAR,
   crowbarTrace,
+  deployButtons,
+  deployInput,
+  deploySwitch,
   eyeHeight,
   FALL,
   fallDamage,
@@ -91,12 +94,19 @@ export function gaussStep(room: Room, p: Player, input: InputMsg): boolean {
   if (!p.alive) return false;
   p.yaw = input.yaw;
   p.pitch = input.pitch;
-  return gaussTick(room, p, input, false);
+  // A switch in a dropped input still restarts the draw, so a quick switch cannot slip through jitter.
+  p.deploy = deploySwitch(p.deploy, input.weapon);
+  const buttons = deployButtons(p.deploy, input.buttons);
+  return gaussTick(room, p, buttons === input.buttons ? input : { ...input, buttons }, false);
 }
 
-/** Tick step 2, attacks: the gauss gun's and the shotgun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
-export function attack(room: Room, p: Player, input: InputMsg, neutral = false): void {
+/** Tick step 2, attacks: the weapon draw, the gauss gun's and the shotgun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
+export function attack(room: Room, p: Player, raw: InputMsg, neutral = false): void {
   if (!p.alive) return;
+  // Every weapon acts on the buttons the draw leaves it: none start an attack within DEPLOY.lockout of a switch.
+  const dep = deployInput(p.deploy, raw.buttons, raw.weapon, neutral);
+  p.deploy = dep.next;
+  const input = dep.buttons === raw.buttons ? raw : { ...raw, buttons: dep.buttons };
   gaussTick(room, p, input, neutral);
   const pump = shotgunInput(p.shotgun, input.buttons, input.weapon, neutral);
   p.shotgun = pump.next;

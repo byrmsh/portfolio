@@ -28,6 +28,8 @@ import {
   SHOTGUN,
   SHOTGUN_IDLE,
   shotgunInput,
+  DEPLOY_IDLE,
+  deployInput,
   TICK_HZ,
   traceShotgun,
   type Aabb,
@@ -35,6 +37,7 @@ import {
   type BombAmmo,
   type BombKind,
   type BombView,
+  type DeployState,
   type CollisionWorld,
   type PlayerView,
   type PropView,
@@ -178,6 +181,8 @@ export class ArenaSession {
   private lastWeapon: WeaponSlot = 2;
   /** Our own shotgun's pump cycle, stepped on every sent input as the server steps it: shots play at once. */
   private shotgun: ShotgunState = SHOTGUN_IDLE;
+  /** Our own weapon draw, stepped on every sent input as the server steps it: no attack starts within DEPLOY.lockout of a switch. */
+  private deploy: DeployState = DEPLOY_IDLE;
   /** Pump sounds due (performance.now ms): ours have no player, others are heard where they stand. */
   private pumps: { at: number; player: number | null }[] = [];
   private readonly roster = new Map<number, { login: string; gid: number; hair: number }>();
@@ -641,12 +646,19 @@ export class ArenaSession {
       weapon: this.weapon,
       bomb: this.bombKind,
     });
-    this.bombHand(s.buttons, now);
-    const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
+    // The weapons act on the buttons the draw leaves them, as on the server; the server gets the raw ones.
+    let buttons = s.buttons;
+    if (this.alive) {
+      const dep = deployInput(this.deploy, s.buttons, this.weapon);
+      this.deploy = dep.next;
+      buttons = dep.buttons;
+    }
+    this.bombHand(buttons, s.buttons, now);
+    const gun = { buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
     const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
     if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
     if (this.alive) {
-      const pump = shotgunInput(this.shotgun, s.buttons, this.weapon);
+      const pump = shotgunInput(this.shotgun, buttons, this.weapon);
       this.shotgun = pump.next;
       if (pump.fire) this.shotgunShot(pump.fire, this.seq & 0xff, s.yaw, s.pitch, now);
     }
@@ -655,13 +667,14 @@ export class ArenaSession {
       this.sfx?.play('longJump');
     }
     this.weaponHudUpdate();
-    if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
+    if (buttons & Buttons.Fire && !(buttons & Buttons.Paused)) this.fire(now);
   }
 
   /** Our own bomb hand, ahead of the server for the view model and the sounds: the pin on a Fire press, the throw on its release, a lob on an Alt press. */
-  private bombHand(buttons: number, now: number) {
+  private bombHand(buttons: number, raw: number, now: number) {
+    // A press counts against the raw buttons, as the server's prevButtons does.
     const prev = this.prevButtons;
-    this.prevButtons = buttons;
+    this.prevButtons = raw;
     const live = this.alive && this.weapon === 4 && !(buttons & Buttons.Paused);
     if (!live) {
       this.pinOut = false;
@@ -936,8 +949,9 @@ export class ArenaSession {
     else this.predictor.reset(self.state);
     if (self.alive !== this.alive) {
       this.alive = self.alive;
-      // The server starts every life with the shotgun ready.
+      // The server starts every life with the shotgun ready and no weapon draw pending.
       this.shotgun = SHOTGUN_IDLE;
+      this.deploy = DEPLOY_IDLE;
       this.pumps = this.pumps.filter((p) => p.player !== null);
       if (!self.alive) {
         this.diedAt = now;

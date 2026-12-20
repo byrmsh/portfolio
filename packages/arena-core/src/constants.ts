@@ -89,6 +89,16 @@ export const CROWBAR = {
 } as const;
 
 /**
+ * Drawing a weapon, after HL1's DefaultDeploy, which holds every attack for 0.5 s after a switch
+ * (m_flNextAttack): no shot, swing, charge or throw starts until the drawn weapon is ready, so a
+ * quick switch cannot chain one weapon's shot into another's. Counted in consumed inputs.
+ */
+export const DEPLOY = {
+  /** Inputs after a switch before any attack may start (0.5 s). */
+  lockout: 15,
+} as const;
+
+/**
  * The gauss gun, after HL1 deathmatch (HLSDK dlls/gauss.cpp, multiplayer branch; one HL unit
  * is 0.0254 m). Ammo is infinite, so these timers are the only rate limit. Every timer counts
  * consumed inputs: the server times the charge itself and the client predicts it exactly.
