@@ -300,7 +300,7 @@ export class Viewmodel {
   shotgunShot(double: boolean): void {
     if (this.weapon !== 3) return;
     this.shotT = 0;
-    this.kick = double ? 1 : 0.6;
+    this.kick = double ? 1 : 0.75;
     this.pumpT = Infinity;
     this.pumpIn = (double ? SHOTGUN.doublePumpAfter : SHOTGUN.pumpAfter) / TICK_HZ;
   }
@@ -372,7 +372,7 @@ export class Viewmodel {
       this.left.position.set(l.x, l.y, l.z);
       this.left.rotation.set(l.rx, l.ry, l.rz);
       if (this.weapon === 2) this.left.position.z += this.recoil() * 0.6;
-      if (this.weapon === 3) this.left.position.z += this.recoil() * 0.07 + this.pump() * 0.09;
+      if (this.weapon === 3) this.left.position.z += this.recoil() * 0.12 + this.pump() * 0.09;
     }
   }
 
@@ -477,10 +477,13 @@ export class Viewmodel {
 
   private animateShotgun() {
     const k = this.recoil();
-    // A shot kicks the gun back and its muzzle up; the pump tips it a little.
-    this.right.position.z += k * 0.07;
-    this.right.position.y += k * 0.02;
-    this.right.rotation.x += k * 0.3 + this.pump() * 0.06;
+    // A shot slams the gun back into the shoulder and throws its muzzle up and a
+    // little right; the pump tips it a little.
+    this.right.position.z += k * 0.13;
+    this.right.position.y += k * 0.035;
+    this.right.position.x += k * 0.012;
+    this.right.rotation.x += k * 0.55 + this.pump() * 0.06;
+    this.right.rotation.z -= k * 0.06;
   }
 
   private animateGun() {
