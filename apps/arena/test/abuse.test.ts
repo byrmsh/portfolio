@@ -169,6 +169,27 @@ describe('abuse', () => {
     expect(h.kv.ttl(ArenaKeys.kicks(bot.gid))).toBe(-2);
   });
 
+  it('message flood: PONG, QUICK and RESPAWN share one bucket and close 4005', async () => {
+    for (const msg of [
+      { type: 'pong', nonce: 1 },
+      { type: 'quick', index: 0 },
+      { type: 'respawn' },
+    ] as const) {
+      h = await Harness.start();
+      const bot = await h.joined();
+      const counted = async () => {
+        const m = await h.arena.metrics.messages.get();
+        return (
+          m.values.find((v) => v.labels.dir === 'in' && v.labels.type === msg.type)?.value ?? 0
+        );
+      };
+      for (let i = 0; i < 500; i++) bot.send(msg);
+      expect(await bot.closedWith()).toBe(Close.Rate);
+      expect(await counted()).toBeLessThanOrEqual(LIMITS.msgBurst);
+      await h.close();
+    }
+  });
+
   it('speed hack, budget: 2 inputs per tick move as far as 1 per tick', async () => {
     h = await Harness.start({ map: OPEN_MAP });
     const honest = await h.joined();

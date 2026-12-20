@@ -125,6 +125,11 @@ export const LIMITS = {
   inputRate: 40,
   inputBurst: 60,
   inputQueue: 4,
+  /** Every client message, of any type, through one bucket per connection (per s, and burst). */
+  msgRate: 60,
+  msgBurst: 90,
+  /** Refusals by that bucket within one second that close the socket with 4005. */
+  msgRefusedPerS: 30,
   simBudgetMax: 3,
   neutralAfter: 15,
   maxPayload: 64,

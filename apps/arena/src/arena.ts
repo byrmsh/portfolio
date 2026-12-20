@@ -143,6 +143,10 @@ export function createArena(deps: ArenaDeps) {
     if (!conn.open) return;
     if (!replayed) {
       conn.received++;
+      // One bucket for every message type, ahead of the metrics and the decoder.
+      const r = conn.take(clock.now());
+      if (r === 'close') return conn.close(Close.Rate);
+      if (r === 'drop') return;
       const type = isBinary && data.length ? (TYPE_NAMES[data[0]] ?? 'unknown') : 'text';
       metrics.messages.inc({ dir: 'in', type });
       metrics.bytes.inc({ dir: 'in', type }, data.length);
