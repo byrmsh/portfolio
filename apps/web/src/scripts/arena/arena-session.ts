@@ -10,7 +10,10 @@ import {
   mapHash,
   Buttons,
   CROWBAR,
+  GRABBER,
   MATCH,
+  MOVE,
+  PROPS,
   viewDir,
   parseArenaMap,
   propBounds,
@@ -23,6 +26,7 @@ import {
   type PlayerView,
   type PropView,
   type KillWeapon,
+  type PropKind,
   type SnapshotMsg,
   type WeaponSlot,
 } from '@portfolio/arena-core';
@@ -67,6 +71,8 @@ const TAG_RANGE = 30;
 const TAG_ABOVE_HEAD = 0.55;
 /** Inside this range (m) name tags are hidden. */
 const TAG_MIN = 2;
+/** The drawn held prop leads its snapshot pose by at most this (m). */
+const HELD_LEAD = 1;
 
 type Phase = 'loading' | 'open' | 'exiting' | 'closed';
 
@@ -87,10 +93,14 @@ export class ArenaSession {
   private readonly map: ArenaMap = parseArenaMap(townJson);
   private readonly hash = mapHash(this.map);
   private readonly world: CollisionWorld = buildCollisionWorld(this.map);
-  /** Props at rest; the gravity gun slice moves them. */
+  /** Every prop's box at the newest snapshot, which prediction collides with. */
   private readonly propAabbs: Aabb[] = this.map.props.map((p) =>
     propBounds(p.kind, p.x, p.y, p.z, restQuat(p.yaw)),
   );
+  private readonly propIndex = new Map(this.map.props.map((p, i) => [p.id, i]));
+  /** The prop this player holds (by id), as the newest snapshot says. */
+  private heldId: number | null = null;
+  private weaponHud = '';
   private settings: ArenaSettings = loadSettings();
   private covered = false;
   private stage!: Stage;
@@ -227,9 +237,9 @@ export class ArenaSession {
       onPause: () => this.onUnlock(),
       onWeapon: (slot) => {
         this.weapon = slot === 0 ? (this.weapon === 1 ? 2 : 1) : slot;
-        this.hud.setWeapon(this.weapon, { charge: 1, holdingKg: null });
         this.viewmodel.setWeapon(this.weapon);
-        this.sfx?.hum(this.weapon === 2 ? 'idle' : 'off');
+        this.weaponHudUpdate();
+        this.hum();
       },
     });
     const spawn = this.map.spawns[0];
@@ -244,6 +254,7 @@ export class ArenaSession {
         state: () => this.ui,
         self: () => this.latest?.self ?? null,
         players: () => this.sampled.players,
+        props: () => this.sampled.props,
         input: (i, ms) => this.ctrl.inject(i, ms),
         renderer: () => {
           const info = this.stage.renderer.info;
@@ -382,6 +393,12 @@ export class ArenaSession {
 
   private onSnapshot(m: SnapshotMsg) {
     this.buffer.push(m);
+    // Props missing from a delta snapshot are asleep where they were.
+    for (const p of m.props) {
+      const i = this.propIndex.get(p.id);
+      if (i !== undefined)
+        this.propAabbs[i] = propBounds(this.map.props[i].kind, p.x, p.y, p.z, p.q);
+    }
     const first = this.latest === null;
     this.latest = m;
     this.onEvents(m);
@@ -510,7 +527,11 @@ export class ArenaSession {
       side: s.side,
       weapon: this.weapon,
     });
-    if (this.alive) this.predictor.apply(this.seq, s.cmd, this.propAabbs);
+    // A prop of 50 kg or more slows its holder, as on the server.
+    const kg = this.heldKg();
+    const cmd =
+      kg !== null && kg >= 50 ? { ...s.cmd, speedFactor: MOVE.heavyPropSpeedFactor } : s.cmd;
+    if (this.alive) this.predictor.apply(this.seq, cmd, this.propAabbs);
     if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
   }
 
@@ -550,7 +571,6 @@ export class ArenaSession {
       this.reconcile(now);
       this.buffer.sample(this.net.renderTick(now), this.sampled);
       this.avatars.sync(this.sampled.players, this.roster, now);
-      this.propsView.sync(this.sampled.props, null);
       this.pickupsView.sync(this.latest.pickups, now / 1000);
     }
     const state = this.predictor.current
@@ -570,6 +590,7 @@ export class ArenaSession {
       kick: 0,
       deadT: this.alive ? null : (now - this.diedAt) / 1000,
     });
+    if (this.latest && this.net) this.propsView.sync(this.sampled.props, this.heldPose());
     const playing = this.ui === 'playing' && this.alive;
     this.viewmodel.root.visible = playing;
     this.viewmodel.frame(
@@ -596,6 +617,7 @@ export class ArenaSession {
     else this.predictor.reset(self.state);
     if (self.alive !== this.alive) {
       this.alive = self.alive;
+      this.hum();
       if (!self.alive) {
         this.diedAt = now;
         this.hud.deathCard({
@@ -608,10 +630,84 @@ export class ArenaSession {
       if (this.ui === 'playing' || this.ui === 'dead') this.setUi(self.alive ? 'playing' : 'dead');
     }
     this.hud.setVitals(self.health, self.armour);
-    if (self.protected !== this.protectedShown) {
-      this.protectedShown = self.protected;
-      this.hud.crosshair(self.protected ? 'protected' : 'idle');
+    const held = self.alive ? self.held : null;
+    const heldChanged = held !== this.heldId;
+    if (heldChanged) {
+      this.heldId = held;
+      this.viewmodel.holding(held !== null);
+      this.hum();
     }
+    if (self.protected !== this.protectedShown || heldChanged) {
+      this.protectedShown = self.protected;
+      this.hud.crosshair(self.protected ? 'protected' : held !== null ? 'grab' : 'idle');
+    }
+    this.weaponHudUpdate();
+  }
+
+  private heldKind(): PropKind | null {
+    if (this.heldId === null) return null;
+    const i = this.propIndex.get(this.heldId);
+    return i === undefined ? null : this.map.props[i].kind;
+  }
+
+  private heldKg(): number | null {
+    const kind = this.heldKind();
+    return kind ? PROPS[kind].mass : null;
+  }
+
+  /** The grabber's charge ring (refilling after a punt) and the held mass. */
+  private weaponHudUpdate() {
+    let charge = 1;
+    const m = this.latest;
+    if (m && this.weapon === 2) {
+      // attackReadyTick is the low 16 bits of a tick; the difference is a signed 16-bit count.
+      const left = (((m.self.attackReadyTick - m.tick) & 0xffff) << 16) >> 16;
+      charge = 1 - Math.min(1, Math.max(0, left / GRABBER.cooldown));
+    }
+    const holdingKg = this.weapon === 2 ? this.heldKg() : null;
+    const key = `${this.weapon}:${charge.toFixed(2)}:${holdingKg}`;
+    if (key === this.weaponHud) return;
+    this.weaponHud = key;
+    this.hud.setWeapon(this.weapon, { charge, holdingKg });
+  }
+
+  /** The grabber's loop: off on the crowbar or dead, the hold throb pitched by mass, or the idle hum. */
+  private hum() {
+    const kg = this.heldKg();
+    if (this.weapon !== 2 || !this.alive) this.sfx?.hum('off');
+    else this.sfx?.hum(kg !== null ? { holdingKg: kg } : 'idle');
+  }
+
+  /**
+   * The held prop drawn at the predicted hold point in front of the camera, so it follows
+   * the view at once; kept within HELD_LEAD of its snapshot pose, so a prop the world (or
+   * the holder's own feet, when it carries him) holds back is not drawn through it.
+   */
+  private heldPose(): { id: number; pos: { x: number; y: number; z: number } } | null {
+    const kind = this.heldKind();
+    if (kind === null || !this.alive) return null;
+    const id = this.heldId!;
+    const snap = this.sampled.props.find((p) => p.id === id);
+    if (!snap) return null;
+    const [a, b, c] = PROPS[kind].half;
+    const reach = GRABBER.holdGap + Math.hypot(a, b, c);
+    const cam = this.stage.camera.position;
+    const d = viewDir(this.ctrl.view.yaw, this.ctrl.view.pitch);
+    let dx = cam.x + d.x * reach - snap.x;
+    let dy = cam.y + d.y * reach - GRABBER.holdDrop - snap.y;
+    let dz = cam.z + d.z * reach - snap.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len > HELD_LEAD) {
+      const k = HELD_LEAD / len;
+      dx *= k;
+      dy *= k;
+      dz *= k;
+    }
+    return { id, pos: { x: snap.x + dx, y: snap.y + dy, z: snap.z + dz } };
+  }
+
+  private propAt(id: number): { x: number; y: number; z: number } | undefined {
+    return this.sampled.props.find((p) => p.id === id);
   }
 
   /** Game events this slice acts on; the combat slice adds the rest. */
@@ -698,6 +794,23 @@ export class ArenaSession {
           if (e.player === me) sfx?.play('land');
           else if (e.damage > 0) sfx?.play('land', this.posOf(e.player));
           break;
+        case 'grab':
+        case 'drop':
+        case 'dry':
+          sfx?.play(e.kind, e.player === me ? undefined : this.posOf(e.player));
+          break;
+        case 'punt':
+          if (e.player === me) this.viewmodel.punt();
+          sfx?.play('punt', e.player === me ? undefined : this.posOf(e.player));
+          break;
+        case 'impact': {
+          // Flesh is heard through the hit event (the victim's pain, the thrower's marker).
+          if (e.surface === 'flesh') break;
+          const at = this.propAt(e.prop);
+          const gain = Math.min(1, Math.max(0.3, e.speed / 12));
+          sfx?.play(e.surface === 'metal' ? 'clangMetal' : 'thudWorld', at, { gain });
+          break;
+        }
         case 'quick': {
           const who = this.roster.get(e.player)?.login;
           const key = `quick_${e.index}` as 'quick_0';

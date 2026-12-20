@@ -7,6 +7,8 @@ export interface ArenaDebugSource {
   state(): string;
   self(): unknown;
   players(): unknown;
+  /** The props as drawn this frame (interpolated), for grabber checks. */
+  props(): unknown;
   input(i: Record<string, number>, ms: number): void;
   renderer(): { calls: number; triangles: number; geometries: number; textures: number };
   predictor(): unknown;
