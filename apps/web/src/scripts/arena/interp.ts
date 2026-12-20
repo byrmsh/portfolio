@@ -37,6 +37,14 @@ export class SnapshotBuffer {
   /** This client's id, left out of the remote players. */
   self = -1;
 
+  /** Forgets every track: a new connection may come from a restarted server whose ticks start over. */
+  reset(): void {
+    this.players.clear();
+    this.props.clear();
+    this.present = new Set();
+    this.newest = -1;
+  }
+
   push(m: SnapshotMsg): void {
     if (m.tick <= this.newest) return;
     this.newest = m.tick;

@@ -335,6 +335,7 @@ export class ArenaSession {
         { url: wsUrl(), mapHash: this.hash, touch: this.touch, signal: abort.signal },
         {
           welcome: (m) => {
+            this.buffer.reset();
             this.you = m.you;
             this.buffer.self = m.you;
           },

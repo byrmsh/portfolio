@@ -65,6 +65,16 @@ describe('SnapshotBuffer', () => {
     expect([0, 40]).toContain(o.players[0].x);
   });
 
+  it('takes a restarted server, whose ticks start over, after reset', () => {
+    const b = new SnapshotBuffer();
+    b.push(snap(5000, [view(1, 0)]));
+    b.reset();
+    b.push(snap(4, [view(1, 7)]));
+    const o = out();
+    b.sample(4, o);
+    expect(o.players[0].x).toBe(7);
+  });
+
   it('leaves out its own id', () => {
     const b = new SnapshotBuffer();
     b.self = 3;
