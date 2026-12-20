@@ -8,7 +8,7 @@
 import type { Ctx } from '../context';
 import { GLASS, METAL, SATIN } from '../kit';
 import { divideBays, pick } from '../layout';
-import { door, led, parapet, shade, wallLamp } from '../parts';
+import { door, led, parapet, rearWindows, shade, wallLamp } from '../parts';
 
 export function plant(ctx: Ctx) {
   const { w, d, p, r, kit, signs } = ctx;
@@ -27,6 +27,24 @@ export function plant(ctx: Ctx) {
   for (let y = 1.2; y < ch - 0.3; y += 0.9)
     kit.box(cw, 0.03, 0.02, cx, y, z - 0.02, shade(concrete, 0.9));
   parapet(ctx, cw, cd, ch, 0.35, shade(concrete, 0.96), cx, ccz);
+  // The back and the open side(s) are seen from the ring road: windows, and the formwork lines round the back.
+  rearWindows(ctx, {
+    x: cx,
+    cz: ccz,
+    w: cw,
+    d: cd,
+    y0: 0.3,
+    top: ch,
+    storeyH: ch - 0.3,
+    winW: 1.3,
+    winH: 1.0,
+    pitch: 2.4,
+    litChance: 0.3,
+    sides: w - cw < 3 ? [-1, 1] : [-1],
+    frame: shade(concrete, 0.8),
+  });
+  for (let y = 1.2; y < ch - 0.3; y += 0.9)
+    kit.box(cw, 0.03, 0.02, cx, y, ccz - cd / 2 + 0.02, shade(concrete, 0.9));
   // Door and its canopy.
   const dx = cx + cw / 2 - 1.2;
   door(ctx, dx, 0.3, z - 0.03, 1.0, 2.2, {
@@ -187,6 +205,43 @@ export function plant(ctx: Ctx) {
       }
       for (let j = 0; j < 4; j++)
         kit.box(mw - 0.6, 0.05, 0.08, mx2, 2.55 + j * 0.18, gz + 0.04, shade(p.c.metal, 0.8));
+      // Cladding seams on the back and sides, a louvre band and a service door on the back.
+      const bz = mz - md / 2;
+      const seam = shade(p.c.metal, 0.86);
+      const seams = Math.max(2, Math.round(mw / 0.9));
+      for (let i = 1; i < seams; i++)
+        kit.box(
+          0.05,
+          hh - 0.1,
+          0.04,
+          mx2 - mw / 2 + (mw * i) / seams,
+          0.2 + hh / 2,
+          bz - 0.02,
+          seam,
+        );
+      for (const sx of [-1, 1]) {
+        const n = Math.max(2, Math.round(md / 0.9));
+        for (let i = 1; i < n; i++)
+          kit.box(
+            0.04,
+            hh - 0.1,
+            0.05,
+            mx2 + (sx * mw) / 2 + sx * 0.02,
+            0.2 + hh / 2,
+            mz - md / 2 + (md * i) / n,
+            seam,
+          );
+      }
+      for (let j = 0; j < 4; j++)
+        kit.box(mw - 0.8, 0.06, 0.1, mx2, 2.4 + j * 0.2, bz - 0.05, shade(p.c.metalDark, 0.9));
+      if (mw > 2.4) {
+        kit.box(1.0, 2.1, 0.06, mx2 - mw / 2 + 0.9, 0.2 + 1.05, bz - 0.03, p.c.metalDark, {
+          surface: SATIN,
+        });
+        kit.box(0.6, 0.16, 0.06, mx2 - mw / 2 + 0.9, 2.5, bz - 0.04, shade(ok, 0.8), {
+          emission: shade(ok, p.dusk ? 1.4 : 0.5),
+        });
+      }
       for (let i = 0; i < Math.max(1, Math.round(mw / 2)); i++) {
         const fx = mx2 - mw / 2 + (mw / Math.max(1, Math.round(mw / 2))) * (i + 0.5);
         kit.cylinder(0.45, 0.5, 0.35, fx, 3.6, mz, p.c.metalDark, 10, { surface: METAL });
