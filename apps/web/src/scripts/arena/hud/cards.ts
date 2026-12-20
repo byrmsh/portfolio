@@ -185,6 +185,12 @@ export class Cards {
     this.card = document.createElement('div');
     this.card.className = 'arena-card arena-glass';
     this.el.append(this.card);
+    // A click beside the pause menu or the click-to-play card goes back into
+    // the game, the click being the gesture pointer lock needs.
+    this.el.addEventListener('click', (e) => {
+      if (e.target === this.el && (this.current === 'paused' || this.current === 'start'))
+        this.onAction('resume');
+    });
   }
 
   setSettings(s: HudSettings) {

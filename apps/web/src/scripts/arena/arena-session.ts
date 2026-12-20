@@ -1,8 +1,8 @@
 // One visit to the arena: the page shell and the town (shared with the
 // street), the socket, prediction of the local player, remote players drawn
 // INTERP_DELAY_MS behind, and the HUD's states (plan sections 2.2 and 5, L1
-// slice 3). Exit is idempotent and shared by Leave, Escape on the pause card,
-// browser back, page hide and a lost WebGL context.
+// slice 3). Exit is idempotent and shared by Leave, browser back, page hide
+// and a lost WebGL context; Escape only pauses and resumes (pause.ts).
 
 import {
   buildCollisionWorld,
@@ -181,6 +181,8 @@ export class ArenaSession {
   async open(): Promise<void> {
     const { signal } = this.disposer;
     window.addEventListener('pagehide', () => this.close(), { signal });
+    // Registered before anything else in the arena, in the capture phase on
+    // window, so it runs first and no other Escape handler on the page sees it.
     window.addEventListener('keydown', (e) => this.onEscape(e), { signal, capture: true });
     await document.fonts.ready;
     if (this.phase !== 'loading') throw new Error('aborted');
@@ -488,6 +490,9 @@ export class ArenaSession {
     const ok = await this.ctrl.lock();
     if (this.leaving) return;
     if (ok) this.setUi(this.alive ? 'playing' : 'dead');
+    // Refused: an Escape is no user gesture, and Chrome waits about a second
+    // after an Escape unlock. The click-to-play card asks for the click.
+    else if (this.ui === 'paused') this.setUi('paused', 'start');
   }
 
   private onUnlock() {
@@ -497,16 +502,20 @@ export class ArenaSession {
   }
 
   private onEscape(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || e.defaultPrevented || this.phase === 'loading') return;
+    if (e.key !== 'Escape') return;
     e.preventDefault();
-    if (this.pause.isEcho(performance.now())) return;
-    if (this.ui === 'playing' || this.ui === 'dead') {
-      // Touch, or a lock that never engaged: Escape pauses.
-      this.ctrl.unlock();
-      this.setUi('paused');
-      return;
+    e.stopImmediatePropagation();
+    if (this.phase !== 'open') return;
+    switch (this.pause.escape(this.ui, this.hud.detail, performance.now())) {
+      case 'pause':
+        // Touch, or a lock that never engaged.
+        this.ctrl.unlock();
+        return this.setUi('paused');
+      case 'resume':
+        return void this.play();
+      case 'menu':
+        return this.setUi('paused');
     }
-    void this.exit();
   }
 
   // -- The loop --------------------------------------------------------------

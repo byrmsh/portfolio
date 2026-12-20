@@ -248,6 +248,11 @@ export class ArenaHud {
     this.cards.setSettings(s);
   }
 
+  /** The card detail showing (see cardFor), such as `settings` while paused. */
+  get detail(): string | undefined {
+    return this.root.dataset.arenaDetail;
+  }
+
   setState(s: ArenaUiState, detail?: string) {
     const was = this.state;
     this.state = s;
