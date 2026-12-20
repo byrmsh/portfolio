@@ -28,15 +28,24 @@ spec:
         preview.bysh.dev/head-sha: {{ .Values.global.previewHeadSha | quote }}
       {{- end }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       terminationGracePeriodSeconds: 20
       containers:
         - name: web
           image: '{{ .Values.web.image.repository }}:{{ default (include "portfolio.imageTag" .) .Values.web.image.tag }}'
           imagePullPolicy: {{ default (include "portfolio.imagePullPolicy" .) .Values.web.image.pullPolicy }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           env:
             - name: HOST
               value: {{ .Values.web.env.host | quote }}
@@ -73,8 +82,11 @@ spec:
               value: {{ .Values.arena.adminGithubIds | quote }}
             - name: ARENA_SECRETS_DIR
               value: /var/run/arena-secrets
-          {{- if .Values.web.arena.secretName }}
           volumeMounts:
+            # The root filesystem is read-only; /tmp is the only path Node writes to.
+            - name: tmp
+              mountPath: /tmp
+          {{- if .Values.web.arena.secretName }}
             - name: arena-secrets
               mountPath: /var/run/arena-secrets
               readOnly: true
@@ -108,8 +120,11 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 5
-      {{- if .Values.web.arena.secretName }}
       volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- if .Values.web.arena.secretName }}
         - name: arena-secrets
           secret:
             secretName: {{ .Values.web.arena.secretName | quote }}
