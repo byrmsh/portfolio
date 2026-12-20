@@ -1,0 +1,281 @@
+// The first-person view model: the suited arms holding the current weapon,
+// drawn in Stage's overlay scene (after a depth clear, so it never clips into
+// walls). The overlay camera sits at the origin looking down -Z
+// (`viewmodelCamera`); everything here is placed in that camera's space.
+// Animations: an idle sway and a walk bob (both off when the bob setting is
+// off), lowering and raising on a weapon switch, the crowbar swing, the
+// grabber punt with its recoil and prong snap, and the prongs opening and the
+// core brightening while a prop is held.
+
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  type Scene,
+} from 'three';
+import type { WeaponSlot } from '@portfolio/arena-core';
+import type { Disposer } from '../explorer/scene/disposer';
+import { crowbarGeometry } from './models/crowbar';
+import {
+  CORE_COLOR,
+  grabberBody,
+  grabberCore,
+  grabberProng,
+  PRONG_OPEN,
+  prongMatrix,
+} from './models/grabber';
+import { model, piece } from './models/kit';
+import { EMERALD, GLOVE, SUIT, SUIT_SHADOW } from './models/palette';
+
+/** Seconds. */
+export const VIEW_ANIM = {
+  lower: 0.15,
+  raise: 0.2,
+  windup: 0.06,
+  strike: 0.09,
+  recover: 0.22,
+  recoil: 0.28,
+} as const;
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** The overlay camera the view model is placed for: at the origin, looking down -Z. */
+export function viewmodelCamera(aspect = 1): PerspectiveCamera {
+  return new PerspectiveCamera(54, aspect, 0.01, 10);
+}
+
+/** A forearm in the hand's frame: the glove at the origin, the sleeve reaching back along +Z. */
+function armGeometry(patch: boolean): BufferGeometry {
+  const pieces = [
+    piece(new BoxGeometry(0.085, 0.1, 0.1), GLOVE),
+    // Fingers curled round the grip, and the thumb over them.
+    piece(new BoxGeometry(0.08, 0.05, 0.07), GLOVE, { y: -0.045, z: -0.04, rx: 0.6 }),
+    piece(new BoxGeometry(0.03, 0.03, 0.07), GLOVE, { x: -0.045, y: 0.02, z: -0.04, ry: 0.3 }),
+    piece(new BoxGeometry(0.11, 0.12, 0.06), SUIT_SHADOW, { z: 0.08 }),
+    piece(new BoxGeometry(0.1, 0.11, 0.5), SUIT, { z: 0.35, sx: 1.05 }),
+  ];
+  if (patch) pieces.push(piece(new BoxGeometry(0.012, 0.06, 0.07), EMERALD, { x: -0.056, z: 0.5 }));
+  return model(pieces);
+}
+
+interface Rest {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+}
+
+/** Where each hand rests, per weapon, in camera space. */
+const HANDS: Record<WeaponSlot, { right: Rest; left: Rest | null }> = {
+  1: { right: { x: 0.3, y: -0.29, z: -0.6, rx: 0.15, ry: 0.25, rz: 0.3 }, left: null },
+  2: {
+    right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
+    left: { x: 0.02, y: -0.3, z: -0.86, rx: 0.4, ry: -0.75, rz: -0.4 },
+  },
+};
+
+export class Viewmodel {
+  /** The whole view model; L1 may hide it (death, pause). */
+  readonly root = new Group();
+  private readonly sway = new Group();
+  private readonly right = new Group();
+  private readonly left = new Group();
+  private readonly crowbar: Mesh;
+  private readonly grabber = new Group();
+  private readonly prongs: InstancedMesh;
+  private readonly coreMaterial: MeshBasicMaterial;
+  private readonly hemi: HemisphereLight;
+  private readonly sun: DirectionalLight;
+  private readonly prongM = new Matrix4();
+  private readonly identity = new Matrix4();
+  private readonly coreBase = new Color(CORE_COLOR);
+
+  private weapon: WeaponSlot = 1;
+  private pending: WeaponSlot | null = null;
+  private switchT = Infinity;
+  private swingT = Infinity;
+  private puntT = Infinity;
+  private hold = 0;
+  private holdTarget = 0;
+  private phase = 0;
+  private time = 0;
+  private bobAmp = 0;
+
+  constructor(overlay: Scene, disposer: Disposer) {
+    const flat = disposer.track(
+      new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8 }),
+    );
+    const satin = disposer.track(
+      new MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.5,
+        metalness: 0.1,
+      }),
+    );
+    this.coreMaterial = disposer.track(new MeshBasicMaterial({ color: CORE_COLOR }));
+    const mesh = (g: BufferGeometry, m: MeshStandardMaterial | MeshBasicMaterial) =>
+      new Mesh(disposer.track(g), m);
+
+    this.right.add(mesh(armGeometry(false), flat));
+    this.left.add(mesh(armGeometry(true), flat));
+
+    // The bar rises out of the top of the fist, the hook curling to the left.
+    this.crowbar = mesh(crowbarGeometry(), flat);
+    this.crowbar.rotation.set(1.25, 0, -Math.PI / 2);
+    this.right.add(this.crowbar);
+
+    this.grabber.add(mesh(grabberBody(), flat));
+    this.grabber.add(mesh(grabberCore(), this.coreMaterial));
+    this.prongs = disposer.track(new InstancedMesh(disposer.track(grabberProng()), satin, 3));
+    this.prongs.frustumCulled = false;
+    this.grabber.add(this.prongs);
+    this.grabber.position.set(0, -0.01, 0);
+    this.right.add(this.grabber);
+
+    this.sway.add(this.right, this.left);
+    this.root.add(this.sway);
+    // The overlay has no light of its own: a soft sky fill and a key from above right.
+    this.hemi = new HemisphereLight('#ffffff', '#78716c', 2.2);
+    this.sun = new DirectionalLight('#fff1dc', 2.0);
+    this.sun.position.set(0.3, 0.8, 1);
+    this.root.add(this.hemi, this.sun);
+    overlay.add(this.root);
+    disposer.add(() => overlay.remove(this.root));
+    this.show(1);
+    this.frame(0, 0, true);
+  }
+
+  setWeapon(slot: WeaponSlot): void {
+    if (slot === (this.pending ?? this.weapon)) return;
+    this.pending = slot;
+    // Lower from wherever the current raise has got to.
+    this.switchT = 0;
+  }
+
+  swing(): void {
+    if (this.weapon === 1) this.swingT = 0;
+  }
+
+  punt(): void {
+    if (this.weapon === 2) this.puntT = 0;
+  }
+
+  holding(on: boolean): void {
+    this.holdTarget = on ? 1 : 0;
+  }
+
+  /** Dims the overlay's lights with the street's dusk (0 day, 1 dusk). */
+  theme(t: number): void {
+    this.hemi.intensity = 2.2 - 0.7 * t;
+    this.sun.intensity = 2.0 - 0.9 * t;
+  }
+
+  /** Per frame: `speed` is the horizontal speed in m/s; `bob` false keeps the arms still. */
+  frame(dt: number, speed: number, bob: boolean): void {
+    this.time += dt;
+    this.swingT += dt;
+    this.puntT += dt;
+    this.hold += (this.holdTarget - this.hold) * Math.min(1, dt * 12);
+
+    // Weapon switch: lower, swap, raise.
+    let drop = 0;
+    if (this.switchT < VIEW_ANIM.lower + VIEW_ANIM.raise) {
+      this.switchT += dt;
+      if (this.switchT < VIEW_ANIM.lower) drop = smooth(this.switchT / VIEW_ANIM.lower);
+      else {
+        if (this.pending !== null) {
+          this.show(this.pending);
+          this.pending = null;
+        }
+        drop = 1 - smooth(clamp((this.switchT - VIEW_ANIM.lower) / VIEW_ANIM.raise, 0, 1));
+      }
+    }
+
+    // Bob: one sway per stride, scaled by speed; a slow breathing sway at rest.
+    const amp = bob ? clamp(speed / 8.13, 0, 1) : 0;
+    this.bobAmp += (amp - this.bobAmp) * Math.min(1, dt * 8);
+    this.phase = (this.phase + dt * (speed / 1.6) * Math.PI * 2) % (Math.PI * 2);
+    const breathe = bob ? 0.004 * Math.sin(this.time * 1.7) : 0;
+    this.sway.position.set(
+      Math.sin(this.phase) * 0.014 * this.bobAmp,
+      -Math.abs(Math.cos(this.phase)) * 0.012 * this.bobAmp + breathe - drop * 0.32,
+      0,
+    );
+    this.sway.rotation.set(-drop * 0.5, 0, Math.sin(this.phase) * 0.01 * this.bobAmp);
+
+    const r = HANDS[this.weapon].right;
+    this.right.position.set(r.x, r.y, r.z);
+    this.right.rotation.set(r.rx, r.ry, r.rz);
+    if (this.weapon === 1) this.animateSwing();
+    else this.animatePunt();
+    const l = HANDS[this.weapon].left;
+    if (l) {
+      this.left.position.set(l.x, l.y, l.z);
+      this.left.rotation.set(l.rx, l.ry, l.rz);
+      if (this.weapon === 2) this.left.position.z += this.recoil() * 0.6;
+    }
+  }
+
+  private show(slot: WeaponSlot) {
+    this.weapon = slot;
+    this.crowbar.visible = slot === 1;
+    this.grabber.visible = slot === 2;
+    this.left.visible = HANDS[slot].left !== null;
+  }
+
+  private animateSwing() {
+    const t = this.swingT;
+    const { windup, strike, recover } = VIEW_ANIM;
+    let k = 0;
+    let pull = 0;
+    if (t < windup) pull = smooth(t / windup);
+    else if (t < windup + strike) {
+      pull = 1 - smooth((t - windup) / strike);
+      k = smooth((t - windup) / strike);
+    } else if (t < windup + strike + recover) k = 1 - smooth((t - windup - strike) / recover);
+    // Wind up: up and back to the right. Strike: across and down to the left.
+    this.right.position.x += pull * 0.05 - k * 0.2;
+    this.right.position.y += pull * 0.06 - k * 0.04;
+    this.right.position.z += pull * 0.05 - k * 0.12;
+    this.right.rotation.x += pull * 0.4 - k * 1.1;
+    this.right.rotation.y += k * 0.5;
+    this.right.rotation.z += pull * -0.3 + k * 0.7;
+  }
+
+  private recoil(): number {
+    const t = this.puntT;
+    if (t >= VIEW_ANIM.recoil) return 0;
+    // A sharp kick that eases back.
+    return t < 0.04
+      ? t / 0.04
+      : Math.exp(-(t - 0.04) * 14) * (1 - (t - 0.04) / (VIEW_ANIM.recoil - 0.04));
+  }
+
+  private animatePunt() {
+    const k = this.recoil();
+    this.right.position.z += k * 0.07;
+    this.right.position.y += k * 0.015;
+    this.right.rotation.x += k * 0.2;
+    // The prongs snap shut on a punt, then open again if a prop is still held.
+    const snap = this.puntT < VIEW_ANIM.recoil ? clamp(this.puntT / VIEW_ANIM.recoil, 0, 1) : 1;
+    const open = PRONG_OPEN * this.hold * snap + 0.04 * (1 - snap) * -1;
+    for (let i = 0; i < 3; i++)
+      this.prongs.setMatrixAt(i, prongMatrix(this.prongM, this.identity, i, open));
+    this.prongs.instanceMatrix.needsUpdate = true;
+    const glow = 1 + 1.3 * this.hold + 1.5 * k;
+    this.coreMaterial.color.copy(this.coreBase).multiplyScalar(glow);
+  }
+}
