@@ -16,7 +16,9 @@ permissions:
 
 concurrency:
   group: build-images-${{ github.ref }}
-  cancel-in-progress: true
+  # A main build is never cancelled: a web-only push must not cancel the build that
+  # carried an arena change, or production would run a new client against an old server.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
