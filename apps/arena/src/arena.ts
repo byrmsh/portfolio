@@ -11,6 +11,7 @@ import {
   PROTOCOL,
   PROTOCOL_MINOR,
   ProtocolError,
+  roundState,
   TICK_HZ,
   type ArenaMap,
   type ClientMsg,
@@ -216,6 +217,25 @@ export function createArena(deps: ArenaDeps) {
       if (path === '/test/bots') {
         for (let i = 0; i < n; i++) room.addBot();
         return send(200, `${room.count}\n`);
+      }
+      if (path === '/test/place') {
+        // Puts player `id` on the ground at (x, z), unprotected: browser checks stage fights with it.
+        const p = room.players[Number(q.get('id'))];
+        const x = Number(q.get('x'));
+        const z = Number(q.get('z'));
+        if (!p || !Number.isFinite(x) || !Number.isFinite(z)) return send(400, 'bad place\n');
+        p.state = roundState({
+          ...p.state,
+          x,
+          y: room.groundAt(x, z),
+          z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          onGround: true,
+        });
+        p.protectUntil = 0;
+        return send(200, 'placed\n');
       }
       if (path === '/test/ff') {
         for (let i = 0; i < n; i++) tick();

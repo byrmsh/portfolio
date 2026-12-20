@@ -2,7 +2,7 @@
 
 import { ArenaKeys, Buttons, Close, LIMITS, MATCH } from '@portfolio/arena-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ADMIN, Harness, until } from './bot.ts';
+import { ADMIN, Harness, OPEN_MAP, until } from './bot.ts';
 
 let h: Harness;
 afterEach(async () => {
@@ -357,5 +357,16 @@ describe('messages', () => {
     expect(h.arena.room.tick).toBe(before + 90);
     const moved = [...h.arena.room.each()].some((p) => Math.hypot(p.state.vx, p.state.vz) > 1);
     expect(moved).toBe(true);
+  });
+
+  it('places a player over HTTP in test mode', async () => {
+    h = await Harness.start({ map: OPEN_MAP });
+    const bot = await h.joined();
+    const base = `http://127.0.0.1:${h.metricsPort}`;
+    const r = await fetch(`${base}/test/place?id=${bot.you}&x=12&z=-7`, { method: 'POST' });
+    expect(r.status).toBe(200);
+    const p = h.arena.room.players[bot.you]!;
+    expect([p.state.x, p.state.z, p.protectUntil]).toEqual([12, -7, 0]);
+    expect((await fetch(`${base}/test/place?id=9&x=0&z=0`, { method: 'POST' })).status).toBe(400);
   });
 });
