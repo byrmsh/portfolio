@@ -1,7 +1,8 @@
 // Remote players, drawn as researchers (models/researcher.ts) with
 // procedural animation computed every frame from the interpolated view:
-// walk, crouch, air, crowbar swing, gauss charge and recoil, a scripted death
-// in which the glasses fly off, and a shimmer while spawn protection lasts.
+// walk, crouch, air, crowbar swing, gauss charge and recoil, and a shimmer
+// while spawn protection lasts. A death hands the body to a ragdoll
+// (ragdoll.ts) pushed by what killed it, while the glasses fly off on their own.
 // Every player shares one InstancedMesh per part geometry (plus one per
 // weapon piece), so the whole room costs a fixed handful of draw calls; each
 // mesh draws only as many instances as are in use this frame.
@@ -18,7 +19,13 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three';
-import { wrapAngle, type PlayerView, type Vec3 } from '@portfolio/arena-core';
+import {
+  wrapAngle,
+  type Aabb,
+  type CollisionWorld,
+  type PlayerView,
+  type Vec3,
+} from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
 import { shotgunBody } from './models/shotgun';
@@ -36,6 +43,7 @@ import {
   soleDepth,
   type Pose,
 } from './models/researcher';
+import { NO_PUSH, poseRagdoll, Ragdolls, type DeathPush } from './ragdoll';
 
 const DEG = Math.PI / 180;
 
@@ -62,12 +70,16 @@ interface AvatarState {
   speed: number;
   x: number;
   z: number;
+  /** Smoothed velocity from the sampled positions (m/s), which a ragdoll starts with. */
+  vel: Vec3;
   air: number;
   duck: number;
   hold: number;
   swingAt: number;
   flashAt: number;
   deadAt: number;
+  /** The push waiting for this death's ragdoll, which starts at the next draw. */
+  push: DeathPush | null;
   spawnAt: number;
   alive: boolean;
   glasses: {
@@ -223,6 +235,8 @@ export class Avatars {
   private readonly prongs: InstancedMesh;
   private readonly cores: InstancedMesh;
   private readonly states = new Map<number, AvatarState>();
+  /** Dead players' bodies. */
+  readonly ragdolls: Ragdolls;
   private readonly pose = restPose();
   /** The view drawn this frame: the sample with the smoothed body yaw. */
   private readonly drawn = {} as PlayerView;
@@ -242,7 +256,11 @@ export class Avatars {
     scene: Scene,
     disposer: Disposer,
     private readonly max: number,
+    /** What ragdolls collide with: the statics (null: the ground only) and extra boxes such as props. */
+    world: CollisionWorld | null = null,
+    solids: readonly Aabb[] = [],
   ) {
+    this.ragdolls = new Ragdolls(world, solids);
     const flat = disposer.track(
       new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 }),
     );
@@ -287,16 +305,28 @@ export class Avatars {
     let bodies = 0;
     let prongs = 0;
     let drawn = 0;
+    this.ragdolls.advance(dt);
     for (const v of views) {
       if (drawn >= this.max) break;
       const s = this.state(v);
       s.seen = nowMs;
       this.advance(s, v, dt);
       const deadT = s.deadAt ? (nowMs - s.deadAt) / 1000 : null;
-      if (deadT !== null && deadT > ANIM.fall + ANIM.lieS + ANIM.sinkS) continue;
       const swingT = s.swingAt ? (nowMs - s.swingAt) / 1000 : null;
       Object.assign(this.drawn, v, { yaw: s.yaw });
-      poseResearcher(animate(this.drawn, s, { swingT, deadT }, this.pose), this.posed);
+      if (deadT === null) {
+        poseResearcher(animate(this.drawn, s, { swingT, deadT }, this.pose), this.posed);
+      } else {
+        let body = this.ragdolls.get(v.id);
+        if (!body && s.push) {
+          // The body starts from the last living pose, moving as the player was, plus the push.
+          poseResearcher(animate(this.drawn, s, { swingT, deadT: null }, this.pose), this.posed);
+          body = this.ragdolls.spawn(v.id).fromPose(this.posed, s.vel, s.push);
+        }
+        s.push = null;
+        if (!body) continue;
+        poseRagdoll(body, this.posed, Ragdolls.sink(body));
+      }
       drawn++;
 
       // Instance colour: hair, then the hit flash and the spawn shimmer over everything.
@@ -373,7 +403,11 @@ export class Avatars {
       }
     }
     // Forget players gone for a while (left, or out of the snapshot).
-    for (const [id, s] of this.states) if (nowMs - s.seen > 5000) this.states.delete(id);
+    for (const [id, s] of this.states)
+      if (nowMs - s.seen > 5000) {
+        this.states.delete(id);
+        this.ragdolls.remove(id);
+      }
 
     this.parts.forEach((mesh, i) => this.finish(mesh, counts[i]));
     this.finish(this.crowbars, crowbars);
@@ -395,10 +429,23 @@ export class Avatars {
     if (s) s.flashAt = this.now || performance.now();
   }
 
-  /** Player `id` died: the fall starts now (also started by `alive` going false). */
-  die(id: number): void {
+  /** Player `id` died: their ragdoll starts at the next draw, given `push` (also started by `alive` going false). */
+  die(id: number, push: DeathPush = NO_PUSH): void {
     const s = this.states.get(id);
-    if (s && !s.deadAt) this.startDeath(s, this.now || performance.now());
+    if (s && !s.deadAt) {
+      this.startDeath(s, this.now || performance.now());
+      s.push = push;
+    }
+  }
+
+  /** A blast at `at`: bodies within `radius` are thrown away from it, up to `speed` m/s. */
+  blast(at: Vec3, radius: number, speed: number): void {
+    this.ragdolls.blast(at, radius, speed);
+  }
+
+  /** A beam segment: bodies it passes through are pushed along it at `speed` m/s. */
+  beam(from: Vec3, to: Vec3, speed: number): void {
+    this.ragdolls.beam(from, to, speed);
   }
 
   /** The head centre of every drawn player, for name tags. */
@@ -433,12 +480,14 @@ export class Avatars {
         speed: 0,
         x: v.x,
         z: v.z,
+        vel: { x: 0, y: 0, z: 0 },
         air: v.onGround ? 0 : 1,
         duck: v.duck,
         hold: v.charging ? 1 : 0,
         swingAt: 0,
         flashAt: 0,
         deadAt: 0,
+        push: null,
         spawnAt: 0,
         alive: v.alive,
         glasses: {
@@ -463,6 +512,18 @@ export class Avatars {
   }
 
   private advance(s: AvatarState, v: PlayerView, dt: number) {
+    if (dt > 0 && v.alive) {
+      // Velocity for a ragdoll's start; a respawn or a snap teleports, so ignore jumps past 30 m/s.
+      const k = Math.min(1, dt * 15);
+      const vx = (v.x - s.x) / dt;
+      const vy = (v.y - s.ground) / dt;
+      const vz = (v.z - s.z) / dt;
+      if (Math.hypot(vx, vy, vz) < 30) {
+        s.vel.x += (vx - s.vel.x) * k;
+        s.vel.y += (vy - s.vel.y) * k;
+        s.vel.z += (vz - s.vel.z) * k;
+      }
+    }
     if (dt > 0) {
       const speed = Math.hypot(v.x - s.x, v.z - s.z) / dt;
       // A respawn or a snap teleports: ignore jumps above a sprint.
@@ -483,9 +544,15 @@ export class Avatars {
     s.air = ease(s.air, v.onGround ? 0 : 1, 8);
     s.duck = v.duck;
     s.hold = ease(s.hold, v.charging ? 1 : 0, 10);
-    if (s.alive && !v.alive && !s.deadAt) this.startDeath(s, this.now);
+    if (s.alive && !v.alive && !s.deadAt) {
+      this.startDeath(s, this.now);
+      s.push = NO_PUSH;
+    }
     if (!s.alive && v.alive) {
+      // A respawn: the old body goes at once.
+      this.ragdolls.remove(v.id);
       s.deadAt = 0;
+      s.push = null;
       s.spawnAt = this.now;
       s.speed = 0;
     }
