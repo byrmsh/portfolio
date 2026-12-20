@@ -21,6 +21,12 @@
 // the session chunk, so a renamed export or a changed list format cannot make the
 // check pass by matching nothing. The arena pattern must match exactly one client
 // chunk once the arena is wired in (arenaChunkExpected), and none before.
+//
+// Style sheets: Astro links the CSS of every module a page may import
+// dynamically into that page's <head>, so a lazy chunk's `import './x.css'`
+// still costs every page. The arena's sheets are imported with ?inline and
+// mounted only while it is open (scripts/arena/styles.ts); no emitted .css file
+// may hold an arena selector, and the arena chunk must carry them as text.
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -198,6 +204,19 @@ if (!arenaChunkExpected && arenaFiles.length)
     `the arena pattern matches client chunks before the arena is wired in: ${arenaFiles.join(', ')}`,
   );
 
+const ARENA_SELECTOR = /\.arena-[\w-]/;
+const arenaCss = readdirSync(clientDir).filter(
+  (file) =>
+    file.endsWith('.css') && ARENA_SELECTOR.test(readFileSync(join(clientDir, file), 'utf8')),
+);
+if (arenaCss.length)
+  fail(`arena selectors in style sheets a page can link: ${arenaCss.join(', ')}`);
+if (
+  arenaChunkExpected &&
+  !arenaFiles.some((file) => /\.arena-hud\b/.test(readFileSync(join(clientDir, file), 'utf8')))
+)
+  fail(`positive control: ${arenaFiles[0]} does not carry the arena styles as text`);
+
 console.log(
-  `check-eager-chunks: ${eager.size} eager chunks from ${roots.length} entries and ${inlinedScripts.length} inline scripts clean (no ${Object.keys(PATTERNS).join(', ')}); no eager preload of ${sessionFile}; patterns confirmed in ${threeFile}, ${dragFile}, ${gameFile}${arenaChunkExpected ? `, ${arenaFiles[0]}` : ''} and the server build; arena chunk ${arenaChunkExpected ? 'present' : 'absent'} as expected`,
+  `check-eager-chunks: ${eager.size} eager chunks from ${roots.length} entries and ${inlinedScripts.length} inline scripts clean (no ${Object.keys(PATTERNS).join(', ')}); no eager preload of ${sessionFile}; patterns confirmed in ${threeFile}, ${dragFile}, ${gameFile}${arenaChunkExpected ? `, ${arenaFiles[0]}` : ''} and the server build; arena chunk ${arenaChunkExpected ? 'present' : 'absent'} as expected; no arena selector in any style sheet`,
 );
