@@ -7,8 +7,10 @@ import { CatmullRomCurve3, Vector3, type PerspectiveCamera } from 'three';
 import { EYE_HEIGHT_M, FOV_MAX, FOV_MIN } from '../../../lib/explorer/constants';
 import {
   clampPitch,
+  easeGlide,
   easeInOutCubic,
   glideDuration,
+  glidePush,
   lerp,
   lensSplit,
   lerpAngle,
@@ -23,6 +25,8 @@ interface Glide {
   duration: number;
   t: number;
   turn: { yaw0: number; pitch0: number; yaw1: number; pitch1: number } | null;
+  /** The fov when the glide started; it narrows slightly on the way and comes back. */
+  fov0: number;
   resolve: () => void;
 }
 
@@ -88,6 +92,7 @@ export class CameraRig {
   halt() {
     const glide = this.glide;
     this.glide = null;
+    if (glide) this.pose.fov = glide.fov0;
     this.turn = null;
     this.stop();
     glide?.resolve();
@@ -114,7 +119,10 @@ export class CameraRig {
     points: { x: number; z: number }[],
     look?: { yaw: number; pitch: number },
   ): Promise<void> {
-    this.glide?.resolve();
+    const previous = this.glide;
+    this.glide = null;
+    if (previous) this.pose.fov = previous.fov0;
+    previous?.resolve();
     this.stop();
     this.turn = null;
     const path = points.map((p) => new Vector3(p.x, EYE_HEIGHT_M, p.z));
@@ -133,6 +141,7 @@ export class CameraRig {
         turn: look
           ? { yaw0: this.pose.yaw, pitch0: this.pose.pitch, yaw1: look.yaw, pitch1: look.pitch }
           : null,
+        fov0: this.pose.fov,
         resolve,
       };
     });
@@ -144,11 +153,12 @@ export class CameraRig {
     if (this.glide) {
       const g = this.glide;
       g.t = Math.min(1, g.t + dt / g.duration);
-      const k = easeInOutCubic(g.t);
+      const k = easeGlide(g.t);
       const p = g.curve ? g.curve.getPointAt(k) : g.from.clone().lerp(g.to, k);
       this.pose.x = p.x;
       this.pose.z = p.z;
       this.pose.y = EYE_HEIGHT_M;
+      this.pose.fov = g.fov0 * glidePush(g.t);
       if (g.turn) {
         this.pose.yaw = lerpAngle(g.turn.yaw0, g.turn.yaw1, k);
         this.pose.pitch = lerp(g.turn.pitch0, g.turn.pitch1, k);

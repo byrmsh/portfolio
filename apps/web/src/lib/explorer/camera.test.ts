@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { EYE_HEIGHT_M } from './constants';
-import { eyeFov, eyePose, lensSplit, LENS_SHIFT_FULL, lerpAngle } from './camera';
+import {
+  cubicBezier,
+  easeGlide,
+  eyeFov,
+  eyePose,
+  glideDuration,
+  glidePush,
+  LENS_SHIFT_FULL,
+  lensSplit,
+  lerpAngle,
+} from './camera';
 
 describe('eye-level camera', () => {
   it('turns the short way round', () => {
@@ -38,5 +48,37 @@ describe('lensSplit', () => {
       expect(Math.abs(a.tilt - b.tilt)).toBeLessThan(1e-5);
       expect(Math.abs(a.shift - b.shift)).toBeLessThan(1e-5);
     }
+  });
+});
+
+describe('glide', () => {
+  it('is short for one checkpoint and capped for long moves', () => {
+    expect(glideDuration(8)).toBeGreaterThan(0.5);
+    expect(glideDuration(8)).toBeLessThan(0.7);
+    expect(glideDuration(200)).toBe(1.1);
+    expect(glideDuration(0)).toBe(0.42);
+  });
+
+  it('eases from rest to rest, most of the way in the first half', () => {
+    expect(easeGlide(0)).toBe(0);
+    expect(easeGlide(1)).toBe(1);
+    expect(easeGlide(0.05)).toBeLessThan(0.05);
+    expect(easeGlide(0.5)).toBeGreaterThan(0.75);
+    let last = 0;
+    for (let t = 0.05; t <= 1; t += 0.05) {
+      expect(easeGlide(t)).toBeGreaterThanOrEqual(last);
+      last = easeGlide(t);
+    }
+  });
+
+  it('matches a known cubic-bezier', () => {
+    const linear = cubicBezier(0.25, 0.25, 0.75, 0.75);
+    for (const t of [0.1, 0.4, 0.9]) expect(linear(t)).toBeCloseTo(t, 4);
+  });
+
+  it('pushes in slightly mid-glide and not at the ends', () => {
+    expect(glidePush(0)).toBe(1);
+    expect(glidePush(1)).toBeCloseTo(1, 9);
+    expect(glidePush(0.5)).toBeCloseTo(0.95, 9);
   });
 });

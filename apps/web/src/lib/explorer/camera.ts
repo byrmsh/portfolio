@@ -26,6 +26,40 @@ export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+export const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+
+/** A CSS-style cubic-bezier(x1, y1, x2, y2) timing function on [0, 1]. */
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const at = (a: number, b: number, s: number) =>
+    3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  const slope = (a: number, b: number, s: number) =>
+    3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+  return (t: number) => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    // Newton steps for the curve parameter whose x is t, then its y.
+    let s = t;
+    for (let i = 0; i < 6; i++) {
+      const d = slope(x1, x2, s);
+      if (Math.abs(d) < 1e-6) break;
+      s = clamp(s - (at(x1, x2, s) - t) / d, 0, 1);
+    }
+    return at(y1, y2, s);
+  };
+}
+
+/**
+ * The move between checkpoints: under way quickly but without a jolt, then a
+ * long, soft arrival, the way Street View glides.
+ */
+export const easeGlide = cubicBezier(0.3, 0, 0.12, 1);
+
+/** How much narrower the view gets halfway through a glide (a slight push in), as a fraction of the fov. */
+export const GLIDE_PUSH = 0.05;
+
+/** The fov factor at glide progress t: 1 at both ends, 1 - GLIDE_PUSH halfway. */
+export const glidePush = (t: number) => 1 - GLIDE_PUSH * Math.sin(Math.PI * clamp(t, 0, 1));
+
 /** Shortest-way interpolation between two angles (radians). */
 export function lerpAngle(a: number, b: number, t: number): number {
   let d = (b - a) % (2 * Math.PI);
@@ -46,8 +80,9 @@ export function eyePose(at: { x: number; z: number }, yaw: number, fov: number):
   return { x: at.x, y: EYE_HEIGHT_M, z: at.z, yaw, pitch: 6 * DEG, fov };
 }
 
+/** Seconds for a glide of `length` metres: about 0.6 s for one checkpoint, at most 1.1 s. */
 export function glideDuration(length: number): number {
-  return clamp(0.45 + length / 22, 0.5, 1.5);
+  return clamp(0.3 + length / 28, 0.42, 1.1);
 }
 
 /** Look-drag: the scene follows the finger, scaled so a drag across the screen turns about one fov. */
