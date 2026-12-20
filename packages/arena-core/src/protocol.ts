@@ -3,7 +3,8 @@
 
 import type { WeaponSlot } from './constants.ts';
 import type { PlayerState } from './movement.ts';
-import { todo } from './stub.ts';
+import { BUTTONS_MASK } from './constants.ts';
+import { clamp } from './math.ts';
 
 export const Msg = {
   Hello: 0x01,
@@ -192,119 +193,686 @@ export interface NoticeMsg {
 
 export class ProtocolError extends Error {}
 
+/** A growable little-endian byte writer. finish() returns a view that is valid until the next reset. */
 export class Writer {
+  private buf: Uint8Array;
+  private view: DataView;
+  private n = 0;
   constructor(capacity: number) {
-    todo('Writer', capacity);
+    this.buf = new Uint8Array(Math.max(16, capacity));
+    this.view = new DataView(this.buf.buffer);
+  }
+  private room(k: number): void {
+    if (this.n + k <= this.buf.length) return;
+    const next = new Uint8Array(Math.max(this.buf.length * 2, this.n + k));
+    next.set(this.buf.subarray(0, this.n));
+    this.buf = next;
+    this.view = new DataView(next.buffer);
+  }
+  get length(): number {
+    return this.n;
   }
   u8(v: number): void {
-    todo('Writer.u8', v);
+    this.room(1);
+    this.view.setUint8(this.n, v);
+    this.n += 1;
   }
   i8(v: number): void {
-    todo('Writer.i8', v);
+    this.room(1);
+    this.view.setInt8(this.n, v);
+    this.n += 1;
   }
   u16(v: number): void {
-    todo('Writer.u16', v);
+    this.room(2);
+    this.view.setUint16(this.n, v, true);
+    this.n += 2;
   }
   i16(v: number): void {
-    todo('Writer.i16', v);
+    this.room(2);
+    this.view.setInt16(this.n, v, true);
+    this.n += 2;
   }
   u32(v: number): void {
-    todo('Writer.u32', v);
+    this.room(4);
+    this.view.setUint32(this.n, v >>> 0, true);
+    this.n += 4;
   }
   f32(v: number): void {
-    todo('Writer.f32', v);
+    this.room(4);
+    this.view.setFloat32(this.n, v, true);
+    this.n += 4;
   }
   bytes(b: Uint8Array): void {
-    todo('Writer.bytes', b);
+    this.room(b.length);
+    this.buf.set(b, this.n);
+    this.n += b.length;
   }
   finish(): Uint8Array {
-    return todo('Writer.finish');
+    return this.buf.subarray(0, this.n);
   }
   reset(): void {
-    todo('Writer.reset');
+    this.n = 0;
   }
 }
 
+/** A bounds-checked little-endian reader; every overrun throws ProtocolError. */
 export class Reader {
+  private readonly view: DataView;
+  private readonly bytesView: Uint8Array;
+  private n = 0;
   constructor(buf: ArrayBuffer | Uint8Array) {
-    todo('Reader', buf);
+    this.bytesView = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    this.view = new DataView(
+      this.bytesView.buffer,
+      this.bytesView.byteOffset,
+      this.bytesView.byteLength,
+    );
+  }
+  get remaining(): number {
+    return this.bytesView.length - this.n;
+  }
+  private take(k: number): number {
+    if (this.n + k > this.bytesView.length) throw new ProtocolError('truncated message');
+    const at = this.n;
+    this.n += k;
+    return at;
   }
   u8(): number {
-    return todo('Reader.u8');
+    return this.view.getUint8(this.take(1));
   }
   i8(): number {
-    return todo('Reader.i8');
+    return this.view.getInt8(this.take(1));
   }
   u16(): number {
-    return todo('Reader.u16');
+    return this.view.getUint16(this.take(2), true);
   }
   i16(): number {
-    return todo('Reader.i16');
+    return this.view.getInt16(this.take(2), true);
   }
   u32(): number {
-    return todo('Reader.u32');
+    return this.view.getUint32(this.take(4), true);
   }
   f32(): number {
-    return todo('Reader.f32');
+    return this.view.getFloat32(this.take(4), true);
   }
   bytes(n: number): Uint8Array {
-    return todo('Reader.bytes', n);
+    const at = this.take(n);
+    return this.bytesView.subarray(at, at + n);
   }
   /** Throws if bytes remain. */
   end(): void {
-    todo('Reader.end');
+    if (this.n !== this.bytesView.length) throw new ProtocolError('trailing bytes');
   }
 }
 
-export function encodeClient(msg: ClientMsg): Uint8Array {
-  return todo('encodeClient', msg);
+const TAU = 2 * Math.PI;
+
+/** Metres to i16 in 1/64 m (±512 m). */
+export const quantPos = (m: number): number => clamp(Math.round(m * 64), -32768, 32767);
+export const dequantPos = (q: number): number => q / 64;
+/** Radians to u16 over a full turn. */
+export const quantYaw = (rad: number): number => {
+  const turns = rad / TAU - Math.floor(rad / TAU);
+  return Math.round(turns * 65536) & 0xffff;
+};
+/** Radians in [0, 2π). */
+export const dequantYaw = (q: number): number => (q * TAU) / 65536;
+/** Radians to i16 over ±π/2. */
+export const quantPitch = (rad: number): number =>
+  clamp(Math.round((rad / (Math.PI / 2)) * 32767), -32767, 32767);
+export const dequantPitch = (q: number): number =>
+  (clamp(q, -32767, 32767) / 32767) * (Math.PI / 2);
+
+const QSCALE = Math.SQRT1_2;
+
+/** Smallest-three quaternion in 32 bits: 2 bits for the largest component's index, then three 10-bit values over ±1/√2. */
+export function packQuat(q: readonly [number, number, number, number]): number {
+  let big = 0;
+  for (let i = 1; i < 4; i++) if (Math.abs(q[i]) > Math.abs(q[big])) big = i;
+  const sign = q[big] < 0 ? -1 : 1;
+  const len = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  let v = big;
+  for (let i = 0; i < 4; i++) {
+    if (i === big) continue;
+    const c = clamp((sign * q[i]) / len / QSCALE, -1, 1);
+    v = v * 1024 + Math.round(((c + 1) / 2) * 1023);
+  }
+  return v >>> 0;
 }
+
+export function unpackQuat(v: number, out: [number, number, number, number]): void {
+  const big = v >>> 30;
+  let shift = 20;
+  let sum = 0;
+  for (let i = 0; i < 4; i++) {
+    if (i === big) continue;
+    const c = (((v >>> shift) & 1023) / 1023) * 2 - 1;
+    out[i] = c * QSCALE;
+    sum += out[i] * out[i];
+    shift -= 10;
+  }
+  out[big] = Math.sqrt(Math.max(0, 1 - sum));
+}
+
+const RESULTS = ['miss', 'player', 'prop', 'world'] as const;
+const WEAPONS = ['crowbar', 'prop', 'fall', 'world'] as const;
+const SURFACES = ['metal', 'wood', 'stone', 'flesh'] as const;
+/** Event kind codes on the wire. */
+export const EventCode = {
+  swing: 1,
+  hit: 2,
+  kill: 3,
+  spawn: 4,
+  pickup: 5,
+  grab: 6,
+  drop: 7,
+  punt: 8,
+  dry: 9,
+  impact: 10,
+  land: 11,
+  quick: 12,
+} as const;
+/** Player byte meaning "nobody" (a world or fall kill). */
+export const NO_PLAYER = 255;
+const NONE_PROP = 255;
+
+const u8c = (v: number) => clamp(Math.round(v), 0, 255);
+const pick = <T>(list: readonly T[], i: number, what: string): T => {
+  if (i < 0 || i >= list.length) throw new ProtocolError(`bad ${what}`);
+  return list[i];
+};
+
+export function encodeClient(msg: ClientMsg): Uint8Array {
+  const w = new Writer(17);
+  switch (msg.type) {
+    case 'hello':
+      w.u8(Msg.Hello);
+      w.u8(msg.minor);
+      w.u32(msg.mapHash);
+      w.u8(msg.flags);
+      break;
+    case 'input':
+      w.u8(Msg.Input);
+      w.u16(msg.seq & 0xffff);
+      w.u32(msg.viewTick);
+      w.u8(u8c(msg.viewFrac));
+      w.u16(msg.buttons);
+      w.u16(quantYaw(msg.yaw));
+      w.i16(quantPitch(msg.pitch));
+      w.i8(clamp(Math.round(msg.forward), -127, 127));
+      w.i8(clamp(Math.round(msg.side), -127, 127));
+      w.u8(msg.weapon);
+      break;
+    case 'respawn':
+      w.u8(Msg.Respawn);
+      break;
+    case 'quick':
+      w.u8(Msg.Quick);
+      w.u8(msg.index);
+      break;
+    case 'pong':
+      w.u8(Msg.Pong);
+      w.u16(msg.nonce);
+      break;
+  }
+  return w.finish().slice();
+}
+
+const CLIENT_SIZE: Record<number, number> = {
+  [Msg.Hello]: 7,
+  [Msg.Input]: 17,
+  [Msg.Respawn]: 1,
+  [Msg.Quick]: 2,
+  [Msg.Pong]: 3,
+};
 
 /** Strict: exact length per type, enums and ranges checked, no trailing bytes; throws ProtocolError. */
 export function decodeClient(buf: ArrayBuffer | Uint8Array): ClientMsg {
-  return todo('decodeClient', buf);
+  const r = new Reader(buf);
+  if (r.remaining === 0) throw new ProtocolError('empty message');
+  const type = r.u8();
+  const size = CLIENT_SIZE[type];
+  if (size === undefined) throw new ProtocolError(`unknown type ${type}`);
+  if (r.remaining !== size - 1) throw new ProtocolError(`bad length for type ${type}`);
+  let msg: ClientMsg;
+  switch (type) {
+    case Msg.Hello: {
+      const minor = r.u8();
+      const mapHash = r.u32();
+      const flags = r.u8();
+      if (flags & ~1) throw new ProtocolError('unknown hello flags');
+      msg = { type: 'hello', minor, mapHash, flags };
+      break;
+    }
+    case Msg.Input: {
+      const seq = r.u16();
+      const viewTick = r.u32();
+      const viewFrac = r.u8();
+      const buttons = r.u16();
+      if (buttons & ~BUTTONS_MASK) throw new ProtocolError('unknown buttons');
+      const yaw = dequantYaw(r.u16());
+      const pitch = dequantPitch(r.i16());
+      const forward = Math.max(-127, r.i8());
+      const side = Math.max(-127, r.i8());
+      const weapon = r.u8();
+      if (weapon !== 1 && weapon !== 2) throw new ProtocolError('bad weapon');
+      msg = { type: 'input', seq, viewTick, viewFrac, buttons, yaw, pitch, forward, side, weapon };
+      break;
+    }
+    case Msg.Respawn:
+      msg = { type: 'respawn' };
+      break;
+    case Msg.Quick: {
+      const index = r.u8();
+      if (index > 4) throw new ProtocolError('bad quick index');
+      msg = { type: 'quick', index };
+      break;
+    }
+    default:
+      msg = { type: 'pong', nonce: r.u16() };
+  }
+  r.end();
+  return msg;
 }
 
-export function encodeServer(msg: ServerMsg, w?: Writer): Uint8Array {
-  return todo('encodeServer', msg, w);
+function writeEvent(w: Writer, e: GameEvent): void {
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  let d = 0;
+  switch (e.kind) {
+    case 'swing':
+      a = e.player;
+      b = RESULTS.indexOf(e.result);
+      break;
+    case 'hit':
+      a = e.attacker;
+      b = e.victim;
+      c = u8c(e.amount);
+      d = (WEAPONS.indexOf(e.weapon) << 14) | (quantYaw(e.fromYaw) >>> 2);
+      break;
+    case 'kill':
+      a = e.killer ?? NO_PLAYER;
+      b = e.victim;
+      c = WEAPONS.indexOf(e.weapon);
+      d = (clamp(e.fragDelta, -128, 127) & 0xff) | (e.suicide ? 0x100 : 0);
+      break;
+    case 'spawn':
+      a = e.player;
+      d = quantYaw(e.yaw);
+      break;
+    case 'pickup':
+      a = e.player;
+      b = e.pickup;
+      c = u8c(e.amount);
+      break;
+    case 'grab':
+    case 'drop':
+      a = e.player;
+      b = e.prop;
+      break;
+    case 'punt':
+      a = e.player;
+      b = e.prop;
+      c = u8c(e.speed * 10);
+      d = e.launched ? 1 : 0;
+      break;
+    case 'dry':
+      a = e.player;
+      break;
+    case 'impact':
+      a = e.prop;
+      b = SURFACES.indexOf(e.surface);
+      c = u8c(e.speed * 10);
+      break;
+    case 'land':
+      a = e.player;
+      c = u8c(e.damage);
+      break;
+    case 'quick':
+      a = e.player;
+      b = e.index;
+      break;
+  }
+  w.u8(EventCode[e.kind]);
+  w.u32(e.tick);
+  w.u8(a);
+  w.u8(b);
+  w.u8(c);
+  w.u16(d);
 }
 
-export function decodeServer(buf: ArrayBuffer | Uint8Array): ServerMsg {
-  return todo('decodeServer', buf);
+function readEvent(r: Reader): GameEvent {
+  const code = r.u8();
+  const tick = r.u32();
+  const a = r.u8();
+  const b = r.u8();
+  const c = r.u8();
+  const d = r.u16();
+  switch (code) {
+    case EventCode.swing:
+      return { kind: 'swing', tick, player: a, result: pick(RESULTS, b, 'swing result') };
+    case EventCode.hit:
+      return {
+        kind: 'hit',
+        tick,
+        attacker: a,
+        victim: b,
+        amount: c,
+        fromYaw: dequantYaw((d & 0x3fff) << 2),
+        weapon: WEAPONS[d >>> 14],
+      };
+    case EventCode.kill:
+      return {
+        kind: 'kill',
+        tick,
+        killer: a === NO_PLAYER ? null : a,
+        victim: b,
+        weapon: pick(WEAPONS, c, 'kill weapon'),
+        suicide: (d & 0x100) !== 0,
+        fragDelta: ((d & 0xff) << 24) >> 24,
+      };
+    case EventCode.spawn:
+      return { kind: 'spawn', tick, player: a, yaw: dequantYaw(d) };
+    case EventCode.pickup:
+      return { kind: 'pickup', tick, player: a, pickup: b, amount: c };
+    case EventCode.grab:
+      return { kind: 'grab', tick, player: a, prop: b };
+    case EventCode.drop:
+      return { kind: 'drop', tick, player: a, prop: b };
+    case EventCode.punt:
+      return { kind: 'punt', tick, player: a, prop: b, launched: (d & 1) !== 0, speed: c / 10 };
+    case EventCode.dry:
+      return { kind: 'dry', tick, player: a };
+    case EventCode.impact:
+      return {
+        kind: 'impact',
+        tick,
+        prop: a,
+        surface: pick(SURFACES, b, 'surface'),
+        speed: c / 10,
+      };
+    case EventCode.land:
+      return { kind: 'land', tick, player: a, damage: c };
+    case EventCode.quick:
+      return { kind: 'quick', tick, player: a, index: b };
+    default:
+      throw new ProtocolError(`unknown event ${code}`);
+  }
 }
 
-/** The snapshot body shared by the room, and the per-client patch (self block, ackSeq). */
+/** Byte offsets inside an encoded snapshot. */
+export const SNAPSHOT_ACK_AT = 5;
+export const SNAPSHOT_SELF_AT = 8;
+export const SNAPSHOT_SELF_BYTES = 32;
+
+function writeSelf(view: DataView, at: number, s: SelfState): void {
+  const st = s.state;
+  const f = [st.x, st.y, st.z, st.vx, st.vy, st.vz];
+  for (let i = 0; i < 6; i++) view.setFloat32(at + i * 4, f[i], true);
+  const flags =
+    (s.alive ? 1 : 0) |
+    (st.onGround ? 2 : 0) |
+    (st.ducked ? 4 : 0) |
+    (st.jumpHeld ? 8 : 0) |
+    (s.protected ? 16 : 0) |
+    (s.held !== null ? 32 : 0) |
+    (s.synth ? 64 : 0);
+  view.setUint8(at + 24, flags);
+  view.setUint8(at + 25, u8c(st.duckTicks));
+  view.setUint8(at + 26, u8c(s.health));
+  view.setUint8(at + 27, u8c(s.armour));
+  view.setUint8(at + 28, s.weapon);
+  view.setUint8(at + 29, s.held ?? NONE_PROP);
+  view.setUint16(at + 30, s.attackReadyTick & 0xffff, true);
+}
+
+function readSelf(r: Reader): SelfState {
+  const x = r.f32();
+  const y = r.f32();
+  const z = r.f32();
+  const vx = r.f32();
+  const vy = r.f32();
+  const vz = r.f32();
+  const flags = r.u8();
+  const duckTicks = r.u8();
+  const health = r.u8();
+  const armour = r.u8();
+  const weapon = r.u8();
+  if (weapon !== 1 && weapon !== 2) throw new ProtocolError('bad weapon');
+  const held = r.u8();
+  const attackReadyTick = r.u16();
+  return {
+    state: {
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      onGround: (flags & 2) !== 0,
+      ducked: (flags & 4) !== 0,
+      duckTicks,
+      jumpHeld: (flags & 8) !== 0,
+    },
+    alive: (flags & 1) !== 0,
+    protected: (flags & 16) !== 0,
+    synth: (flags & 64) !== 0,
+    health,
+    armour,
+    weapon,
+    held: held === NONE_PROP ? null : held,
+    attackReadyTick,
+  };
+}
+
+/** The snapshot body shared by the room: header with ackSeq 0 and a zeroed self block, then pickups, players (every player, the client skips its own id), props and events. Returns a view into w. */
 export function encodeSnapshotShared(
   msg: Omit<SnapshotMsg, 'self' | 'ackSeq'>,
   w: Writer,
 ): Uint8Array {
-  return todo('encodeSnapshotShared', msg, w);
+  w.reset();
+  w.u8(Msg.Snapshot);
+  w.u32(msg.tick);
+  w.u16(0);
+  w.u8(msg.full ? 1 : 0);
+  for (let i = 0; i < SNAPSHOT_SELF_BYTES / 4; i++) w.u32(0);
+  w.u16(msg.pickups & 0xffff);
+  w.u8(msg.players.length);
+  for (const p of msg.players) {
+    w.u8(p.id);
+    w.i16(quantPos(p.x));
+    w.i16(quantPos(p.y));
+    w.i16(quantPos(p.z));
+    w.u16(quantYaw(p.yaw));
+    w.i16(quantPitch(p.pitch));
+    w.u8(u8c(p.duck * 255));
+    w.u8(
+      (p.alive ? 1 : 0) |
+        (p.protected ? 2 : 0) |
+        (p.onGround ? 4 : 0) |
+        (p.weapon === 2 ? 8 : 0) |
+        (p.holding ? 16 : 0),
+    );
+  }
+  w.u8(msg.props.length);
+  for (const p of msg.props) {
+    w.u8(p.id);
+    w.i16(quantPos(p.x));
+    w.i16(quantPos(p.y));
+    w.i16(quantPos(p.z));
+    w.u32(packQuat(p.q));
+  }
+  w.u8(msg.events.length);
+  for (const e of msg.events) writeEvent(w, e);
+  return w.finish();
 }
 
+/** Copies the shared body into out with this client's ackSeq and self block; returns the view of out that holds the message. */
 export function patchSnapshot(
   shared: Uint8Array,
   ackSeq: number,
   self: SelfState,
   out: Uint8Array,
 ): Uint8Array {
-  return todo('patchSnapshot', shared, ackSeq, self, out);
+  if (out.length < shared.length) throw new RangeError('patchSnapshot: out is too small');
+  out.set(shared);
+  const view = new DataView(out.buffer, out.byteOffset, shared.length);
+  view.setUint16(SNAPSHOT_ACK_AT, ackSeq & 0xffff, true);
+  writeSelf(view, SNAPSHOT_SELF_AT, self);
+  return out.subarray(0, shared.length);
 }
 
-/** Metres to i16 in 1/64 m (±512 m). */
-export const quantPos = (m: number): number => todo('quantPos', m);
-export const dequantPos = (q: number): number => todo('dequantPos', q);
-/** Radians to u16 over a full turn. */
-export const quantYaw = (rad: number): number => todo('quantYaw', rad);
-export const dequantYaw = (q: number): number => todo('dequantYaw', q);
-/** Radians to i16 over ±π/2. */
-export const quantPitch = (rad: number): number => todo('quantPitch', rad);
-export const dequantPitch = (q: number): number => todo('dequantPitch', q);
-
-/** Smallest-three quaternion in 32 bits: 2 bits for the largest component's index, then three 10-bit values over ±1/√2. */
-export function packQuat(q: readonly [number, number, number, number]): number {
-  return todo('packQuat', q);
+/** Encodes a server message; with w given, the result is a view into w, valid until w is reset. */
+export function encodeServer(msg: ServerMsg, w: Writer = new Writer(64)): Uint8Array {
+  if (msg.type === 'snapshot') {
+    const shared = encodeSnapshotShared(msg, w);
+    return patchSnapshot(shared, msg.ackSeq, msg.self, shared);
+  }
+  w.reset();
+  switch (msg.type) {
+    case 'welcome':
+      w.u8(Msg.Welcome);
+      w.u8(msg.you);
+      w.u8(msg.tickRate);
+      w.u8(msg.snapshotEvery);
+      w.u32(msg.tick);
+      w.u8(msg.maxPlayers);
+      w.u32(msg.mapHash);
+      break;
+    case 'presence':
+      w.u8(Msg.Presence);
+      w.u8(msg.id);
+      w.u8(msg.joined ? 1 : 0);
+      if (msg.joined) {
+        const login = msg.login ?? '';
+        if (!/^[A-Za-z0-9-]{1,39}$/.test(login)) throw new ProtocolError('bad login');
+        w.u32(msg.githubId ?? 0);
+        w.u8(msg.hair ?? 0);
+        w.u8(login.length);
+        for (let i = 0; i < login.length; i++) w.u8(login.charCodeAt(i));
+      }
+      break;
+    case 'scoreboard':
+      w.u8(Msg.Scoreboard);
+      w.u8(msg.rows.length);
+      for (const row of msg.rows) {
+        w.u8(row.id);
+        w.i16(clamp(row.frags, -32768, 32767));
+        w.u16(clamp(row.deaths, 0, 65535));
+        w.u16(clamp(Math.round(row.ping), 0, 65535));
+      }
+      break;
+    case 'notice':
+      w.u8(Msg.Notice);
+      w.u8(1);
+      w.u16(clamp(Math.round(msg.seconds), 0, 65535));
+      break;
+    case 'ping':
+      w.u8(Msg.Ping);
+      w.u16(msg.nonce);
+      break;
+  }
+  return w.finish();
 }
 
-export function unpackQuat(v: number, out: [number, number, number, number]): void {
-  todo('unpackQuat', v, out);
+export function decodeServer(buf: ArrayBuffer | Uint8Array): ServerMsg {
+  const r = new Reader(buf);
+  const type = r.u8();
+  let msg: ServerMsg;
+  switch (type) {
+    case Msg.Welcome:
+      msg = {
+        type: 'welcome',
+        you: r.u8(),
+        tickRate: r.u8(),
+        snapshotEvery: r.u8(),
+        tick: r.u32(),
+        maxPlayers: r.u8(),
+        mapHash: r.u32(),
+      };
+      break;
+    case Msg.Snapshot: {
+      const tick = r.u32();
+      const ackSeq = r.u16();
+      const full = (r.u8() & 1) !== 0;
+      const self = readSelf(r);
+      const pickups = r.u16();
+      const players: PlayerView[] = [];
+      for (let n = r.u8(); n > 0; n--) {
+        const id = r.u8();
+        const x = dequantPos(r.i16());
+        const y = dequantPos(r.i16());
+        const z = dequantPos(r.i16());
+        const yaw = dequantYaw(r.u16());
+        const pitch = dequantPitch(r.i16());
+        const duck = r.u8() / 255;
+        const f = r.u8();
+        players.push({
+          id,
+          x,
+          y,
+          z,
+          yaw,
+          pitch,
+          duck,
+          alive: (f & 1) !== 0,
+          protected: (f & 2) !== 0,
+          onGround: (f & 4) !== 0,
+          weapon: f & 8 ? 2 : 1,
+          holding: (f & 16) !== 0,
+        });
+      }
+      const props: PropView[] = [];
+      for (let n = r.u8(); n > 0; n--) {
+        const id = r.u8();
+        const x = dequantPos(r.i16());
+        const y = dequantPos(r.i16());
+        const z = dequantPos(r.i16());
+        const q: [number, number, number, number] = [0, 0, 0, 1];
+        unpackQuat(r.u32(), q);
+        props.push({ id, x, y, z, q });
+      }
+      const events: GameEvent[] = [];
+      for (let n = r.u8(); n > 0; n--) events.push(readEvent(r));
+      msg = { type: 'snapshot', tick, ackSeq, full, self, pickups, players, props, events };
+      break;
+    }
+    case Msg.Presence: {
+      const id = r.u8();
+      const joined = r.u8() !== 0;
+      if (!joined) {
+        msg = { type: 'presence', id, joined };
+        break;
+      }
+      const githubId = r.u32();
+      const hair = r.u8();
+      const len = r.u8();
+      if (len < 1 || len > 39) throw new ProtocolError('bad login length');
+      const login = String.fromCharCode(...r.bytes(len));
+      if (!/^[A-Za-z0-9-]{1,39}$/.test(login)) throw new ProtocolError('bad login');
+      msg = { type: 'presence', id, joined, githubId, hair, login };
+      break;
+    }
+    case Msg.Scoreboard: {
+      const rows: ScoreRow[] = [];
+      for (let n = r.u8(); n > 0; n--)
+        rows.push({ id: r.u8(), frags: r.i16(), deaths: r.u16(), ping: r.u16() });
+      msg = { type: 'scoreboard', rows };
+      break;
+    }
+    case Msg.Notice: {
+      const code = r.u8();
+      if (code !== 1) throw new ProtocolError('unknown notice');
+      msg = { type: 'notice', code: 'restarting', seconds: r.u16() };
+      break;
+    }
+    case Msg.Ping:
+      msg = { type: 'ping', nonce: r.u16() };
+      break;
+    default:
+      throw new ProtocolError(`unknown type ${type}`);
+  }
+  r.end();
+  return msg;
 }

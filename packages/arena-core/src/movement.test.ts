@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest';
+import { buildCollisionWorld } from './collision.ts';
+import { Buttons, MOVE } from './constants.ts';
+import { parseArenaMap } from './map.ts';
+import fixture from './map/fixture-small.json' with { type: 'json' };
+import {
+  eyeHeight,
+  playerBox,
+  roundState,
+  spawnState,
+  stepPlayer,
+  type MoveCmd,
+  type PlayerState,
+} from './movement.ts';
+import { decodeServer, dequantYaw, encodeServer, quantYaw, type SnapshotMsg } from './protocol.ts';
+import { box, cmd, hspeed, openWorld, rng, run, standing } from './test-util.ts';
+
+const world = openWorld();
+
+describe('ground movement', () => {
+  it('reaches full speed from rest within 5 ticks', () => {
+    let s = standing();
+    let at = -1;
+    for (let i = 1; i <= 5 && at < 0; i++) {
+      s = stepPlayer(s, cmd({ forward: 1 }), world, []).state;
+      if (hspeed(s) >= MOVE.maxSpeed - 1e-6) at = i;
+    }
+    expect(at).toBeGreaterThan(0);
+    expect(hspeed(run(s, cmd({ forward: 1 }), 30, world))).toBeCloseTo(MOVE.maxSpeed, 6);
+  });
+
+  it('stops within 17 ticks and 1.8 m once released at full speed', () => {
+    const s0 = run(standing(), cmd({ forward: 1 }), 30, world);
+    let s = s0;
+    let ticks = 0;
+    while (hspeed(s) > 0 && ticks < 100) {
+      s = stepPlayer(s, cmd(), world, []).state;
+      ticks++;
+    }
+    expect(ticks).toBeLessThanOrEqual(17);
+    expect(Math.hypot(s.x - s0.x, s.z - s0.z)).toBeLessThan(1.8);
+  });
+
+  it('moves along -Z at yaw 0 and turns left with positive yaw', () => {
+    const north = run(standing(), cmd({ forward: 1 }), 10, world);
+    expect(north.z).toBeLessThan(-1);
+    expect(Math.abs(north.x)).toBeLessThan(1e-9);
+    const left = run(standing(), cmd({ forward: 1, yaw: Math.PI / 2 }), 10, world);
+    expect(left.x).toBeLessThan(-1);
+    const right = run(standing(), cmd({ side: 1 }), 10, world);
+    expect(right.x).toBeGreaterThan(1);
+  });
+
+  it('walks at 0.4 and crouches at 0.333 of full speed', () => {
+    expect(
+      hspeed(run(standing(), cmd({ forward: 1, buttons: Buttons.Walk }), 30, world)),
+    ).toBeCloseTo(MOVE.maxSpeed * MOVE.walkFactor, 6);
+    expect(
+      hspeed(run(standing(), cmd({ forward: 1, buttons: Buttons.Crouch }), 40, world)),
+    ).toBeCloseTo(MOVE.maxSpeed * MOVE.duckSpeedFactor, 6);
+  });
+});
+
+describe('jumping', () => {
+  it('reaches an apex of 1.14 m', () => {
+    let s = standing();
+    let apex = 0;
+    let landed = -1;
+    for (let i = 0; i < 40; i++) {
+      s = stepPlayer(s, cmd({ buttons: i === 0 ? Buttons.Jump : 0 }), world, []).state;
+      apex = Math.max(apex, s.y);
+      if (i > 0 && s.onGround && landed < 0) landed = i;
+    }
+    expect(apex).toBeGreaterThan(1.12);
+    expect(apex).toBeLessThan(1.16);
+    expect(landed).toBeGreaterThan(18);
+  });
+
+  it('jumps only on a fresh press', () => {
+    let jumps = 0;
+    run(standing(), cmd({ buttons: Buttons.Jump }), 90, world, [], (r, i) => {
+      if (i > 0 && r.state.vy > 6) jumps++;
+    });
+    expect(jumps).toBe(0);
+  });
+
+  it('reports the landing speed', () => {
+    let landing = 0;
+    run(standing({ y: 10, onGround: false }), cmd(), 60, world, [], (r) => {
+      if (r.landingSpeed) landing = r.landingSpeed;
+    });
+    expect(landing).toBeCloseTo(Math.sqrt(2 * MOVE.gravity * 10), 0);
+  });
+
+  it('cuts a take-off over the bunny-hop cap to 9.0 m/s', () => {
+    const s = stepPlayer(standing({ vz: -15 }), cmd({ buttons: Buttons.Jump }), world, []).state;
+    expect(hspeed(s)).toBeCloseTo(MOVE.bhopCut, 6);
+    const slow = stepPlayer(standing({ vz: -8 }), cmd({ buttons: Buttons.Jump }), world, []).state;
+    expect(hspeed(slow)).toBeCloseTo(8, 6);
+  });
+
+  it('gains speed by strafe-jumping with a 3 degree per tick turn', () => {
+    const start = run(standing(), cmd({ forward: 1 }), 30, world);
+    const take = hspeed(start);
+    let yaw = 0;
+    const end = run(
+      start,
+      (i) => {
+        if (i > 0) yaw -= (3 * Math.PI) / 180;
+        return cmd({
+          side: i === 0 ? 0 : 1,
+          forward: i === 0 ? 1 : 0,
+          yaw,
+          buttons: i === 0 ? Buttons.Jump : 0,
+        });
+      },
+      18,
+      world,
+    );
+    expect(end.onGround).toBe(false);
+    expect(hspeed(end)).toBeGreaterThan(take + 0.3);
+  });
+
+  it('never exceeds the take-off speed by holding forward in the air', () => {
+    const start = run(standing(), cmd({ forward: 1 }), 30, world);
+    const take = hspeed(start);
+    run(
+      start,
+      (i) => cmd({ forward: 1, buttons: i === 0 ? Buttons.Jump : 0 }),
+      19,
+      world,
+      [],
+      (r) => {
+        if (!r.state.onGround) expect(hspeed(r.state)).toBeLessThanOrEqual(take + 1e-9);
+      },
+    );
+  });
+});
+
+describe('ducking and stepping', () => {
+  it('eases the eye down over 12 ticks on the ground', () => {
+    const half = run(standing(), cmd({ buttons: Buttons.Crouch }), 6, world);
+    expect(half.ducked).toBe(false);
+    expect(eyeHeight(half)).toBeLessThan(MOVE.eyeStand);
+    expect(eyeHeight(half)).toBeGreaterThan(MOVE.eyeDuck);
+    const full = run(half, cmd({ buttons: Buttons.Crouch }), 6, world);
+    expect(full.ducked).toBe(true);
+    expect(eyeHeight(full)).toBe(MOVE.eyeDuck);
+    expect(playerBox(full).maxY - full.y).toBeCloseTo(MOVE.hullDuck);
+  });
+
+  it('cannot stand up under a low ceiling', () => {
+    const roof = openWorld([box(-2, 1.2, -2, 2, 2, 2)]);
+    const s = run(standing(), cmd({ buttons: Buttons.Crouch }), 12, roof);
+    expect(run(s, cmd(), 5, roof).ducked).toBe(true);
+    expect(run(s, cmd(), 5, world).ducked).toBe(false);
+  });
+
+  it('crouch-jumps over a 1.55 m box that a plain jump cannot clear', () => {
+    const wall = openWorld([box(-5, 0, -11, 5, 1.55, -10)]);
+    const attempt = (crouch: boolean, jumpAt: number) => {
+      const end = run(
+        standing({ z: 0 }),
+        (i, s) => {
+          const jumping = s.z <= -(10 - jumpAt) || i > 200;
+          const buttons =
+            (jumping && s.onGround && !s.jumpHeld ? Buttons.Jump : 0) |
+            (jumping && crouch ? Buttons.Crouch : 0);
+          return cmd({ forward: 1, buttons: s.z < -11.5 ? 0 : buttons });
+        },
+        120,
+        wall,
+      );
+      return end.z < -11;
+    };
+    const distances = Array.from({ length: 30 }, (_, i) => 0.5 + i * 0.15);
+    expect(distances.some((d) => attempt(true, d))).toBe(true);
+    expect(distances.some((d) => attempt(false, d))).toBe(false);
+  });
+
+  it('climbs a 0.15 m kerb losing under 10 % of its speed', () => {
+    const kerb = openWorld([box(-50, 0, -60, 50, 0.15, -10)]);
+    const s0 = run(standing(), cmd({ forward: 1 }), 30, kerb);
+    expect(s0.z).toBeGreaterThan(-10);
+    let minSpeed = Infinity;
+    const s = run(s0, cmd({ forward: 1 }), 20, kerb, [], (r) => {
+      minSpeed = Math.min(minSpeed, hspeed(r.state));
+    });
+    expect(s.z).toBeLessThan(-12);
+    expect(s.y).toBeGreaterThan(0.15);
+    expect(s.y).toBeLessThan(0.16);
+    expect(minSpeed).toBeGreaterThan(0.9 * MOVE.maxSpeed);
+  });
+
+  it('does not climb a 0.5 m box', () => {
+    const step = openWorld([box(-50, 0, -60, 50, 0.5, -10)]);
+    const s = run(standing(), cmd({ forward: 1 }), 60, step);
+    expect(s.z).toBeGreaterThan(-10);
+    expect(s.y).toBeLessThan(0.01);
+  });
+});
+
+describe('props and determinism', () => {
+  it('reports touchedDynamic exactly when a prop box was hit', () => {
+    const crate = box(-0.35, 0, -5.35, 0.35, 0.7, -4.65);
+    const touched: number[] = [];
+    run(standing(), cmd({ forward: 1 }), 30, world, [crate], (r, i) => {
+      if (r.touchedDynamic) touched.push(i);
+    });
+    expect(touched.length).toBeGreaterThan(0);
+    const far = box(50, 0, 50, 51, 1, 51);
+    run(standing(), cmd({ forward: 1 }), 30, world, [far], (r) =>
+      expect(r.touchedDynamic).toBe(false),
+    );
+  });
+
+  it('stands on a crate', () => {
+    const crate = box(-0.35, 0, -0.35, 0.35, 0.7, 0.35);
+    const s = run(standing({ y: 2, onGround: false }), cmd(), 40, world, [crate]);
+    expect(s.onGround).toBe(true);
+    expect(s.y).toBeCloseTo(0.7, 2);
+  });
+
+  it('replays bit-identically from float32 snapshot data over 300 random commands', () => {
+    const map = parseArenaMap(fixture);
+    const w = buildCollisionWorld(map);
+    const rand = rng(7);
+    const cmds: MoveCmd[] = [];
+    for (let i = 0; i < 300; i++) {
+      const buttons =
+        (rand() < 0.1 ? Buttons.Jump : 0) |
+        (rand() < 0.1 ? Buttons.Crouch : 0) |
+        (rand() < 0.1 ? Buttons.Walk : 0);
+      cmds.push({
+        forward: Math.round(rand() * 254 - 127) / 127,
+        side: Math.round(rand() * 254 - 127) / 127,
+        yaw: dequantYaw(quantYaw(rand() * 7)),
+        buttons,
+        speedFactor: 1,
+      });
+    }
+    const sp = map.spawns[0];
+    const states: PlayerState[] = [spawnState(sp.x, sp.z, 0)];
+    for (const c of cmds) states.push(roundState(stepPlayer(states.at(-1)!, c, w, []).state));
+    const snap = (s: PlayerState, tick: number): SnapshotMsg => ({
+      type: 'snapshot',
+      tick,
+      ackSeq: tick,
+      full: false,
+      self: {
+        state: s,
+        alive: true,
+        protected: false,
+        synth: false,
+        health: 100,
+        armour: 0,
+        weapon: 1,
+        held: null,
+        attackReadyTick: 0,
+      },
+      pickups: 0,
+      players: [],
+      props: [],
+      events: [],
+    });
+    for (const k of [0, 37, 150, 299]) {
+      const msg = decodeServer(encodeServer(snap(states[k], k)));
+      if (msg.type !== 'snapshot') throw new Error('not a snapshot');
+      let s = msg.self.state;
+      expect(s).toEqual(states[k]);
+      for (let i = k; i < 300; i++) s = roundState(stepPlayer(s, cmds[i], w, []).state);
+      expect(s).toEqual(states[300]);
+    }
+  });
+});
