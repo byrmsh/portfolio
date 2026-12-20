@@ -33,8 +33,6 @@ import { detectQuality } from '../explorer/scene/quality';
 import { PageShell } from '../explorer/scene/shell';
 import { Stage } from '../explorer/scene/stage';
 import { ThemeFade } from '../explorer/scene/theme-fade';
-// The veil and canvas rules PageShell relies on live in the explorer HUD sheet.
-import '../explorer/scene/hud.css';
 import { installDebug, debugEnabled } from './debug';
 import { FpsController } from './fps-controller';
 import { format } from './hud/labels';
