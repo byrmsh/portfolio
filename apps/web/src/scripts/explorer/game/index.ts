@@ -312,7 +312,9 @@ class GuessGame implements Game {
     drawWorld(ctx, this.world, view, w, h, readPaint(), {
       hover: this.map.expanded ? this.hover : null,
       selected: this.selected,
-      wrong: this.wrong(),
+      eliminated: this.wrong(),
+      label: this.map.expanded ? (code) => this.name(code) : undefined,
+      labelAvoid: this.map.expanded ? [this.zoom.controlsBox()] : [],
     });
     this.map.root.title = this.hover && this.map.expanded ? this.name(this.hover) : '';
   }

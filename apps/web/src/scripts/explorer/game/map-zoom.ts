@@ -112,6 +112,14 @@ export class MapZoom {
     return { k: fit.k * z, x: fit.x * z + x, y: fit.y * z + y };
   }
 
+  /** Where the buttons sit over the map, in the map's px, for the names to avoid. */
+  controlsBox(): [number, number, number, number] {
+    const m = this.map.root.getBoundingClientRect();
+    const c = this.controls.getBoundingClientRect();
+    if (!c.width) return [0, 0, 0, 0];
+    return [c.left - m.left - 4, c.top - m.top - 4, c.right - m.left + 4, c.bottom - m.top + 4];
+  }
+
   get zoomed(): boolean {
     return this.zoom.z > MIN_ZOOM + 1e-3;
   }

@@ -5,7 +5,7 @@
 // transform (screen = base * k + offset). Small countries get a dot at their
 // centre that is drawn and hit-tested larger, so they can always be picked.
 
-import { geoCentroid, geoEqualEarth, geoPath, type ExtendedFeature } from 'd3';
+import { geoCentroid, geoEqualEarth, geoGraticule10, geoPath, type ExtendedFeature } from 'd3';
 import { feature, mesh } from 'topojson-client';
 import atlasUrl from 'world-atlas/countries-50m.json?url';
 import { codeOfFeature } from '../../../lib/geo/countries';
@@ -16,6 +16,7 @@ export const BASE_H = 520;
 const DOT_AREA = 24;
 const DOT_R = 3;
 const DOT_HIT_R = 9;
+const LAND_TONES = 4;
 
 export interface Country {
   code: string;
@@ -23,11 +24,16 @@ export interface Country {
   path: Path2D;
   /** Bounds in base px: [x0, y0, x1, y1]. */
   box: [number, number, number, number];
-  /** Centre in base px (of its largest shape). */
+  /** Centre in base px (of its largest piece of land). */
   cx: number;
   cy: number;
+  /** Bounds and area of that largest piece, where its name is placed. */
+  body: [number, number, number, number];
+  bodyArea: number;
   /** Area in base px^2. */
   area: number;
+  /** Which of the land tones it is filled with (a hash of its code). */
+  tone: number;
 }
 
 export interface World {
@@ -35,6 +41,10 @@ export interface World {
   byCode: Map<string, Country>;
   /** Shared borders and coasts, drawn once over the fills. */
   borders: Path2D;
+  /** Coastlines alone, for the light shallows drawn around the land. */
+  coasts: Path2D;
+  /** Meridians and parallels every 10 degrees. */
+  graticule: Path2D;
   sphere: Path2D;
 }
 
@@ -86,7 +96,7 @@ function build(topo: Topology): World {
     const shape = new Path2D();
     let box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
     let area = 0;
-    let main = features[0];
+    let main: GeoJSON.Geometry | null = null;
     let mainArea = -1;
     for (const f of features) {
       const d = path(f);
@@ -99,25 +109,51 @@ function build(topo: Topology): World {
         Math.max(box[2], x1),
         Math.max(box[3], y1),
       ];
-      const a = path.area(f);
-      area += a;
-      if (a > mainArea) [main, mainArea] = [f, a];
+      area += path.area(f);
+      // The largest single polygon: France's mainland, not France with
+      // French Guiana, whose joint centre falls in the Atlantic.
+      const g = f.geometry;
+      const pieces: GeoJSON.Geometry[] =
+        g?.type === 'MultiPolygon'
+          ? g.coordinates.map((coordinates) => ({ type: 'Polygon', coordinates }))
+          : g
+            ? [g]
+            : [];
+      for (const piece of pieces) {
+        const a = path.area(piece);
+        if (a > mainArea) [main, mainArea] = [piece, a];
+      }
     }
-    if (!Number.isFinite(box[0])) continue;
+    if (!Number.isFinite(box[0]) || !main) continue;
     // A country spanning the antimeridian (Russia, Fiji) centres on its main body.
     const [cx, cy] = projection(geoCentroid(main)) ?? [
       (box[0] + box[2]) / 2,
       (box[1] + box[3]) / 2,
     ];
-    countries.push({ code, path: shape, box, cx, cy, area });
+    const [[b0, b1], [b2, b3]] = path.bounds(main);
+    const tone = [...code].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % LAND_TONES;
+    countries.push({
+      code,
+      path: shape,
+      box,
+      cx,
+      cy,
+      body: [b0, b1, b2, b3],
+      bodyArea: mainArea,
+      area,
+      tone,
+    });
   }
   // Large countries first, so small ones and their dots draw on top.
   countries.sort((a, b) => b.area - a.area);
   const borders = new Path2D(path(mesh(topo, object)) ?? '');
+  const coasts = new Path2D(path(mesh(topo, object, (a, b) => a === b)) ?? '');
   return {
     countries,
     byCode: new Map(countries.map((c) => [c.code, c])),
     borders,
+    coasts,
+    graticule: new Path2D(path(geoGraticule10()) ?? ''),
     sphere: new Path2D(path(sphere) ?? ''),
   };
 }
@@ -154,16 +190,29 @@ export function unionBox(
 }
 
 export interface Paint {
+  /** Around the globe's outline. */
+  frame: string;
   ocean: string;
+  /** The ocean's rim, darker, for a soft curve towards the edge. */
+  oceanDeep: string;
+  shallows: string;
+  graticule: string;
   land: string;
+  /** The land in a few faint tints, one per country, so neighbours read apart. */
+  landTones: string[];
   border: string;
   hover: string;
   accent: string;
+  /** The selection's outline, a darker accent. */
+  accentEdge: string;
   wrong: string;
-  /** Fills for wrong guesses and the selection, solid (the land blended towards red or the accent). */
+  /** Fills for wrong guesses on the result map, solid (the land blended towards red). */
   wrongFill: string;
-  selectedFill: string;
+  /** Countries already guessed on the panel's map: grey, hatched in red. */
+  eliminated: string;
   text: string;
+  label: string;
+  font: string;
 }
 
 let probe: CanvasRenderingContext2D | null = null;
@@ -191,34 +240,72 @@ function blend(a: string, b: string, t: number): string {
 export function readPaint(): Paint {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  const land = v('--surface', '#ffffff');
+  const surface = v('--surface', '#ffffff');
   const accent = v('--color-accent', '#10b981');
-  // The sea a little blue against the land, in either theme.
   const sea = v('--surface-2', '#eef2f6');
-  const dark = rgbOf(land).reduce((a, b) => a + b, 0) < 3 * 110;
+  const text = v('--text-primary', '#0f172a');
+  const dark = rgbOf(surface).reduce((a, b) => a + b, 0) < 3 * 110;
+  const land = dark ? blend(surface, '#ffffff', 0.12) : surface;
+  const ocean = dark ? blend(sea, '#1d4ed8', 0.3) : blend(sea, '#93c5fd', 0.48);
+  // Faint tints: leaf, sand, sage and slate, mixed lightly into the land.
+  const tints = ['#84cc16', '#f59e0b', '#10b981', '#64748b'];
   return {
-    ocean: blend(sea, dark ? '#1e3a8a' : '#bfdbfe', dark ? 0.28 : 0.55),
-    land: dark ? blend(land, '#ffffff', 0.06) : land,
+    frame: sea,
+    ocean,
+    oceanDeep: dark ? blend(ocean, '#020617', 0.35) : blend(ocean, '#3b82f6', 0.22),
+    shallows: dark ? blend(ocean, '#93c5fd', 0.22) : blend(ocean, '#ffffff', 0.55),
+    graticule: blend(ocean, text, dark ? 0.14 : 0.1),
+    land,
+    landTones: tints.map((t) => blend(land, t, dark ? 0.08 : 0.13)),
     border: v('--border-strong', '#94a3b8'),
-    hover: blend(land, accent, 0.25),
+    hover: blend(land, accent, dark ? 0.35 : 0.3),
     accent,
+    accentEdge: blend(accent, dark ? '#ffffff' : '#000000', 0.3),
     wrong: '#ef4444',
     wrongFill: blend(land, '#ef4444', dark ? 0.55 : 0.5),
-    selectedFill: blend(land, accent, 0.6),
-    text: v('--text-primary', '#0f172a'),
+    eliminated: blend(land, '#94a3b8', dark ? 0.32 : 0.5),
+    text,
+    label: blend(land, text, dark ? 0.7 : 0.62),
+    font: getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif',
   };
 }
 
 export interface MapMarks {
   hover?: string | null;
   selected?: string | null;
+  /** Wrong guesses on the result map, in red. */
   wrong?: Iterable<string>;
+  /** Countries already guessed on the panel's map, greyed and hatched. */
+  eliminated?: Iterable<string>;
   answer?: string | null;
   /** Numbered pins (guess order) at these countries. */
   pins?: string[];
+  /** Names large countries where they fit, more as the map zooms in. */
+  label?: (code: string) => string;
+  /** Screen boxes [x0, y0, x1, y1] names must keep clear of (buttons over the map). */
+  labelAvoid?: [number, number, number, number][];
 }
 
 const isDot = (c: Country, k: number) => c.area * k * k < DOT_AREA;
+
+/** Hatching for eliminated countries: thin red diagonals, the same on screen at any zoom. */
+function hatch(ctx: CanvasRenderingContext2D, color: string, k: number): CanvasPattern | null {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 12;
+  const t = tile.getContext('2d')!;
+  t.strokeStyle = color;
+  t.globalAlpha = 0.55;
+  t.lineWidth = 1.5;
+  t.beginPath();
+  for (const o of [-12, 0, 12]) {
+    t.moveTo(o, 12);
+    t.lineTo(o + 12, 0);
+  }
+  t.stroke();
+  const pattern = ctx.createPattern(tile, 'repeat');
+  pattern?.setTransform(new DOMMatrix().scale(1 / k));
+  return pattern;
+}
 
 /** Draws the world through `view` into a context already scaled to CSS px. */
 export function drawWorld(
@@ -231,50 +318,100 @@ export function drawWorld(
   marks: MapMarks = {},
 ) {
   const wrong = new Set(marks.wrong ?? []);
-  ctx.save();
-  ctx.fillStyle = paint.ocean;
-  ctx.fillRect(0, 0, w, h);
-  ctx.setTransform(
-    ctx.getTransform().multiply(new DOMMatrix([view.k, 0, 0, view.k, view.x, view.y])),
+  const eliminated = new Set(marks.eliminated ?? []);
+  const { k } = view;
+  // Only the countries on screen (the map may be zoomed far in).
+  const x0 = -view.x / k;
+  const y0 = -view.y / k;
+  const x1 = (w - view.x) / k;
+  const y1 = (h - view.y) / k;
+  const shown = world.countries.filter(
+    (c) => c.box[2] >= x0 && c.box[0] <= x1 && c.box[3] >= y0 && c.box[1] <= y1,
   );
+
+  ctx.save();
+  ctx.fillStyle = paint.frame;
+  ctx.fillRect(0, 0, w, h);
+  ctx.setTransform(ctx.getTransform().multiply(new DOMMatrix([k, 0, 0, k, view.x, view.y])));
+  // The ocean, a little deeper towards the rim of the globe.
+  const sea = ctx.createRadialGradient(
+    BASE_W / 2,
+    BASE_H / 2,
+    BASE_H * 0.15,
+    BASE_W / 2,
+    BASE_H / 2,
+    BASE_W * 0.55,
+  );
+  sea.addColorStop(0, paint.ocean);
+  sea.addColorStop(1, paint.oceanDeep);
+  ctx.fillStyle = sea;
+  ctx.fill(world.sphere);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = paint.graticule;
+  ctx.lineWidth = 0.6 / k;
+  ctx.stroke(world.graticule);
+  // Light shallows along the coasts, under the land.
+  ctx.strokeStyle = paint.shallows;
+  ctx.lineWidth = 3.5 / k;
+  ctx.stroke(world.coasts);
+
   const fillOf = (code: string) =>
     code === marks.answer
       ? paint.accent
       : wrong.has(code)
         ? paint.wrongFill
-        : code === marks.selected
-          ? paint.selectedFill
-          : code === marks.hover
-            ? paint.hover
-            : null;
-  ctx.fillStyle = paint.land;
-  for (const c of world.countries) ctx.fill(c.path);
-  for (const c of world.countries) {
+        : eliminated.has(code)
+          ? paint.eliminated
+          : code === marks.selected
+            ? paint.accent
+            : code === marks.hover
+              ? paint.hover
+              : null;
+  paint.landTones.forEach((tone, i) => {
+    ctx.fillStyle = tone;
+    for (const c of shown) if (c.tone === i) ctx.fill(c.path);
+  });
+  for (const c of shown) {
     const fill = fillOf(c.code);
     if (!fill) continue;
     ctx.fillStyle = fill;
     ctx.fill(c.path);
   }
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = paint.border;
-  ctx.lineWidth = 0.6 / view.k;
-  ctx.stroke(world.borders);
-  ctx.lineWidth = 0.8 / view.k;
-  ctx.stroke(world.sphere);
-  // The answer and the selection get a heavier outline.
-  for (const code of [marks.selected, marks.answer]) {
-    const c = code ? world.byCode.get(code) : null;
-    if (!c) continue;
-    ctx.strokeStyle = paint.accent;
-    ctx.lineWidth = 1.8 / view.k;
-    ctx.stroke(c.path);
+  if (eliminated.size) {
+    const pattern = hatch(ctx, paint.wrong, k);
+    if (pattern) {
+      ctx.fillStyle = pattern;
+      for (const c of shown) if (eliminated.has(c.code)) ctx.fill(c.path);
+    }
   }
+  ctx.strokeStyle = paint.border;
+  ctx.lineWidth = 0.6 / k;
+  ctx.stroke(world.borders);
+  ctx.lineWidth = 0.8 / k;
+  ctx.stroke(world.sphere);
+  // The hover, the selection and the answer get a heavier outline.
+  const outline = (code: string | null | undefined, color: string, width: number) => {
+    const c = code ? world.byCode.get(code) : null;
+    if (!c) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width / k;
+    ctx.stroke(c.path);
+  };
+  if (marks.hover && !eliminated.has(marks.hover) && marks.hover !== marks.selected)
+    outline(marks.hover, paint.text, 1.2);
+  outline(marks.selected, paint.accentEdge, 1.8);
+  outline(marks.answer, paint.accent, 1.8);
   ctx.restore();
 
+  const at = (c: Country) => [c.cx * k + view.x, c.cy * k + view.y] as const;
+  // The selection is named by its pin and the search box, so its name stays off.
+  const named = marks.selected ? shown.filter((c) => c.code !== marks.selected) : shown;
+  if (marks.label) drawLabels(ctx, named, view, w, h, paint, marks.label, marks.labelAvoid);
+
   // Dots for countries too small to see, then pins: screen-sized.
-  const at = (c: Country) => [c.cx * view.k + view.x, c.cy * view.k + view.y] as const;
-  for (const c of world.countries) {
-    if (!isDot(c, view.k)) continue;
+  for (const c of shown) {
+    if (!isDot(c, k)) continue;
     const [x, y] = at(c);
     if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
     const fill = fillOf(c.code);
@@ -296,6 +433,58 @@ export function drawWorld(
   });
   const answer = marks.answer ? world.byCode.get(marks.answer) : null;
   if (answer) drawTarget(ctx, ...at(answer));
+}
+
+/**
+ * Country names, largest countries first, each only where it fits inside its
+ * country's bounds and clear of the names already placed; zooming in makes
+ * room for more.
+ */
+function drawLabels(
+  ctx: CanvasRenderingContext2D,
+  countries: Country[],
+  view: View,
+  w: number,
+  h: number,
+  paint: Paint,
+  label: (code: string) => string,
+  avoid: [number, number, number, number][] = [],
+) {
+  const placed: [number, number, number, number][] = [...avoid];
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = paint.land;
+  ctx.fillStyle = paint.label;
+  for (const c of countries) {
+    const bw = (c.body[2] - c.body[0]) * view.k;
+    const size = Math.sqrt(c.bodyArea) * view.k;
+    if (bw < 36 || size < 22) continue;
+    const x = c.cx * view.k + view.x;
+    const y = c.cy * view.k + view.y;
+    const px = Math.round(Math.min(13, Math.max(9, size / 7)));
+    ctx.font = `600 ${px}px ${paint.font}`;
+    const text = label(c.code);
+    const tw = ctx.measureText(text).width;
+    if (tw > bw * 0.92) continue;
+    // Whole names only: none cut by the map's edge.
+    if (x - tw / 2 < 2 || x + tw / 2 > w - 2 || y - px < 0 || y + px > h) continue;
+    const r: [number, number, number, number] = [
+      x - tw / 2 - 3,
+      y - px / 2 - 2,
+      x + tw / 2 + 3,
+      y + px / 2 + 2,
+    ];
+    if (placed.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
+    placed.push(r);
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.7;
+    ctx.strokeText(text, x, y);
+    ctx.globalAlpha = 1;
+    ctx.fillText(text, x, y);
+  }
+  ctx.restore();
 }
 
 /** A map pin whose tip is at (x, y), with a label in its head. */
