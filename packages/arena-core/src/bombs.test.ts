@@ -240,7 +240,7 @@ describe('grenade blast', () => {
     const hits = blastTargets(
       openWorld(),
       [],
-      [target(1, 0.405), target(2, 2), target(3, 4), target(4, 13.2 + 0.405)],
+      [target(1, 0.405), target(2, 2), target(3, 4), target(4, G.radius + 0.5 + 0.405)],
       at,
       G.damage,
       G.radius,
@@ -271,21 +271,27 @@ describe('flash', () => {
 
   it('is full close up and looked at, and weakens with distance to nothing past the range', () => {
     expect(flashStrength(world, [], eye, north, at(-2))).toBeCloseTo(1, 6);
-    const mid = flashStrength(world, [], eye, north, at(-15));
-    expect(mid).toBeCloseTo(
-      1 - (15 - BOMBS.flash.near) / (BOMBS.flash.range - BOMBS.flash.near),
-      6,
-    );
-    expect(flashStrength(world, [], eye, north, at(-59))).toBeLessThan(mid);
-    expect(flashStrength(world, [], eye, north, at(-61))).toBe(0);
+    const F = BOMBS.flash;
+    expect(flashStrength(world, [], eye, north, at(-F.near))).toBeCloseTo(1, 6);
+    const half = (F.near + F.range) / 2;
+    const mid = flashStrength(world, [], eye, north, at(-half));
+    expect(mid).toBeCloseTo(0.5, 6);
+    expect(flashStrength(world, [], eye, north, at(-(F.range - 1)))).toBeLessThan(mid);
+    expect(flashStrength(world, [], eye, north, at(-(F.range + 1)))).toBe(0);
   });
 
-  it('is weaker side-on and nothing when looking away', () => {
+  it('is strong side-on and dimmer, but still there, with the back to it', () => {
     const ahead = flashStrength(world, [], eye, north, at(-5));
     const side = flashStrength(world, [], eye, north, at(0, 5));
     const behind = flashStrength(world, [], eye, north, at(5));
     expect(side).toBeCloseTo(ahead * BOMBS.flash.sideOn, 6);
-    expect(behind).toBe(0);
+    expect(behind).toBeCloseTo(ahead * BOMBS.flash.away, 6);
+    expect(behind).toBeGreaterThan(0);
+    expect(behind).toBeLessThan(side);
+    // Away from it, the whiteout is fainter and over sooner.
+    expect(flashOpacity(behind, 0)).toBeLessThan(1);
+    expect(flashOpacity(behind, 3)).toBeLessThan(flashOpacity(ahead, 3));
+    expect(flashOpacity(behind, 6)).toBe(0);
     const diag = flashStrength(world, [], eye, north, at(-5, 5));
     expect(diag).toBeGreaterThan(side);
     expect(diag).toBeLessThan(ahead);
@@ -309,12 +315,13 @@ describe('flash', () => {
     expect(flashStrength(wall, [], eye, north, floor)).toBe(0);
   });
 
-  it('holds white, then fades over 5 to 9 s at full strength', () => {
+  it('holds white about 5 s, then fades over 5 to 8 s at full strength', () => {
     expect(flashOpacity(1, 0)).toBe(1);
     expect(flashOpacity(1, BOMBS.flash.holdS)).toBe(1);
+    expect(BOMBS.flash.holdS).toBeGreaterThanOrEqual(4.5);
+    expect(BOMBS.flash.fadeS).toBeGreaterThanOrEqual(5);
+    expect(BOMBS.flash.fadeS).toBeLessThanOrEqual(8);
     const end = BOMBS.flash.holdS + BOMBS.flash.fadeS;
-    expect(end).toBeGreaterThanOrEqual(5);
-    expect(end).toBeLessThanOrEqual(9);
     expect(flashOpacity(1, end - 0.5)).toBeGreaterThan(0);
     expect(flashOpacity(1, end + 0.01)).toBe(0);
     expect(flashOpacity(0.3, 0.5)).toBeLessThan(flashOpacity(1, 0.5));

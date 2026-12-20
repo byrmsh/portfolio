@@ -21,8 +21,8 @@ import { BOMBS, TICK_HZ, type BombView, type Vec3 } from '@portfolio/arena-core'
 import type { Disposer } from '../explorer/scene/disposer';
 import { flashBody, grenadeBody, smokeBody } from './models/bombs';
 
-/** Sprites in one smoke cloud. */
-const PUFFS = 48;
+/** Sprites in one smoke cloud: smaller puffs, more of them, so a 20 m cloud reads as smoke, not a few blobs, and stays opaque. */
+const PUFFS = 96;
 /** Peak opacity of one puff; overlapping puffs make the cloud opaque. */
 const PUFF_OPACITY = 0.72;
 /** A cloud thinner than this no longer hides a name tag. */
@@ -184,9 +184,9 @@ export class BombsView {
         group.add(sprite);
         puffs.push({
           x: Math.cos(a) * d * Math.sqrt(1 - up * up),
-          y: up * d * 0.7 + 0.15,
+          y: up * d * 0.55 + 0.1,
           z: Math.sin(a) * d * Math.sqrt(1 - up * up),
-          s: 0.8 + r() * 0.6,
+          s: 0.5 + r() * 0.35,
           sprite,
         });
       }

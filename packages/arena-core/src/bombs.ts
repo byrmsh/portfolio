@@ -283,7 +283,7 @@ const lineScratch: number[] = [];
  * How hard a flash at `at` blinds a viewer at `eye` looking along unit `dir`: 0 to 1.
  * Nothing past BOMBS.flash.range or behind a wall or prop taller than the light (BOMBS.flash.lightHeights); full within
  * BOMBS.flash.near, falling linearly to 0 at the range; looking straight at it
- * counts fully, side-on BOMBS.flash.sideOn of that, and looking away nothing.
+ * counts fully, side-on BOMBS.flash.sideOn of that, and with the back to it BOMBS.flash.away.
  */
 export function flashStrength(
   world: CollisionWorld,
@@ -299,12 +299,9 @@ export function flashStrength(
   const dist = Math.hypot(dx, dy, dz);
   if (dist > F.range) return 0;
   const facing = dist < 1e-6 ? 1 : (dx * dir.x + dy * dir.y + dz * dir.z) / dist;
-  // -1 behind to 1 straight at it: 0 behind, sideOn at 90 degrees, 1 dead ahead.
+  // -1 behind to 1 straight at it: `away` with the back to it, sideOn at 90 degrees, 1 dead ahead.
   const angle =
-    facing >= 0
-      ? F.sideOn + (1 - F.sideOn) * facing
-      : Math.max(0, F.sideOn * (1 + facing / F.behind));
-  if (angle <= 0) return 0;
+    facing >= 0 ? F.sideOn + (1 - F.sideOn) * facing : F.away + (F.sideOn - F.away) * (1 + facing);
   const near = clamp(1 - (dist - F.near) / (F.range - F.near), 0, 1);
   if (near <= 0) return 0;
   // The burst lights the air above it, so a bomb behind a hedge, a low wall or a curb still

@@ -217,39 +217,39 @@ export const BOMBS = {
   bounceEventSpeed: 1.5,
   /** HL hand grenade: 100 damage, radius 2.5 × damage = 250 units. */
   grenade: {
-    // Ten times HL's 100 over twice its radius (owner's call): a kill well past arm's reach.
+    // Ten times HL's 100 over about eight times its radius (owner's call): a kill across a street.
     damage: 1000,
-    radius: 12.7,
-    /** The thrower takes this share of their own blast (design). */
+    radius: 20,
+    /** The thrower takes this share of their own blast, at most 50 standing on it (design). */
     selfFactor: 0.05,
     /** A prop in the blast gains this many m/s per point of damage, times 15 kg / its mass (design). */
     propPush: 0.08,
   },
   smoke: {
-    /** Ticks the cloud lasts after the pop (15 s). */
-    life: 900,
+    /** Ticks the cloud lasts after the pop (50 s). */
+    life: 1500,
     /** Full radius of the cloud (m). */
-    radius: 10,
+    radius: 20,
     /** Seconds it takes to billow to full size. */
-    growS: 2,
+    growS: 3,
     /** Seconds it thins out over at the end. */
-    fadeS: 2.5,
+    fadeS: 5,
   },
   flash: {
     /** No effect past this (m). */
-    range: 60,
+    range: 100,
     /** Full strength within this (m). */
-    near: 10,
+    near: 20,
     /** Strength seen side-on (90 degrees off the view). */
-    sideOn: 0.8,
-    /** How far past side-on (as a cosine) the strength reaches 0: 0.5 is 120 degrees off. */
-    behind: 0.9,
+    sideOn: 0.9,
+    /** Strength with the back to it, as a real flashbang still lights the whole room. */
+    away: 0.3,
     /** Heights above the bomb's top (m) the burst is seen from; any clear line blinds. */
     lightHeights: [0, 0.6, 1.2] as readonly number[],
     /** Seconds the screen stays fully white at full strength. */
-    holdS: 3,
+    holdS: 5,
     /** Fade seconds at full strength, and at the weakest. */
-    fadeS: 5,
+    fadeS: 7,
     fadeMinS: 2,
   },
 } as const;
