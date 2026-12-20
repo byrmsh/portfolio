@@ -3,70 +3,11 @@
 // layout, ?shot hides the scene picker for screenshots. window.__hud exposes
 // the instance for browser checks.
 
+import { DEFAULT_LOCALE, translations } from '../../../i18n/translations';
 import { ArenaHud, type ArenaLabels, type HudAction } from './index';
 
-const LABELS: ArenaLabels = {
-  signin_title: 'Sign in to play',
-  signin_body: 'The arena uses your GitHub login as your name. It reads your public profile only.',
-  signin_button: 'Sign in with GitHub',
-  enter: 'Enter the arena',
-  click_to_play: 'Click to play',
-  tap_to_play: 'Tap to play',
-  connecting: 'Connecting…',
-  region: 'Server: EU, Nuremberg',
-  paused: 'Paused',
-  resume: 'Resume',
-  settings: 'Settings',
-  leave: 'Leave arena',
-  sensitivity: 'Mouse sensitivity',
-  invert_y: 'Invert mouse Y',
-  fov: 'Field of view',
-  keyboard_look: 'Turn with arrow keys',
-  bob: 'View bob and shake',
-  volume: 'Volume',
-  mute: 'Mute',
-  health: 'Health',
-  armour: 'Armour',
-  low: 'Low',
-  hold: 'HOLD',
-  kg: '{n} kg',
-  pickup_health: '+{n} health',
-  pickup_armour: '+{n} armour',
-  fragged_by: 'You were fragged by {login}',
-  fragged_self: 'You fragged yourself',
-  respawning: 'Respawning…',
-  click_respawn: 'Click to respawn',
-  tap_respawn: 'Tap to respawn',
-  you_fragged: 'You fragged {login} with the {weapon}',
-  weapon_crowbar: 'crowbar',
-  weapon_grabber: 'gravity grabber',
-  weapon_prop: 'a flying prop',
-  weapon_fall: 'a fall',
-  scoreboard: 'Scoreboard',
-  players: '{n} / {max}',
-  col_player: 'Player',
-  col_frags: 'Frags',
-  col_deaths: 'Deaths',
-  col_ping: 'Ping',
-  quick_0: 'gg',
-  quick_1: 'nice one',
-  quick_2: 'oops',
-  quick_3: 'over here',
-  quick_4: 'π!',
-  err_offline: 'The arena is offline right now.',
-  err_full: 'The arena is full. Try again in a minute.',
-  err_too_new: 'GitHub accounts must be at least 30 days old to play.',
-  err_banned: 'This account cannot join the arena.',
-  err_admin_only: 'The arena is not open yet.',
-  err_updated: 'The arena was updated. Reload the page.',
-  err_updating: 'The arena is updating. Reconnecting…',
-  err_replaced: 'You are playing in another tab.',
-  err_idle: 'Disconnected for inactivity.',
-  err_lost: 'Connection lost.',
-  retry: 'Try again',
-  reload: 'Reload',
-  restarting: 'The server is restarting. Reconnecting…',
-};
+// The real strings, so the fixture cannot drift from what the page sends.
+const LABELS = translations[DEFAULT_LOCALE].arena as ArenaLabels;
 
 const XSS = '<img src=x onerror=alert(1)>';
 const ROWS = [

@@ -337,6 +337,9 @@ const enTranslations = {
   },
 };
 
+/** The arena chunks' strings, sent as JSON in <script data-arena-labels> by ExplorerFigure.astro. */
+export type ArenaLabels = typeof enTranslations.arena;
+
 export const translations: Record<SupportedLocale, TranslationDict> = {
   eng: enTranslations,
   dev: generateKeyDisplayTranslations(enTranslations),
