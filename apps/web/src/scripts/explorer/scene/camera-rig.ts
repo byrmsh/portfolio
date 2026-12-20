@@ -9,6 +9,7 @@ import {
   clampPitch,
   easeGlide,
   easeInOutCubic,
+  easeOutCubic,
   glideDuration,
   glidePush,
   lerp,
@@ -30,6 +31,17 @@ interface Glide {
   resolve: () => void;
 }
 
+/** Offsets from the eye pose that ease away to nothing (the arrival settle). */
+interface Settle {
+  dy: number;
+  dpitch: number;
+  dfov: number;
+  duration: number;
+  t: number;
+  /** The share of the offsets still applied. */
+  left: number;
+}
+
 interface Turn {
   yaw0: number;
   pitch0: number;
@@ -44,6 +56,7 @@ export class CameraRig {
   private velocity = { yaw: 0, pitch: 0 };
   private glide: Glide | null = null;
   private turn: Turn | null = null;
+  private settling: Settle | null = null;
   private readonly fovRange: [number, number];
 
   constructor(
@@ -94,8 +107,45 @@ export class CameraRig {
     this.glide = null;
     if (glide) this.pose.fov = glide.fov0;
     this.turn = null;
+    this.endSettle();
     this.stop();
     glide?.resolve();
+  }
+
+  /**
+   * Arriving in the street: the view starts a little above eye level and
+   * tipped down, and settles into the eye pose over about a second. Look and
+   * zoom input during it adds on top. Nothing under reduced motion.
+   */
+  settle() {
+    if (this.reducedMotion) return;
+    this.endSettle();
+    const s: Settle = { dy: 0.45, dpitch: -0.06, dfov: 4, duration: 1.3, t: 0, left: 1 };
+    this.pose.y += s.dy;
+    this.pose.pitch += s.dpitch;
+    this.pose.fov += s.dfov;
+    this.settling = s;
+  }
+
+  private stepSettle(dt: number) {
+    const s = this.settling;
+    if (!s) return;
+    s.t = Math.min(1, s.t + dt / s.duration);
+    const left = 1 - easeOutCubic(s.t);
+    const d = s.left - left;
+    s.left = left;
+    this.pose.y -= s.dy * d;
+    this.pose.pitch -= s.dpitch * d;
+    this.pose.fov -= s.dfov * d;
+    if (s.t >= 1) this.settling = null;
+  }
+
+  /** Removes what is left of the settle at once. */
+  private endSettle() {
+    const s = this.settling;
+    if (!s) return;
+    s.t = 1;
+    this.stepSettle(0);
   }
 
   zoom(factor: number) {
@@ -123,6 +173,7 @@ export class CameraRig {
     this.glide = null;
     if (previous) this.pose.fov = previous.fov0;
     previous?.resolve();
+    this.endSettle();
     this.stop();
     this.turn = null;
     const path = points.map((p) => new Vector3(p.x, EYE_HEIGHT_M, p.z));
@@ -176,6 +227,10 @@ export class CameraRig {
       this.pose.yaw = lerpAngle(tr.yaw0, tr.yaw1, k);
       this.pose.pitch = lerp(tr.pitch0, tr.pitch1, k);
       if (tr.t >= 1) this.turn = null;
+      moving = true;
+    }
+    if (this.settling) {
+      this.stepSettle(dt);
       moving = true;
     }
     const speed = Math.abs(this.velocity.yaw) + Math.abs(this.velocity.pitch);

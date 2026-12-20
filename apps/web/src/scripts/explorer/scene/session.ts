@@ -235,6 +235,9 @@ class Session {
     this.hud.setState('entering');
     await wait(this.reducedMotion ? 0 : VEIL_MS);
     if (this.isLeaving) return;
+    // The view settles into eye level as the street sharpens in.
+    this.rig.settle();
+    this.stage.invalidate();
     this.stage.canvas.classList.add('is-visible');
     await wait(this.reducedMotion ? REDUCED_REVEAL_MS : REVEAL_MS);
     // From here on an exit plays out by itself; opening just stops.
