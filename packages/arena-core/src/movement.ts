@@ -289,10 +289,13 @@ export function stepPlayer(
       (walk || (crouch && crouchTicks <= MOVE.longJumpWindow)) &&
       Math.hypot(b.vx, b.vy, b.vz) > MOVE.longJumpMinSpeed
     ) {
-      // Never slower than the speed carried in, so a long jump out of a gauss boost keeps it.
-      const ls = Math.max(MOVE.longJumpSpeed, hs);
-      b.vx = -Math.sin(cmd.yaw) * ls;
-      b.vz = -Math.cos(cmd.yaw) * ls;
+      // Carrying more than a long jump's speed (a gauss boost), it keeps that speed and its
+      // direction: a flyer looks back to shoot, and turning the speed to the view would throw
+      // them backwards. Slower, it is HL's long jump along the view.
+      if (hs < MOVE.longJumpSpeed) {
+        b.vx = -Math.sin(cmd.yaw) * MOVE.longJumpSpeed;
+        b.vz = -Math.cos(cmd.yaw) * MOVE.longJumpSpeed;
+      }
       b.vy = MOVE.longJumpUp;
       longJump = true;
     } else {

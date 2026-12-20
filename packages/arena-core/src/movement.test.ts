@@ -108,6 +108,15 @@ describe('jumping', () => {
     expect(hspeed(s.state)).toBeCloseTo(25, 6);
   });
 
+  it('keeps a gauss boost going its own way when the long jump looks back', () => {
+    for (const buttons of [Buttons.Jump | Buttons.Walk, Buttons.Jump | Buttons.Crouch]) {
+      const s = stepPlayer(standing({ vz: -25 }), cmd({ buttons, yaw: Math.PI }), world, []);
+      expect(s.longJump).toBe(true);
+      expect(s.state.vz).toBeCloseTo(-25, 6);
+      expect(Math.abs(s.state.vx)).toBeLessThan(1e-6);
+    }
+  });
+
   it('gains speed by strafe-jumping with a 3 degree per tick turn', () => {
     const start = run(standing(), cmd({ forward: 1 }), 30, world);
     const take = hspeed(start);
