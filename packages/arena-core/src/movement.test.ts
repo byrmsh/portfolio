@@ -391,7 +391,7 @@ describe('props and determinism', () => {
         health: 100,
         armour: 0,
         weapon: 1,
-        gauss: { phase: 0, charge: 0, readyIn: 0 },
+        gauss: { phase: 0, charge: 0, readyIn: 0, ammo: 100, regenIn: 0 },
         pushed: false,
         attackReadyTick: 0,
         bombs: { ammo: [3, 2, 2], hold: 0, pinned: 0 },

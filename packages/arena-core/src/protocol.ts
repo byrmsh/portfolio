@@ -751,7 +751,7 @@ function readEvent(r: Reader): GameEvent {
 /** Byte offsets inside an encoded snapshot. */
 export const SNAPSHOT_ACK_AT = 5;
 export const SNAPSHOT_SELF_AT = 8;
-export const SNAPSHOT_SELF_BYTES = 40;
+export const SNAPSHOT_SELF_BYTES = 44;
 
 function writeSelf(view: DataView, at: number, s: SelfState): void {
   const st = s.state;
@@ -780,6 +780,9 @@ function writeSelf(view: DataView, at: number, s: SelfState): void {
   view.setUint8(at + 37, u8c(b.ammo[1]));
   view.setUint8(at + 38, u8c(b.ammo[2]));
   view.setUint8(at + 39, (b.pinned & 3) | (Math.min(63, Math.max(0, b.hold)) << 2));
+  view.setUint8(at + 40, u8c(s.gauss.ammo));
+  view.setUint8(at + 41, u8c(s.gauss.regenIn));
+  // Bytes 42 and 43 are spare, keeping the block a whole number of u32s.
 }
 
 function readSelf(r: Reader): SelfState {
@@ -804,6 +807,9 @@ function readSelf(r: Reader): SelfState {
   const ammo: BombAmmo = [r.u8(), r.u8(), r.u8()];
   const pin = r.u8();
   if ((pin & 3) > 2) throw new ProtocolError('bad bomb kind');
+  const gaussAmmo = r.u8();
+  const regenIn = r.u8();
+  r.u16();
   return {
     state: {
       x,
@@ -824,7 +830,7 @@ function readSelf(r: Reader): SelfState {
     health,
     armour,
     weapon: weapon as WeaponSlot,
-    gauss: { phase: phase as 0 | 1 | 2, charge, readyIn },
+    gauss: { phase: phase as 0 | 1 | 2, charge, readyIn, ammo: gaussAmmo, regenIn },
     pushed: (flags & 32) !== 0,
     attackReadyTick,
     bombs: { ammo, hold: pin >> 2, pinned: (pin & 3) as BombKind },
