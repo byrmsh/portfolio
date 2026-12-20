@@ -160,6 +160,8 @@ export const NO_PUSH: DeathPush = { dir: { x: 0, y: 0, z: 0 }, speed: 0, up: 0, 
 
 /** How much of a 'shot' push each particle takes: the head and chest most, so the body tips over. */
 const SHOT_SHARE = [0.75, 1.15, 1.25, 1, 0.8, 0.7, 1, 0.8, 0.7, 0.55, 0.4, 0.3, 0.55, 0.4, 0.3];
+/** How much of a 'blast' push's sideways part each particle takes: the legs most, so the body tumbles rather than flying upright. */
+const BLAST_SHARE = [1, 0.8, 0.7, 0.85, 0.9, 0.95, 0.85, 0.9, 0.95, 1.1, 1.3, 1.45, 1.1, 1.3, 1.45];
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -297,13 +299,18 @@ export class Ragdoll {
       return;
     }
     for (let i = 0; i < PARTICLES; i++) {
-      const s = p.kind === 'shot' ? SHOT_SHARE[i] : 1;
-      this.addVelocity(
-        i,
-        p.dir.x * p.speed * s,
-        p.dir.y * p.speed * s + p.up * s,
-        p.dir.z * p.speed * s,
-      );
+      if (p.kind === 'shot') {
+        const s = SHOT_SHARE[i];
+        this.addVelocity(
+          i,
+          p.dir.x * p.speed * s,
+          (p.dir.y * p.speed + p.up) * s,
+          p.dir.z * p.speed * s,
+        );
+      } else {
+        const s = BLAST_SHARE[i];
+        this.addVelocity(i, p.dir.x * p.speed * s, p.dir.y * p.speed + p.up, p.dir.z * p.speed * s);
+      }
     }
     this.asleep = false;
   }
