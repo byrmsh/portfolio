@@ -8,7 +8,7 @@
 // data-arena-health, data-arena-armour and data-arena-weapon. Everything a
 // player or the server names (logins) is written with textContent.
 
-import type { KillWeapon, WeaponSlot } from '@portfolio/arena-core';
+import type { BombAmmo, BombKind, KillWeapon, WeaponSlot } from '@portfolio/arena-core';
 import {
   Cards,
   cardFor,
@@ -41,6 +41,8 @@ export class ArenaHud {
   private state: ArenaUiState = 'loading';
   private readonly vitals: Vitals;
   private readonly weapons: Weapons;
+  private readonly whiteout = document.createElement('div');
+  private readonly smog = document.createElement('div');
   private readonly cross: Crosshair;
   private readonly feed: KillFeed;
   private readonly board: Scoreboard;
@@ -144,8 +146,14 @@ export class ArenaHud {
     const tint = document.createElement('div');
     tint.className = 'arena-tint';
     tint.setAttribute('aria-hidden', 'true');
+    this.smog.className = 'arena-smog';
+    this.smog.setAttribute('aria-hidden', 'true');
+    this.whiteout.className = 'arena-whiteout';
+    this.whiteout.setAttribute('aria-hidden', 'true');
 
     root.append(
+      this.smog,
+      this.whiteout,
       tint,
       this.tags.el,
       this.cross.el,
@@ -273,9 +281,20 @@ export class ArenaHud {
     this.vitals.set(health, armour);
   }
 
-  setWeapon(slot: WeaponSlot, o: { charge: number; holdingKg: number | null }) {
+  setWeapon(
+    slot: WeaponSlot,
+    o: { charge: number; holdingKg: number | null; bomb?: { kind: BombKind; ammo: BombAmmo } },
+  ) {
     this.weapons.set(slot, o);
     this.root.dataset.arenaWeapon = String(slot);
+  }
+
+  /** The flash's whiteout and the smoke the camera stands in, each 0 to 1 opacity. */
+  screen(flash: number, smoke: number) {
+    const f = flash.toFixed(3);
+    const s = smoke.toFixed(3);
+    if (this.whiteout.style.opacity !== f) this.whiteout.style.opacity = f;
+    if (this.smog.style.opacity !== s) this.smog.style.opacity = s;
   }
 
   crosshair(kind: CrosshairKind, t?: number) {

@@ -4,9 +4,11 @@
 // (`viewmodelCamera`); everything here is placed in that camera's space.
 // Animations: an idle sway and a walk bob (both off when the bob setting is
 // off), lowering and raising on a weapon switch, the crowbar swing, the
-// gauss gun's kick on a shot (harder for a charged one), and its coil drum
-// spinning up and its core heating while it charges, and the shotgun's kick
-// and its pump, the left hand racking the fore-end back and forth.
+// gauss gun's kick on a shot (harder for a charged one), its coil drum
+// spinning up and its core heating while it charges, the shotgun's kick and
+// its pump, the left hand racking the fore-end back and forth, and for the bombs the
+// arm drawing back while the pin is out, the throw (or an underhand lob), and
+// the next bomb coming up into the empty hand.
 
 import {
   BoxGeometry,
@@ -24,7 +26,8 @@ import {
   type Scene,
   Vector2,
 } from 'three';
-import { SHOTGUN, TICK_HZ, type WeaponSlot } from '@portfolio/arena-core';
+import { SHOTGUN, TICK_HZ, type BombKind, type WeaponSlot } from '@portfolio/arena-core';
+import { flashBody, grenadeBody, smokeBody } from './models/bombs';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
 import {
@@ -50,6 +53,11 @@ export const VIEW_ANIM = {
   recoil: 0.28,
   /** The shotgun's pump: the fore-end back, then forward. */
   pump: 0.3,
+  /** The throwing arm's swing forward, and the empty hand before the next bomb comes up. */
+  toss: 0.22,
+  empty: 0.35,
+  /** Seconds the arm takes to draw fully back with the pin out. */
+  draw: 0.4,
 } as const;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -77,8 +85,8 @@ const LAYOUT = {
  * 640 px breakpoint.
  */
 const PANEL = {
-  wide: { w: 358, h: 74, right: 18, bottom: 18 },
-  narrow: { w: 236, h: 56, right: 10, bottom: 12 },
+  wide: { w: 440, h: 74, right: 18, bottom: 18 },
+  narrow: { w: 294, h: 56, right: 10, bottom: 12 },
 } as const;
 /** The glove's reach right of the grip, as a share of the screen height per unit of scale. */
 const GLOVE_REACH = 0.1;
@@ -115,7 +123,7 @@ interface Rest {
 }
 
 /** Where each hand rests, per weapon, in camera space. */
-const HANDS: Record<WeaponSlot, { right: Rest; left: Rest | null }> = {
+const HANDS: Partial<Record<WeaponSlot, { right: Rest; left: Rest | null }>> = {
   1: { right: { x: 0.3, y: -0.29, z: -0.6, rx: 0.15, ry: 0.25, rz: 0.3 }, left: null },
   2: {
     right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
@@ -125,9 +133,9 @@ const HANDS: Record<WeaponSlot, { right: Rest; left: Rest | null }> = {
     right: { x: 0.26, y: -0.31, z: -0.64, rx: 0.12, ry: 0.42, rz: 0.08 },
     left: { x: 0.04, y: -0.33, z: -0.9, rx: 0.4, ry: -0.75, rz: -0.4 },
   },
-  // Slot 4 is not selectable yet: the crowbar's rest stands in.
-  4: { right: { x: 0.3, y: -0.29, z: -0.6, rx: 0.15, ry: 0.25, rz: 0.3 }, left: null },
+  4: { right: { x: 0.28, y: -0.27, z: -0.58, rx: 0.25, ry: 0.2, rz: 0.15 }, left: null },
 };
+const hands = (slot: WeaponSlot) => HANDS[slot] ?? HANDS[1]!;
 
 export class Viewmodel {
   /** The whole view model; L1 may hide it (death, pause). */
@@ -140,6 +148,14 @@ export class Viewmodel {
   private readonly crowbar: Mesh;
   private readonly gun = new Group();
   private readonly shotgun: Mesh;
+  /** One bomb mesh per kind, held in the fist. */
+  private readonly bombs: Mesh[] = [];
+  private bombKind: BombKind = 0;
+  private bombHeld = true;
+  private pinned = false;
+  private drawK = 0;
+  private tossT = Infinity;
+  private lob = false;
   private readonly vanes: InstancedMesh;
   private readonly coreMaterial: MeshBasicMaterial;
   private readonly hemi: HemisphereLight;
@@ -214,6 +230,16 @@ export class Viewmodel {
     this.shotgun = mesh(shotgunBody(), flat);
     this.shotgun.position.set(0, -0.01, 0);
     this.right.add(this.shotgun);
+    for (const g of [grenadeBody(), smokeBody(), flashBody()]) {
+      const m = mesh(g, flat);
+      // Real size is 7 to 12 cm; the fist is drawn a little large, so the bomb is too.
+      m.scale.setScalar(1.15);
+      m.position.set(0, 0.04, -0.03);
+      m.rotation.set(0.2, 0, 0);
+      m.visible = false;
+      this.bombs.push(m);
+      this.right.add(m);
+    }
 
     this.sway.add(this.right, this.left);
     this.place.add(this.sway);
@@ -235,6 +261,20 @@ export class Viewmodel {
     this.pending = slot;
     // Lower from wherever the current raise has got to.
     this.switchT = 0;
+  }
+
+  /** Slot 4: the selected kind, whether any of it is left, and whether its pin is out. */
+  bomb(kind: BombKind, held: boolean, pinned: boolean): void {
+    this.bombKind = kind;
+    this.bombHeld = held;
+    this.pinned = pinned;
+  }
+
+  /** The arm throws (or lobs underhand); the hand stays empty a moment. */
+  toss(lob: boolean): void {
+    this.tossT = 0;
+    this.lob = lob;
+    this.pinned = false;
   }
 
   swing(): void {
@@ -281,6 +321,8 @@ export class Viewmodel {
         this.pumpT = 0;
       }
     }
+    this.tossT += dt;
+    this.drawK = clamp(this.drawK + (this.pinned ? dt / VIEW_ANIM.draw : -dt * 8), 0, 1);
     this.hold += (this.holdTarget - this.hold) * Math.min(1, dt * 12);
     this.spin = (this.spin + dt * VANE_SPIN * this.hold) % (Math.PI * 2);
 
@@ -310,13 +352,14 @@ export class Viewmodel {
     );
     this.sway.rotation.set(-drop * 0.5, 0, Math.sin(this.phase) * 0.01 * this.bobAmp);
 
-    const r = HANDS[this.weapon].right;
+    const r = hands(this.weapon).right;
     this.right.position.set(r.x, r.y, r.z);
     this.right.rotation.set(r.rx, r.ry, r.rz);
     if (this.weapon === 1) this.animateSwing();
     else if (this.weapon === 3) this.animateShotgun();
+    else if (this.weapon === 4) this.animateBomb();
     else this.animateGun();
-    const l = HANDS[this.weapon].left;
+    const l = hands(this.weapon).left;
     if (l) {
       this.left.position.set(l.x, l.y, l.z);
       this.left.rotation.set(l.rx, l.ry, l.rz);
@@ -356,7 +399,34 @@ export class Viewmodel {
     this.shotgun.visible = slot === 3;
     this.pumpIn = Infinity;
     this.pumpT = Infinity;
-    this.left.visible = HANDS[slot].left !== null;
+    this.left.visible = hands(slot).left !== null;
+    if (slot !== 4) for (const m of this.bombs) m.visible = false;
+  }
+
+  private animateBomb() {
+    const { toss, empty } = VIEW_ANIM;
+    const t = this.tossT;
+    // Out of the hand from the release until the next one comes up.
+    const gone = t < toss + empty;
+    this.bombs.forEach((m, i) => (m.visible = i === this.bombKind && this.bombHeld && !gone));
+    const d = smooth(this.drawK);
+    // Pin out: the arm draws back and up, ready to throw.
+    this.right.position.x += d * 0.04;
+    this.right.position.y += d * 0.08;
+    this.right.position.z += d * 0.12;
+    this.right.rotation.x -= d * 0.7;
+    if (t < toss) {
+      // The throw: forward and down from the drawn-back pose (low and up for a lob).
+      const k = Math.sin((t / toss) * Math.PI);
+      const s = this.lob ? -1 : 1;
+      this.right.position.z -= k * 0.22;
+      this.right.position.y += s * k * 0.04 - (this.lob ? 0.08 * k : 0);
+      this.right.rotation.x += s * k * 0.9;
+    } else if (gone) {
+      // The empty hand drops, then the next bomb rises with it.
+      const k = clamp((t - toss) / empty, 0, 1);
+      this.right.position.y -= (1 - smooth(k)) * 0.18;
+    }
   }
 
   private animateSwing() {

@@ -24,6 +24,7 @@ const ICON: Record<KillWeapon, KillIconKind> = {
   prop: 'crate',
   gauss: 'gauss',
   shotgun: 'shotgun',
+  grenade: 'grenade',
   fall: 'fall',
   world: 'skull',
 };

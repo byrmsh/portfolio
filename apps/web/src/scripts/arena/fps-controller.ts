@@ -49,8 +49,14 @@ export interface FpsOptions {
   onWeapon(slot: WeaponSlot | 0): void;
 }
 
-/** Weapon keys: slots 1 to 3 (slot 4 has no weapon yet), and Q for the next one. */
-const WEAPON_KEYS: Record<string, WeaponSlot | 0> = { Digit1: 1, Digit2: 2, Digit3: 3, KeyQ: 0 };
+/** Weapon keys: slots 1 to 4 (4 again cycles the bomb kind), and Q for the next weapon. */
+const WEAPON_KEYS: Record<string, WeaponSlot | 0> = {
+  Digit1: 1,
+  Digit2: 2,
+  Digit3: 3,
+  Digit4: 4,
+  KeyQ: 0,
+};
 
 const KEYS: Record<string, string> = {
   KeyW: 'f',

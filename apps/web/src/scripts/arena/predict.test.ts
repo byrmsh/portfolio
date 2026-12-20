@@ -35,6 +35,7 @@ const self = (state: PlayerState, synth = false): SelfState => ({
   gauss: GAUSS_IDLE,
   pushed: false,
   attackReadyTick: 0,
+  bombs: { ammo: [3, 2, 2], hold: 0, pinned: 0 },
 });
 
 function rng(seed: number) {

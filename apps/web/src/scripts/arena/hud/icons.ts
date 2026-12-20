@@ -46,6 +46,45 @@ export function shotgunIcon(w = 48, h = 24): string {
   );
 }
 
+/** The frag grenade: an egg body with a rib, the fuze on top and the spoon down the right. 24 by 24. */
+export function grenadeIcon(size = 24): string {
+  return svg(
+    '0 0 24 24',
+    size,
+    size,
+    '<ellipse cx="11" cy="14.5" rx="6.5" ry="7.5" fill="currentColor"/>' +
+      '<path d="M5 14.5h12" stroke="var(--arena-icon-ink, #fff)" stroke-width="1.4" opacity=".55"/>' +
+      '<rect x="8.5" y="3.5" width="5" height="4" rx="1" fill="currentColor"/>' +
+      '<path d="M13.5 5h3.5l1.5 2.5v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="6" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+  );
+}
+
+/** The smoke canister: a banded cylinder with a puff above it. 24 by 24. */
+export function smokeIcon(size = 24): string {
+  return svg(
+    '0 0 24 24',
+    size,
+    size,
+    '<rect x="6.5" y="9" width="9" height="13" rx="1.6" fill="currentColor"/>' +
+      '<path d="M6.5 14h9" stroke="var(--arena-icon-ink, #fff)" stroke-width="1.6" opacity=".6"/>' +
+      '<rect x="9" y="6.5" width="4" height="2.5" rx=".8" fill="currentColor"/>' +
+      '<path d="M13 5.5c1.2-2.4 4.2-2.6 5.4-.6 1.8-.2 2.8 1.6 1.8 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  );
+}
+
+/** The flash grenade: a slim canister with rays. 24 by 24. */
+export function flashIcon(size = 24): string {
+  return svg(
+    '0 0 24 24',
+    size,
+    size,
+    '<rect x="9" y="9" width="6.5" height="13" rx="1.4" fill="currentColor"/>' +
+      '<path d="M9 13.5h6.5M9 17h6.5" stroke="var(--arena-icon-ink, #fff)" stroke-width="1.2" opacity=".6"/>' +
+      '<path d="M12.25 2.5v3.5M5.5 4.5l2.3 2.6M19 4.5l-2.3 2.6M3.5 10h2.6M18.4 10H21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  );
+}
+
 /** A crate, for kills by a flying prop. 24 by 24. */
 export function crateIcon(size = 24): string {
   return svg(
@@ -139,7 +178,7 @@ export function githubIcon(size = 18): string {
   );
 }
 
-export type KillIconKind = 'crowbar' | 'gauss' | 'shotgun' | 'crate' | 'fall' | 'skull';
+export type KillIconKind = 'crowbar' | 'gauss' | 'shotgun' | 'grenade' | 'crate' | 'fall' | 'skull';
 
 export function killIcon(kind: KillIconKind): string {
   switch (kind) {
@@ -149,6 +188,8 @@ export function killIcon(kind: KillIconKind): string {
       return gaussIcon(36, 18);
     case 'shotgun':
       return shotgunIcon(36, 18);
+    case 'grenade':
+      return grenadeIcon(18);
     case 'crate':
       return crateIcon(18);
     case 'fall':

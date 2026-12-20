@@ -3,7 +3,7 @@
 // tick, sampled at the render tick with a blend, or extrapolated for at most
 // 100 ms past the newest sample. A teleport (a respawn) is never blended.
 
-import type { PlayerView, PropView, SnapshotMsg } from '@portfolio/arena-core';
+import type { BombView, PlayerView, PropView, SnapshotMsg } from '@portfolio/arena-core';
 import {
   bracket,
   lerp,
@@ -38,6 +38,8 @@ const far = (a: { x: number; y: number; z: number }, b: { x: number; y: number; 
 export class SnapshotBuffer {
   private readonly players = new Map<number, Track<PlayerView>>();
   private readonly props = new Map<number, Track<PropView>>();
+  /** Bombs by id; one missing from the newest snapshot has popped (or its smoke has cleared). */
+  private readonly bombs = new Map<number, Track<BombView>>();
   /** Ids in the newest snapshot; a player missing from it has left. */
   private present = new Set<number>();
   private newest = -1;
@@ -50,6 +52,7 @@ export class SnapshotBuffer {
   reset(): void {
     this.players.clear();
     this.props.clear();
+    this.bombs.clear();
     this.present = new Set();
     this.newest = -1;
   }
@@ -66,15 +69,45 @@ export class SnapshotBuffer {
     for (const id of this.players.keys()) if (!this.present.has(id)) this.players.delete(id);
     // A prop missing from a snapshot is asleep where its last sample left it.
     for (const p of m.props) push(this.props, p.id, m.tick, p);
+    const live = new Set<number>();
+    for (const b of m.bombs) {
+      live.add(b.id);
+      const t = this.bombs.get(b.id);
+      // A reused id (another kind, or a fresh throw) starts a new track.
+      if (t && t.views[t.views.length - 1].kind !== b.kind) this.bombs.delete(b.id);
+      push(this.bombs, b.id, m.tick, b);
+    }
+    for (const id of this.bombs.keys()) if (!live.has(id)) this.bombs.delete(id);
   }
 
   get newestTick(): number {
     return this.newest;
   }
 
-  sample(renderTick: number, out: { players: PlayerView[]; props: PropView[] }): void {
+  sample(
+    renderTick: number,
+    out: { players: PlayerView[]; props: PropView[]; bombs?: BombView[] },
+  ): void {
     out.players.length = 0;
     out.props.length = 0;
+    if (out.bombs) {
+      out.bombs.length = 0;
+      for (const t of this.bombs.values()) {
+        const b = bracket(t.ticks, renderTick);
+        // A bomb newer than the render tick is drawn at its first sample.
+        const a = t.views[Math.max(0, b.i)];
+        if (b.i < 0 || b.j < 0) out.bombs.push(a);
+        else {
+          const c = t.views[b.j];
+          out.bombs.push({
+            ...c,
+            x: lerp(a.x, c.x, b.t),
+            y: lerp(a.y, c.y, b.t),
+            z: lerp(a.z, c.z, b.t),
+          });
+        }
+      }
+    }
     for (const [id, t] of this.players) {
       if (!this.present.has(id)) continue;
       const v = this.samplePlayer(t, renderTick);

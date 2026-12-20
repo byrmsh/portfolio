@@ -1,11 +1,20 @@
-// Bottom right: the weapon slots (1 crowbar, 2 gauss gun, 3 shotgun; the active
-// one lit) and the readout beside them. None uses ammo, so the crowbar and the
-// shotgun read ∞;
-// the gauss gun reads a charge ring, full when ready, that empties as a charge
-// starts and fills to a full charge.
+// Bottom right: the weapon slots (1 crowbar, 2 gauss gun, 3 shotgun, 4 bombs;
+// the active one lit) and the readout beside them. The first three use no
+// ammo, so the crowbar and the shotgun read ∞; the gauss gun reads a charge ring, full when
+// ready, that empties as a charge starts and fills to a full charge. Slot 4
+// shows the selected bomb kind's icon, and its readout the kind and how many
+// are left.
 
-import type { WeaponSlot } from '@portfolio/arena-core';
-import { crowbarIcon, gaussIcon, iconEl, shotgunIcon } from './icons';
+import type { BombAmmo, BombKind, WeaponSlot } from '@portfolio/arena-core';
+import {
+  crowbarIcon,
+  flashIcon,
+  gaussIcon,
+  grenadeIcon,
+  iconEl,
+  shotgunIcon,
+  smokeIcon,
+} from './icons';
 import { format, type ArenaLabels } from './labels';
 
 const RING_R = 19;
@@ -15,6 +24,11 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export class Weapons {
   readonly el: HTMLDivElement;
   private readonly slots: Partial<Record<WeaponSlot, HTMLDivElement>>;
+  private readonly bombIcons: SVGSVGElement[];
+  private readonly bombText: HTMLSpanElement;
+  private readonly bombCount: HTMLSpanElement;
+  private readonly bombName: HTMLSpanElement;
+  private bombKey = '';
   private readonly infinity: HTMLSpanElement;
   private readonly ring: HTMLDivElement;
   private readonly holdText: HTMLSpanElement;
@@ -33,7 +47,16 @@ export class Weapons {
       1: this.slot(1, crowbarIcon(52, 26), labels.weapon_crowbar),
       2: this.slot(2, gaussIcon(52, 26), labels.weapon_gauss),
       3: this.slot(3, shotgunIcon(52, 26), labels.weapon_shotgun),
+      4: this.slot(4, grenadeIcon(26), labels.weapon_bombs),
     };
+    // Slot 4 holds one icon per kind; only the selected one shows.
+    const four = this.slots[4]!;
+    four.querySelector('svg')?.remove();
+    this.bombIcons = [grenadeIcon(26), smokeIcon(26), flashIcon(26)].map((m) => {
+      const el = iconEl(m);
+      four.append(el);
+      return el;
+    });
     for (const el of Object.values(this.slots)) strip.append(el);
 
     const readout = document.createElement('div');
@@ -74,7 +97,15 @@ export class Weapons {
     this.kg.className = 'arena-charge__kg';
     this.holdText.append(this.hold, this.kg);
 
-    readout.append(this.infinity, this.ring, this.holdText);
+    this.bombText = document.createElement('span');
+    this.bombText.className = 'arena-bombs';
+    this.bombCount = document.createElement('span');
+    this.bombCount.className = 'arena-num arena-bombs__count';
+    this.bombName = document.createElement('span');
+    this.bombName.className = 'arena-bombs__kind';
+    this.bombText.append(this.bombCount, this.bombName);
+
+    readout.append(this.infinity, this.ring, this.holdText, this.bombText);
     const sep = document.createElement('span');
     sep.className = 'arena-vitals__sep';
     this.el.append(strip, sep, readout);
@@ -92,9 +123,13 @@ export class Weapons {
     return el;
   }
 
-  set(slot: WeaponSlot, o: { charge: number; holdingKg: number | null }) {
+  set(
+    slot: WeaponSlot,
+    o: { charge: number; holdingKg: number | null; bomb?: { kind: BombKind; ammo: BombAmmo } },
+  ) {
     for (const [n, el] of Object.entries(this.slots))
-      el.classList.toggle('is-active', Number(n) === slot);
+      el.classList.toggle('is-active', slot === Number(n));
+    if (o.bomb) this.setBomb(o.bomb.kind, o.bomb.ammo);
     this.el.dataset.weapon = String(slot);
     const charge = Math.min(1, Math.max(0, o.charge));
     this.ringArc.setAttribute('stroke-dashoffset', (RING_C * (1 - charge)).toFixed(2));
@@ -103,5 +138,18 @@ export class Weapons {
     this.ring.classList.toggle('is-holding', holding);
     this.holdText.hidden = !holding || slot !== 2;
     this.kg.textContent = holding ? format(this.labels.kg, { n: Math.round(o.holdingKg!) }) : '';
+  }
+
+  private setBomb(kind: BombKind, ammo: BombAmmo) {
+    const key = `${kind}:${ammo.join(',')}`;
+    if (key === this.bombKey) return;
+    this.bombKey = key;
+    this.bombIcons.forEach((el, i) => el.classList.toggle('is-hidden', i !== kind));
+    this.slots[4]!.classList.toggle('is-empty', ammo[0] + ammo[1] + ammo[2] === 0);
+    this.bombText.classList.toggle('is-empty', ammo[kind] === 0);
+    this.bombCount.textContent = String(ammo[kind]);
+    const names = [this.labels.bomb_grenade, this.labels.bomb_smoke, this.labels.bomb_flash];
+    this.bombName.textContent = names[kind];
+    this.slots[4]!.title = `${this.labels.weapon_bombs}: ${names[kind]}`;
   }
 }

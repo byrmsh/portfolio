@@ -1,4 +1,4 @@
-import type { PlayerView, SnapshotMsg } from '@portfolio/arena-core';
+import type { BombView, PlayerView, SnapshotMsg } from '@portfolio/arena-core';
 import { describe, expect, it } from 'vitest';
 import { SnapshotBuffer } from './interp';
 
@@ -18,7 +18,7 @@ const view = (id: number, x: number, o: Partial<PlayerView> = {}): PlayerView =>
   ...o,
 });
 
-const snap = (tick: number, players: PlayerView[]): SnapshotMsg =>
+const snap = (tick: number, players: PlayerView[], bombs: BombView[] = []): SnapshotMsg =>
   ({
     type: 'snapshot',
     tick,
@@ -27,12 +27,37 @@ const snap = (tick: number, players: PlayerView[]): SnapshotMsg =>
     pickups: 0,
     players,
     props: [],
+    bombs,
     events: [],
   }) as unknown as SnapshotMsg;
+
+const bomb = (id: number, x: number, o: Partial<BombView> = {}): BombView => ({
+  id,
+  kind: 0,
+  smoking: false,
+  x,
+  y: 1,
+  z: 0,
+  age: 0,
+  ...o,
+});
 
 const out = () => ({ players: [] as PlayerView[], props: [] });
 
 describe('SnapshotBuffer', () => {
+  it('interpolates bombs and drops one that popped', () => {
+    const b = new SnapshotBuffer();
+    b.push(snap(10, [], [bomb(7, 0), bomb(8, 5, { kind: 1, smoking: true, age: 40 })]));
+    b.push(snap(11, [], [bomb(7, 1), bomb(8, 5, { kind: 1, smoking: true, age: 44 })]));
+    const o = { ...out(), bombs: [] as BombView[] };
+    b.sample(10.5, o);
+    expect(o.bombs.find((v) => v.id === 7)?.x).toBeCloseTo(0.5);
+    expect(o.bombs.find((v) => v.id === 8)).toMatchObject({ smoking: true, x: 5 });
+    b.push(snap(12, [], [bomb(8, 5, { kind: 1, smoking: true, age: 48 })]));
+    b.sample(11.5, o);
+    expect(o.bombs.map((v) => v.id)).toEqual([8]);
+  });
+
   it('samples between ticks', () => {
     const b = new SnapshotBuffer();
     b.push(snap(10, [view(1, 0)]));

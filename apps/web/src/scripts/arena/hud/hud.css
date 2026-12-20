@@ -587,6 +587,62 @@ html[data-theme='dark'] .arena-hud {
 }
 
 /* A hit: a short red edge vignette. */
+.arena-whiteout,
+.arena-smog {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* A flash's whiteout: driven per frame from the flash strength, above the world, under the HUD. */
+.arena-whiteout {
+  background: #fff;
+}
+
+/* Standing inside a smoke cloud. */
+.arena-smog {
+  background: radial-gradient(ellipse at center, rgba(156, 163, 175, 0.9) 0%, #9ca3af 70%);
+}
+
+.arena-slot svg.is-hidden {
+  display: none;
+}
+
+.arena-slot.is-empty {
+  opacity: 0.35;
+}
+
+.arena-bombs {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  gap: 3px;
+}
+
+.arena-bombs.is-empty {
+  opacity: 0.45;
+}
+
+.arena-bombs__count {
+  font-size: calc(var(--arena-num) * 0.95);
+}
+
+.arena-bombs__kind {
+  font: 600 11px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.arena-weapons[data-weapon='4'] .arena-bombs {
+  display: flex;
+}
+
+.arena-weapons[data-weapon='4'] :is(.arena-weapons__inf, .arena-charge, .arena-charge__text) {
+  display: none;
+}
+
 .arena-tint {
   position: absolute;
   inset: 0;

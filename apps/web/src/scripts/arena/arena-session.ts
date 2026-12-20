@@ -6,7 +6,12 @@
 
 import {
   buildCollisionWorld,
+  BOMBS,
   Close,
+  flashOpacity,
+  flashStrength,
+  nextKind,
+  selectSlot,
   mapHash,
   Buttons,
   CROWBAR,
@@ -27,6 +32,9 @@ import {
   traceShotgun,
   type Aabb,
   type ArenaMap,
+  type BombAmmo,
+  type BombKind,
+  type BombView,
   type CollisionWorld,
   type PlayerView,
   type PropView,
@@ -61,6 +69,8 @@ import { SnapshotBuffer } from './interp';
 import { Sfx, type SfxName } from './audio';
 import { Avatars } from './avatars';
 import { Beams } from './beams';
+import { BombsView } from './bombs-view';
+import { Explosions } from './explosions';
 import { Effects } from './effects';
 import { PickupsView } from './pickups-view';
 import { PropsView } from './props-view';
@@ -80,7 +90,7 @@ const PICKUP_SOUND: Record<PickupKind, SfxName> = {
   power: 'pickupPower',
 };
 /** The wheel and Q step through the slots that hold a weapon. */
-const NEXT_WEAPON: Record<WeaponSlot, WeaponSlot> = { 1: 2, 2: 3, 3: 1, 4: 1 };
+const NEXT_WEAPON: Record<WeaponSlot, WeaponSlot> = { 1: 2, 2: 3, 3: 4, 4: 1 };
 const MAX_CATCHUP = 3;
 /** Name tags show for players this close (m). */
 const TAG_RANGE = 30;
@@ -139,7 +149,23 @@ export class ArenaSession {
   private protectedShown: boolean | null = null;
   private death: { by: string | null; weapon: KillWeapon } | null = null;
   private readonly buffer = new SnapshotBuffer();
-  private readonly sampled = { players: [] as PlayerView[], props: [] as PropView[] };
+  private readonly sampled = {
+    players: [] as PlayerView[],
+    props: [] as PropView[],
+    bombs: [] as BombView[],
+  };
+  private bombsView!: BombsView;
+  private explosions!: Explosions;
+  /** The bomb kind slot 4 throws; pressing 4 again cycles it. */
+  private bombKind: BombKind = 0;
+  /** Bombs carried, from the newest snapshot. */
+  private ammo: BombAmmo = BOMBS.ammo;
+  /** Local bomb hand, for the view model and the pin sound: the pin is out, and the next throw may come at (ms). */
+  private pinOut = false;
+  private throwReadyAt = 0;
+  private prevButtons = 0;
+  /** The last flash that reached us: its strength and when (performance.now ms). */
+  private flash = { strength: 0, at: 0 };
   private net: Net | null = null;
   private status: ArenaStatus | null = null;
   private you = -1;
@@ -233,6 +259,8 @@ export class ArenaSession {
     this.pickupsView = new PickupsView(scene, townDisposer, this.map, this.reducedMotion);
     this.effects = new Effects(scene, townDisposer);
     this.beams = new Beams(scene, townDisposer);
+    this.bombsView = new BombsView(scene, townDisposer);
+    this.explosions = new Explosions(scene, townDisposer);
     // The view model draws over the town after a depth clear, with its own near camera.
     const overlay = new Scene();
     const vmCamera = viewmodelCamera(this.stage.camera.aspect);
@@ -264,7 +292,14 @@ export class ArenaSession {
       signal,
       onPause: () => this.onUnlock(),
       onWeapon: (slot) => {
-        this.weapon = slot === 0 ? NEXT_WEAPON[this.weapon] : slot;
+        const next = selectSlot(
+          { weapon: this.weapon, kind: this.bombKind },
+          slot === 0 ? NEXT_WEAPON[this.weapon] : slot,
+          this.ammo,
+        );
+        // A kind change mid-pin waits for the throw: the server keeps the pinned kind.
+        if (!this.pinOut) this.bombKind = next.kind;
+        this.weapon = next.weapon;
         this.viewmodel.setWeapon(this.weapon);
         this.weaponHudUpdate();
       },
@@ -592,7 +627,9 @@ export class ArenaSession {
       forward: s.forward,
       side: s.side,
       weapon: this.weapon,
+      bomb: this.bombKind,
     });
+    this.bombHand(s.buttons, now);
     const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
     const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
     if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
@@ -607,6 +644,37 @@ export class ArenaSession {
     }
     this.weaponHudUpdate();
     if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
+  }
+
+  /** Our own bomb hand, ahead of the server for the view model and the sounds: the pin on a Fire press, the throw on its release, a lob on an Alt press. */
+  private bombHand(buttons: number, now: number) {
+    const prev = this.prevButtons;
+    this.prevButtons = buttons;
+    const live = this.alive && this.weapon === 4 && !(buttons & Buttons.Paused);
+    if (!live) {
+      this.pinOut = false;
+      return;
+    }
+    const fire = (buttons & Buttons.Fire) !== 0;
+    const has = this.ammo[this.bombKind] > 0;
+    if (this.pinOut) {
+      if (!fire) {
+        this.pinOut = false;
+        this.throwReadyAt = now + BOMBS.refire * TICK_MS;
+        this.viewmodel.toss(false);
+        this.sfx?.bombThrow();
+      }
+      return;
+    }
+    if (!has || now < this.throwReadyAt) return;
+    if (buttons & Buttons.Alt && !(prev & Buttons.Alt)) {
+      this.throwReadyAt = now + BOMBS.refire * TICK_MS;
+      this.viewmodel.toss(true);
+      this.sfx?.bombThrow();
+    } else if (fire) {
+      this.pinOut = true;
+      this.sfx?.bombPin();
+    }
   }
 
   /** A predicted gauss shot of our own: the kick, and the beam traced from the eye through the world and props. */
@@ -800,6 +868,10 @@ export class ArenaSession {
     this.playPumps(now);
     this.effects.frame(dt);
     this.beams.frame(dt);
+    this.explosions.frame(dt);
+    if (this.latest && this.net) this.bombsView.sync(this.sampled.bombs, now);
+    const flash = this.alive ? flashOpacity(this.flash.strength, (now - this.flash.at) / 1000) : 0;
+    this.hud.screen(flash, this.bombsView.smokeAt(this.stage.camera.position));
     this.town.env.update(dt, this.stage.camera);
     if (this.sfx) {
       const cam = this.stage.camera.position;
@@ -833,6 +905,11 @@ export class ArenaSession {
       if (this.ui === 'playing' || this.ui === 'dead') this.setUi(self.alive ? 'playing' : 'dead');
     }
     this.hud.setVitals(self.health, self.armour);
+    this.ammo = self.bombs.ammo;
+    // The last of a kind thrown: on to a kind that is left.
+    if (this.ammo[this.bombKind] === 0 && !this.pinOut && self.bombs.hold === 0)
+      this.bombKind = nextKind(this.bombKind, this.ammo);
+    if (!self.alive) this.pinOut = false;
     if (self.protected !== this.protectedShown) {
       this.protectedShown = self.protected;
       this.hud.crosshair(self.protected ? 'protected' : 'idle');
@@ -846,12 +923,17 @@ export class ArenaSession {
     const charging = this.weapon === 2 && g !== null && g.phase !== 0;
     const share = charging ? Math.min(1, g.charge / GAUSS.chargeFull) : 0;
     this.viewmodel.charge(share);
+    this.viewmodel.bomb(this.bombKind, this.ammo[this.bombKind] > 0, this.pinOut);
     this.gaussSpin(charging ? g.charge : null);
     const charge = charging ? share : 1;
-    const key = `${this.weapon}:${charge.toFixed(2)}`;
+    const key = `${this.weapon}:${charge.toFixed(2)}:${this.bombKind}:${this.ammo.join(',')}`;
     if (key === this.weaponHud) return;
     this.weaponHud = key;
-    this.hud.setWeapon(this.weapon, { charge, holdingKg: null });
+    this.hud.setWeapon(this.weapon, {
+      charge,
+      holdingKg: null,
+      bomb: { kind: this.bombKind, ammo: this.ammo },
+    });
   }
 
   /**
@@ -1009,6 +1091,20 @@ export class ArenaSession {
           sfx?.play(e.surface === 'metal' ? 'clangMetal' : 'thudWorld', at, { gain });
           break;
         }
+        case 'throw':
+          // Our own throw played when predicted.
+          if (e.player === me) break;
+          this.avatars.swing(e.player);
+          sfx?.bombThrow(this.posOf(e.player));
+          break;
+        case 'bounce': {
+          const at = this.bombsView.at(e.id);
+          if (at) sfx?.bombBounce(at, e.speed);
+          break;
+        }
+        case 'detonate':
+          this.detonate(e.bomb, { x: e.x, y: e.y, z: e.z });
+          break;
         case 'quick': {
           const who = this.roster.get(e.player)?.login;
           const key = `quick_${e.index}` as 'quick_0';
@@ -1018,6 +1114,38 @@ export class ArenaSession {
         }
       }
     }
+  }
+
+  /** A bomb popping at `at`: its sound and blast for everyone; a flash also whites out our screen by how squarely we saw it. */
+  private detonate(bomb: 'grenade' | 'smoke' | 'flash', at: Vec3) {
+    const sfx = this.sfx;
+    if (bomb === 'grenade') {
+      this.explosions.blast(at, 'frag');
+      sfx?.grenadeExplode(at);
+      return;
+    }
+    if (bomb === 'smoke') {
+      sfx?.smokeHiss(at);
+      return;
+    }
+    this.explosions.blast(at, 'flash');
+    sfx?.flashBang(at);
+    const s = this.predictor.current;
+    if (!this.alive || !s) return;
+    const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
+    const strength = flashStrength(
+      this.world,
+      this.propAabbs,
+      eye,
+      viewDir(this.ctrl.view.yaw, this.ctrl.view.pitch),
+      at,
+    );
+    if (strength <= 0) return;
+    const now = performance.now();
+    // A weaker flash on top of a stronger one still fading does not cut it short.
+    const left = flashOpacity(this.flash.strength, (now - this.flash.at) / 1000);
+    if (strength * 1.5 >= left) this.flash = { strength, at: now };
+    if (strength > 0.25) sfx?.flashRing(strength);
   }
 
   /** Where a swing by `id` ends: the eye plus the crowbar's reach along the view. */
@@ -1060,7 +1188,12 @@ export class ArenaSession {
       const d = this.v.distanceTo(cam.position);
       const near = d < TAG_RANGE && d > TAG_MIN;
       this.v.project(cam);
-      const visible = near && this.v.z < 1 && Math.abs(this.v.x) < 1 && Math.abs(this.v.y) < 1;
+      const visible =
+        near &&
+        this.v.z < 1 &&
+        Math.abs(this.v.x) < 1 &&
+        Math.abs(this.v.y) < 1 &&
+        !this.bombsView.hides(cam.position, p);
       out.push({
         id,
         login: who.login,
