@@ -6,8 +6,9 @@
 // off), lowering and raising on a weapon switch, the crowbar swing, the
 // gauss gun's kick on a shot (harder for a charged one), its coil drum
 // spinning up and its core heating while it charges, the shotgun's kick and
-// its pump, the left hand racking the fore-end back and forth, and its muzzle
-// flash (a star and a flame lit by a point light on the arms), and for the bombs the
+// its pump, the left hand racking the fore-end back and forth, its muzzle
+// flash (a star and a flame lit by a point light on the arms) and the spent
+// shells the pump throws out, and for the bombs the
 // arm drawing back while the pin is out, the throw (or an underhand lob), and
 // the next bomb coming up into the empty hand.
 
@@ -27,8 +28,10 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
+  Quaternion,
   type Scene,
   Vector2,
+  Vector3,
 } from 'three';
 import { SHOTGUN, TICK_HZ, type BombKind, type WeaponSlot } from '@portfolio/arena-core';
 import { flashBody, grenadeBody, smokeBody } from './models/bombs';
@@ -44,7 +47,7 @@ import {
   vaneMatrix,
 } from './models/gauss';
 import { model, piece } from './models/kit';
-import { SHOTGUN_MUZZLE, shotgunBody } from './models/shotgun';
+import { SHOTGUN_MUZZLE, SHOTGUN_PORT, shotgunBody, shotgunShell } from './models/shotgun';
 import { flashTexture } from './shot-fx';
 import { EMERALD, GLOVE, SUIT, SUIT_SHADOW } from './models/palette';
 
@@ -66,10 +69,13 @@ export const VIEW_ANIM = {
   /** The shotgun's muzzle flash, single and double. */
   flash: 0.05,
   doubleFlash: 0.075,
+  /** A spent shell's flight before it is gone below the screen. */
+  shell: 0.9,
 } as const;
 
 /** The muzzle light's peak (candela) on a single and a double blast. */
 const FLASH_LIGHT = { single: 0.5, double: 0.9 } as const;
+const SHELLS = 4;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -171,6 +177,12 @@ export class Viewmodel {
   private readonly flashLight = new PointLight('#ffcf7a', 0, 0, 2);
   private flashLife: number = VIEW_ANIM.flash;
   private flashBig = 1;
+  private readonly shellMeshes: Mesh[] = [];
+  private readonly shellState: { v: Vector3; spin: Vector3; t: number }[] = [];
+  private nextShell = 0;
+  private shellsDue = 0;
+  private readonly tmp = new Vector3();
+  private readonly tmpQ = new Quaternion();
   /** One bomb mesh per kind, held in the fist. */
   private readonly bombs: Mesh[] = [];
   private bombKind: BombKind = 0;
@@ -295,6 +307,15 @@ export class Viewmodel {
 
     this.sway.add(this.right, this.left);
     this.place.add(this.sway);
+    const shellGeometry = disposer.track(shotgunShell());
+    for (let i = 0; i < SHELLS; i++) {
+      const m = new Mesh(shellGeometry, flat);
+      m.visible = false;
+      m.frustumCulled = false;
+      this.shellMeshes.push(m);
+      this.shellState.push({ v: new Vector3(), spin: new Vector3(), t: Infinity });
+      this.place.add(m);
+    }
     this.root.add(this.place);
     this.layout(1280, 720);
     // The overlay has no light of its own: a soft sky fill and a key from above right.
@@ -350,6 +371,7 @@ export class Viewmodel {
     this.flashLife = double ? VIEW_ANIM.doubleFlash : VIEW_ANIM.flash;
     this.flashBig = double ? 1.45 : 1;
     this.flash.rotation.z = Math.random() * Math.PI * 2;
+    this.shellsDue = double ? 2 : 1;
   }
 
   /** The gun's charge, 0 idle to 1 full: spins the drum and heats the core. */
@@ -376,7 +398,18 @@ export class Viewmodel {
         this.pumpT = 0;
       }
     }
+    // The pump throws the spent shells out a little after it starts back.
+    if (
+      this.shellsDue > 0 &&
+      this.pumpT !== Infinity &&
+      this.pumpT >= VIEW_ANIM.pump * 0.35 &&
+      this.weapon === 3
+    ) {
+      for (let i = 0; i < this.shellsDue; i++) this.ejectShell(i);
+      this.shellsDue = 0;
+    }
     this.tossT += dt;
+    this.frameShells(dt);
     this.drawK = clamp(this.drawK + (this.pinned ? dt / VIEW_ANIM.draw : -dt * 8), 0, 1);
     this.hold += (this.holdTarget - this.hold) * Math.min(1, dt * 12);
     this.spin = (this.spin + dt * VANE_SPIN * this.hold) % (Math.PI * 2);
@@ -454,6 +487,7 @@ export class Viewmodel {
     this.shotgun.visible = slot === 3;
     this.pumpIn = Infinity;
     this.pumpT = Infinity;
+    this.shellsDue = 0;
     this.left.visible = hands(slot).left !== null;
     this.rightArm.rotation.x = hands(slot).wrist ?? 0;
     if (slot !== 4) for (const m of this.bombs) m.visible = false;
@@ -536,6 +570,43 @@ export class Viewmodel {
     this.flash.visible = f > 0;
     this.flash.scale.setScalar(this.flashBig * (0.7 + 0.3 * f));
     this.flashLight.intensity = f * (this.flashBig > 1 ? FLASH_LIGHT.double : FLASH_LIGHT.single);
+  }
+
+  /** A spent shell from the ejection port, thrown right, up and a little back in the view. */
+  private ejectShell(i: number) {
+    const n = this.nextShell;
+    this.nextShell = (n + 1) % SHELLS;
+    const m = this.shellMeshes[n];
+    const s = this.shellState[n];
+    this.root.updateMatrixWorld(true);
+    this.shotgun.localToWorld(this.tmp.set(SHOTGUN_PORT.x, SHOTGUN_PORT.y, SHOTGUN_PORT.z));
+    this.place.worldToLocal(this.tmp);
+    m.position.copy(this.tmp);
+    this.shotgun.getWorldQuaternion(m.quaternion);
+    m.quaternion.premultiply(this.place.getWorldQuaternion(this.tmpQ).invert());
+    s.v.set(1.1 + Math.random() * 0.3 - i * 0.25, 1.3 + Math.random() * 0.3 + i * 0.2, 0.25);
+    s.spin.set(Math.random() * 6 - 3, 14 + Math.random() * 6, Math.random() * 6 - 3);
+    s.t = 0;
+    m.visible = true;
+  }
+
+  private frameShells(dt: number) {
+    for (let i = 0; i < SHELLS; i++) {
+      const s = this.shellState[i];
+      const m = this.shellMeshes[i];
+      if (s.t === Infinity) continue;
+      s.t += dt;
+      if (s.t >= VIEW_ANIM.shell) {
+        s.t = Infinity;
+        m.visible = false;
+        continue;
+      }
+      s.v.y -= 6 * dt;
+      m.position.addScaledVector(s.v, dt);
+      m.rotation.x += s.spin.x * dt;
+      m.rotation.y += s.spin.y * dt;
+      m.rotation.z += s.spin.z * dt;
+    }
   }
 
   private animateGun() {
