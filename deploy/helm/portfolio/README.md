@@ -30,6 +30,7 @@ Some web widgets fetch JSON endpoints during SSR (for example `/system-status.js
   - Recommended in-cluster value is an in-pod origin like `http://127.0.0.1:8080` (chart default) to avoid hairpinning out via ingress/Cloudflare.
 - `web.env.apiOrigin` feeds `API_ORIGIN` for server-side calls to the API (default `http://api-service:3000`).
 - `web.env.prometheusUrl` feeds `PROMETHEUS_URL` for `/system-status.json` Prometheus queries.
+- `web.env.geoAnswerCountry` feeds `GEO_ANSWER_COUNTRY`, the country (ISO 3166-1 alpha-2, default `BR`) the street explorer's guess game answers with when a request has no `x-owner-country` header (which a Cloudflare Transform Rule sets and which takes precedence). The web server reads it per request, so changing it needs a rollout but no image rebuild.
   - Recommended in-cluster value is `http://grafana-stack-kube-prometh-prometheus.monitoring.svc.cluster.local:9090`.
 
 ## Install / Upgrade

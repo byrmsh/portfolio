@@ -41,6 +41,8 @@ spec:
               value: {{ .Values.web.env.apiOrigin | quote }}
             - name: PROMETHEUS_URL
               value: {{ .Values.web.env.prometheusUrl | quote }}
+            - name: GEO_ANSWER_COUNTRY
+              value: {{ .Values.web.env.geoAnswerCountry | quote }}
           ports:
             - name: http
               containerPort: 8080

@@ -52,6 +52,9 @@ web:
     webOrigin: http://127.0.0.1:8080
     apiOrigin: http://api-service:3000
     prometheusUrl: http://grafana-stack-kube-prometh-prometheus.monitoring.svc.cluster.local:9090
+    # The street explorer's guess game: the country (ISO alpha-2) it answers with when
+    # a request has no Cloudflare x-owner-country header.
+    geoAnswerCountry: BR
   resources:
     requests:
       memory: 128Mi
