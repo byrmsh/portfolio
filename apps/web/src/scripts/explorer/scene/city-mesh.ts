@@ -102,8 +102,9 @@ export class CityMesh {
 
     const slabs = [...cityBlocks(plan), ...outskirtsStrip(plan)].map((r) => roundedRect(r, 0.6));
     const geometry = disposer.track(
+      // The bevel adds its thickness at both ends, so the top lands on SLAB_H.
       new ExtrudeGeometry(slabs, {
-        depth: SLAB_H - 0.03,
+        depth: SLAB_H - 0.06,
         bevelEnabled: true,
         bevelThickness: 0.03,
         bevelSize: 0.03,
