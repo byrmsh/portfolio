@@ -19,6 +19,12 @@ import {
 /** Corrections under this are smoothed out over SMOOTH_MS; larger ones snap. */
 export const SNAP_M = 0.25;
 export const SMOOTH_MS = 100;
+/**
+ * The snap threshold for a correction from a tick that touched a prop. The server carries a
+ * player standing on a rising prop (prop flying) by up to 0.16 m a tick, which prediction
+ * does not model; corrections of that size are smoothed rather than snapped every snapshot.
+ */
+export const PROP_SNAP_M = 1;
 const MAX_PENDING = 64;
 
 export interface PredictStats {
@@ -107,7 +113,7 @@ export class Predictor {
     if (err === 0) return;
     const counted = !touched && !self.synth;
     if (!counted) this.stats.skippedPropTicks++;
-    if (err >= SNAP_M || self.synth) {
+    if (err >= (touched ? PROP_SNAP_M : SNAP_M) || self.synth) {
       this.offX = this.offY = this.offZ = 0;
       if (counted) this.stats.snaps++;
     } else {

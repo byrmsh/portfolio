@@ -114,6 +114,24 @@ describe('Predictor', () => {
     expect(pred.stats.corrections).toBe(1);
   });
 
+  it('smooths a 0.5 m correction while standing on a prop (prop flying)', () => {
+    let t = 0;
+    const pred = new Predictor(world, () => t);
+    const prop: Aabb = { minX: -1, minY: 0, minZ: -1, maxX: 1, maxY: 0.5, maxZ: 1 };
+    const start = { ...spawnState(0, 0, 0), y: 0.5 };
+    pred.reset(start);
+    const cmd = moveCmdOf({ buttons: 0, forward: 0, side: 0, yaw: 0 });
+    pred.apply(1, cmd, [prop]);
+    pred.apply(2, cmd, [prop]);
+    const server = roundState(stepPlayer(start, cmd, world, [prop]).state);
+    const lifted = { ...server, y: server.y + 0.5 };
+    pred.reconcile(self(lifted), 1, [prop]);
+    expect(pred.stats.snaps).toBe(0);
+    expect(pred.render(1).y).toBeCloseTo(0.5, 2);
+    t += 110;
+    expect(pred.render(1).y).toBeGreaterThan(0.9);
+  });
+
   it('leaves synth and prop-contact corrections out of the stats', () => {
     const synth = run({
       ticks: 40,
