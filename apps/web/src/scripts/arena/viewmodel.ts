@@ -6,11 +6,13 @@
 // off), lowering and raising on a weapon switch, the crowbar swing, the
 // gauss gun's kick on a shot (harder for a charged one), its coil drum
 // spinning up and its core heating while it charges, the shotgun's kick and
-// its pump, the left hand racking the fore-end back and forth, and for the bombs the
+// its pump, the left hand racking the fore-end back and forth, and its muzzle
+// flash (a star and a flame lit by a point light on the arms), and for the bombs the
 // arm drawing back while the pin is out, the throw (or an underhand lob), and
 // the next bomb coming up into the empty hand.
 
 import {
+  AdditiveBlending,
   BoxGeometry,
   type BufferGeometry,
   Color,
@@ -23,6 +25,8 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
+  PointLight,
   type Scene,
   Vector2,
 } from 'three';
@@ -40,7 +44,8 @@ import {
   vaneMatrix,
 } from './models/gauss';
 import { model, piece } from './models/kit';
-import { shotgunBody } from './models/shotgun';
+import { SHOTGUN_MUZZLE, shotgunBody } from './models/shotgun';
+import { flashTexture } from './shot-fx';
 import { EMERALD, GLOVE, SUIT, SUIT_SHADOW } from './models/palette';
 
 /** Seconds. */
@@ -58,7 +63,13 @@ export const VIEW_ANIM = {
   empty: 0.35,
   /** Seconds the arm takes to draw fully back with the pin out. */
   draw: 0.4,
+  /** The shotgun's muzzle flash, single and double. */
+  flash: 0.05,
+  doubleFlash: 0.075,
 } as const;
+
+/** The muzzle light's peak (candela) on a single and a double blast. */
+const FLASH_LIGHT = { single: 0.5, double: 0.9 } as const;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -155,6 +166,11 @@ export class Viewmodel {
   private readonly crowbar: Mesh;
   private readonly gun = new Group();
   private readonly shotgun: Mesh;
+  /** The muzzle flash: a star facing the eye and two crossed flame planes along the barrel. */
+  private readonly flash = new Group();
+  private readonly flashLight = new PointLight('#ffcf7a', 0, 0, 2);
+  private flashLife: number = VIEW_ANIM.flash;
+  private flashBig = 1;
   /** One bomb mesh per kind, held in the fist. */
   private readonly bombs: Mesh[] = [];
   private bombKind: BombKind = 0;
@@ -238,6 +254,34 @@ export class Viewmodel {
     this.shotgun = mesh(shotgunBody(), flat);
     this.shotgun.position.set(0, -0.01, 0);
     this.right.add(this.shotgun);
+    const flashMat = disposer.track(
+      new MeshBasicMaterial({
+        map: disposer.track(flashTexture()),
+        blending: AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const star = new Mesh(disposer.track(new PlaneGeometry(0.34, 0.34)), flashMat);
+    this.flash.add(star);
+    for (const rz of [0, Math.PI / 2]) {
+      // A flame plane lying along the barrel, reaching forward from the muzzle.
+      const flame = new Mesh(disposer.track(new PlaneGeometry(0.16, 0.42)), flashMat);
+      flame.rotation.set(-Math.PI / 2, 0, 0);
+      const holder = new Group();
+      holder.rotation.z = rz;
+      flame.position.z = -0.17;
+      holder.add(flame);
+      this.flash.add(holder);
+    }
+    this.flash.position.set(0, SHOTGUN_MUZZLE.y, SHOTGUN_MUZZLE.z - 0.01);
+    this.flash.visible = false;
+    this.shotgun.add(this.flash);
+    // The light hangs off the hand, not the gun, so it stays in the scene (at zero when unlit)
+    // whatever weapon is out, and the overlay's shaders never recompile for it.
+    this.flashLight.position.set(0, SHOTGUN_MUZZLE.y + 0.02, SHOTGUN_MUZZLE.z + 0.05);
+    this.right.add(this.flashLight);
     for (const g of [grenadeBody(), smokeBody(), flashBody()]) {
       const m = mesh(g, flat);
       // Real size is 7 to 12 cm; the fist is drawn a little large, so the bomb is too.
@@ -303,6 +347,9 @@ export class Viewmodel {
     this.kick = double ? 1 : 0.75;
     this.pumpT = Infinity;
     this.pumpIn = (double ? SHOTGUN.doublePumpAfter : SHOTGUN.pumpAfter) / TICK_HZ;
+    this.flashLife = double ? VIEW_ANIM.doubleFlash : VIEW_ANIM.flash;
+    this.flashBig = double ? 1.45 : 1;
+    this.flash.rotation.z = Math.random() * Math.PI * 2;
   }
 
   /** The gun's charge, 0 idle to 1 full: spins the drum and heats the core. */
@@ -484,6 +531,11 @@ export class Viewmodel {
     this.right.position.x += k * 0.012;
     this.right.rotation.x += k * 0.55 + this.pump() * 0.06;
     this.right.rotation.z -= k * 0.06;
+    // The flash: full at the shot, shrinking and fading out over its life.
+    const f = this.shotT < this.flashLife ? 1 - this.shotT / this.flashLife : 0;
+    this.flash.visible = f > 0;
+    this.flash.scale.setScalar(this.flashBig * (0.7 + 0.3 * f));
+    this.flashLight.intensity = f * (this.flashBig > 1 ? FLASH_LIGHT.double : FLASH_LIGHT.single);
   }
 
   private animateGun() {
