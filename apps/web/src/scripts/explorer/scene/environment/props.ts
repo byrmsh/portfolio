@@ -5,7 +5,8 @@
 // low-poly model per kind (its parts merged, coloured per vertex) and draws
 // every copy of it in a single instanced draw call. Each model carries its
 // day and dusk colours; a theme change blends them, lights the lamps and
-// fades their pools and halos in (or out).
+// fades their pools and halos in (or out). With `dynamicProps` the benches
+// and bins can be moved one by one through their instance handles (plan R2).
 
 import {
   AdditiveBlending,
@@ -15,9 +16,11 @@ import {
   Color,
   ConeGeometry,
   CylinderGeometry,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   IcosahedronGeometry,
   InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -35,7 +38,7 @@ import type { Disposer } from '../disposer';
 import { lawnTexture } from '../textures';
 import { retint, type Palette } from '../theme';
 import { dualColors } from './ground';
-import type { LayerFactory } from './index';
+import type { DynamicPropKind, LayerFactory, PropHandle, PropHandles } from './index';
 
 const LAMP_GLOW = 2.4;
 const POOL_OPACITY = 0.32;
@@ -106,6 +109,51 @@ function instances(
   return mesh;
 }
 
+const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+
+/**
+ * A handle on every copy of the movable props, in the order furnish() lists
+ * their spots: each bench or bin is one instance of its kind's merged model
+ * (legs, seat and lid are a single geometry), so instance i is spot i and
+ * one matrix moves the whole prop. With `dynamic` the meshes are set up to be
+ * rewritten every frame: no shadows (the shadow map is drawn once), a
+ * dynamic buffer, and no frustum culling (the bounds stay where the street
+ * built them). Without it the meshes are left exactly as they are.
+ */
+export function propHandles(
+  meshes: Partial<Record<DynamicPropKind, InstancedMesh | null>>,
+  dynamic: boolean,
+): PropHandles {
+  const handles: PropHandle[] = [];
+  for (const kind of ['bench', 'bin'] as const) {
+    const mesh = meshes[kind];
+    if (!mesh) continue;
+    if (dynamic) {
+      mesh.castShadow = false;
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.frustumCulled = false;
+    }
+    for (let i = 0; i < mesh.count; i++) handles.push({ kind, index: i, mesh, instance: i });
+  }
+  /** Meshes written to since the last commit(). */
+  const dirty = new Set<InstancedMesh>();
+  return {
+    handles,
+    setMatrix(h, m) {
+      h.mesh.setMatrixAt(h.instance, m);
+      dirty.add(h.mesh);
+    },
+    hide(h) {
+      h.mesh.setMatrixAt(h.instance, HIDDEN);
+      dirty.add(h.mesh);
+    },
+    commit() {
+      for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
+      dirty.clear();
+    },
+  };
+}
+
 /** A soft warm disc, bright in the middle: the light a street lamp throws on the ground. */
 function poolTexture(color: string): CanvasTexture {
   const size = 128;
@@ -131,6 +179,7 @@ export const propsLayer: LayerFactory = ({
   quality,
   disposer,
   anisotropy,
+  dynamicProps = false,
 }) => {
   const f = furnish(plan);
   const { day, dusk } = themes;
@@ -326,37 +375,34 @@ export const propsLayer: LayerFactory = ({
   }
 
   // A bench: two seat slats and a back rest on metal frames; it faces local +z.
-  meshes.push(
-    instances(
-      dual(
-        model([
-          piece(new BoxGeometry(1.6, 0.05, 0.17), c.wood, 0, 0.45, 0.1),
-          piece(new BoxGeometry(1.6, 0.05, 0.17), c.wood, 0, 0.45, -0.1),
-          piece(new BoxGeometry(1.6, 0.16, 0.045), c.wood, 0, 0.74, -0.23),
-          piece(new BoxGeometry(0.06, 0.45, 0.46), c.accent, -0.68, 0.225, 0),
-          piece(new BoxGeometry(0.06, 0.45, 0.46), c.accent, 0.68, 0.225, 0),
-          piece(new BoxGeometry(0.06, 0.34, 0.045), c.accent, -0.68, 0.64, -0.23),
-          piece(new BoxGeometry(0.06, 0.34, 0.045), c.accent, 0.68, 0.64, -0.23),
-        ]),
-      ),
-      flat,
-      onSlab(f.benches),
-      disposer,
+  const benches = instances(
+    dual(
+      model([
+        piece(new BoxGeometry(1.6, 0.05, 0.17), c.wood, 0, 0.45, 0.1),
+        piece(new BoxGeometry(1.6, 0.05, 0.17), c.wood, 0, 0.45, -0.1),
+        piece(new BoxGeometry(1.6, 0.16, 0.045), c.wood, 0, 0.74, -0.23),
+        piece(new BoxGeometry(0.06, 0.45, 0.46), c.accent, -0.68, 0.225, 0),
+        piece(new BoxGeometry(0.06, 0.45, 0.46), c.accent, 0.68, 0.225, 0),
+        piece(new BoxGeometry(0.06, 0.34, 0.045), c.accent, -0.68, 0.64, -0.23),
+        piece(new BoxGeometry(0.06, 0.34, 0.045), c.accent, 0.68, 0.64, -0.23),
+      ]),
     ),
+    flat,
+    onSlab(f.benches),
+    disposer,
   );
-  meshes.push(
-    instances(
-      dual(
-        model([
-          piece(new CylinderGeometry(0.22, 0.2, 0.78, 10), c.bin, 0, 0.39, 0),
-          piece(new CylinderGeometry(0.235, 0.235, 0.07, 10), c.metal, 0, 0.8, 0),
-        ]),
-      ),
-      flat,
-      onSlab(f.bins),
-      disposer,
+  const bins = instances(
+    dual(
+      model([
+        piece(new CylinderGeometry(0.22, 0.2, 0.78, 10), c.bin, 0, 0.39, 0),
+        piece(new CylinderGeometry(0.235, 0.235, 0.07, 10), c.metal, 0, 0.8, 0),
+      ]),
     ),
+    flat,
+    onSlab(f.bins),
+    disposer,
   );
+  meshes.push(benches, bins);
   meshes.push(
     instances(
       dual(
@@ -381,7 +427,9 @@ export const propsLayer: LayerFactory = ({
       (mesh.material === flat || mesh.material === satin);
     scene.add(mesh);
   }
+  const props = propHandles({ bench: benches, bin: bins }, dynamicProps);
   return {
+    props,
     theme(t) {
       for (const blend of blends) blend(t);
       if (lawnMaterial) retint(lawnMaterial.color, palette.lawn[0], day.lawn[0], dusk.lawn[0], t);
