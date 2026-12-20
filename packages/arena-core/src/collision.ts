@@ -1,8 +1,11 @@
 // Axis-aligned player box against axis-aligned world boxes (plan section 3.3).
 // Pure and deterministic, so the browser predicts with the same code the
 // server uses for authority. The ground is an implicit floor at y = 0 over
-// the map bounds; statics need not include it (buildCollisionWorld appends it).
+// the map bounds, and a ceiling at WORLD.ceiling with four walls along the
+// bounds closes the box, so a prop flyer cannot leave the town; statics need
+// not include them (buildCollisionWorld appends them).
 
+import { WORLD } from './constants.ts';
 import type { ArenaMap } from './map.ts';
 import type { Vec3 } from './math.ts';
 
@@ -45,7 +48,38 @@ export function buildCollisionWorld(
     maxY: 0,
     maxZ: b.maxZ,
   };
-  const statics: Aabb[] = [...map.statics, floor];
+  const top = WORLD.ceiling;
+  const t = WORLD.shell;
+  const ceiling: Aabb = {
+    minX: b.minX - t,
+    minY: top,
+    minZ: b.minZ - t,
+    maxX: b.maxX + t,
+    maxY: top + t,
+    maxZ: b.maxZ + t,
+  };
+  const walls: Aabb[] = [
+    {
+      minX: b.minX - t,
+      minY: -FLOOR_DEPTH,
+      minZ: b.minZ - t,
+      maxX: b.minX,
+      maxY: top,
+      maxZ: b.maxZ + t,
+    },
+    {
+      minX: b.maxX,
+      minY: -FLOOR_DEPTH,
+      minZ: b.minZ - t,
+      maxX: b.maxX + t,
+      maxY: top,
+      maxZ: b.maxZ + t,
+    },
+    { minX: b.minX, minY: -FLOOR_DEPTH, minZ: b.minZ - t, maxX: b.maxX, maxY: top, maxZ: b.minZ },
+    { minX: b.minX, minY: -FLOOR_DEPTH, minZ: b.maxZ, maxX: b.maxX, maxY: top, maxZ: b.maxZ + t },
+  ];
+  // The floor and the ceiling come last: they span every cell, so they stay out of the grid.
+  const statics: Aabb[] = [...map.statics, ...walls, ceiling, floor];
   const x0 = Math.min(b.minX, ...statics.map((s) => s.minX));
   const z0 = Math.min(b.minZ, ...statics.map((s) => s.minZ));
   const x1 = Math.max(b.maxX, ...statics.map((s) => s.maxX));
@@ -54,10 +88,10 @@ export function buildCollisionWorld(
   const nz = Math.max(1, Math.ceil((z1 - z0) / cell));
   const cellX = (x: number) => Math.min(nx - 1, Math.max(0, Math.floor((x - x0) / cell)));
   const cellZ = (z: number) => Math.min(nz - 1, Math.max(0, Math.floor((z - z0) / cell)));
-  // The floor spans every cell; keep it out of the grid and always report it.
   const floorIndex = statics.length - 1;
+  const ceilingIndex = statics.length - 2;
   const cells: number[][] = Array.from({ length: nx * nz }, () => []);
-  for (let i = 0; i < floorIndex; i++) {
+  for (let i = 0; i < ceilingIndex; i++) {
     const s = statics[i];
     for (let cz = cellZ(s.minZ); cz <= cellZ(s.maxZ); cz++)
       for (let cx = cellX(s.minX); cx <= cellX(s.maxX); cx++) cells[cz * nx + cx].push(i);
@@ -82,6 +116,7 @@ export function buildCollisionWorld(
               out.push(i);
             }
       if (region.minY < 0) out.push(floorIndex);
+      if (region.maxY > top) out.push(ceilingIndex);
       return out;
     },
   };

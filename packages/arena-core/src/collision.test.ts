@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCollisionWorld, orientedBounds, penetrates, rayBox, sweepAabb } from './collision.ts';
-import { Buttons } from './constants.ts';
+import { Buttons, WORLD } from './constants.ts';
 import { parseArenaMap } from './map.ts';
 import fixture from './map/fixture-small.json' with { type: 'json' };
 import { playerBox, roundState, spawnState, stepPlayer } from './movement.ts';
@@ -113,7 +113,22 @@ describe('player against the world', () => {
     }
   });
 
-  it('builds a world from a map without statics', () => {
-    expect(buildCollisionWorld({ statics: [], bounds: BIG }).statics).toHaveLength(1);
+  it('builds a world from a map without statics: the floor, the ceiling and four edge walls', () => {
+    expect(buildCollisionWorld({ statics: [], bounds: BIG }).statics).toHaveLength(6);
+  });
+
+  it('closes the map with a ceiling at WORLD.ceiling and walls along the bounds', () => {
+    const world = buildCollisionWorld({ statics: [], bounds: BIG });
+    const up = sweepAabb(world, [], box(-0.4, 30, -0.4, 0.4, 31.8, 0.4), 0, 20, 0);
+    expect(up && 30 + 1.8 + 20 * up.t).toBeCloseTo(WORLD.ceiling, 2);
+    const out = sweepAabb(
+      world,
+      [],
+      box(BIG.maxX - 2.4, 35, -0.4, BIG.maxX - 1.6, 36.8, 0.4),
+      10,
+      0,
+      0,
+    );
+    expect(out && BIG.maxX - 1.6 + 10 * out.t).toBeCloseTo(BIG.maxX, 2);
   });
 });

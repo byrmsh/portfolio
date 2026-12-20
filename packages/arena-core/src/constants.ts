@@ -42,6 +42,9 @@ export const MOVE = {
   maxClips: 4,
 } as const;
 
+/** The closed box every map plays in: a ceiling (m above the floor) and the thickness (m) of it and of the edge walls. */
+export const WORLD = { ceiling: 40, shell: 1 } as const;
+
 export const FALL = {
   safe: 14.7,
   fatal: 26.0,
