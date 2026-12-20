@@ -35,6 +35,15 @@ describe('joining', () => {
     expect(snap.self.state.onGround).toBe(true);
     expect(snap.props.length).toBe(h.arena.room.map.props.length);
     expect(snap.players.map((p) => p.id)).toEqual([welcome.you]);
+    const spawn = h.arena.room.map.spawns.find(
+      (s) => Math.hypot(s.x - snap.self.state.x, s.z - snap.self.state.z) < 0.01,
+    );
+    const ev = snap.events.find((e) => e.kind === 'spawn' && e.player === welcome.you);
+    expect(ev).toMatchObject({ kind: 'spawn', tick: snap.tick });
+    // The wire yaw is wrapped to [0, 2π).
+    const turn = 2 * Math.PI;
+    const diff = ((((ev as { yaw: number }).yaw - spawn!.yaw) % turn) + turn) % turn;
+    expect(Math.min(diff, turn - diff)).toBeLessThan(0.01);
   });
 
   it('closes 4001 without a cookie and with an unknown one', async () => {

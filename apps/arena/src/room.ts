@@ -215,7 +215,14 @@ export class Room {
     for (const other of this.each()) this.send(p, this.presenceOf(other));
     this.players[id] = p;
     this.send(p, this.presenceOf(p));
-    this.sendSnapshot(p, true);
+    // The join snapshot carries the player's own spawn event (yaw included), so the
+    // client faces the spawn point's way from its first frame; the next shared
+    // snapshot repeats it and the client ignores the repeat by tick.
+    this.sendSnapshot(
+      p,
+      true,
+      this.pending.filter((e) => e.kind === 'spawn' && e.player === p.id),
+    );
     for (const other of this.each()) if (other !== p) this.send(other, this.presenceOf(p));
     this.broadcast(this.scoreboard());
     this.metrics.players.set(this.count);
@@ -302,10 +309,11 @@ export class Room {
   }
 
   /** A snapshot for one player outside the shared body: the join snapshot, or a catch-up after skips. */
-  sendSnapshot(p: Player, full: boolean): void {
+  sendSnapshot(p: Player, full: boolean, extra: readonly GameEvent[] = []): void {
     if (!p.conn) return;
     const missed: GameEvent[] = [];
     for (const r of this.ring) if (r.tick > p.lastSentTick) missed.push(...r.events);
+    missed.push(...extra);
     this.deliver(p, this.encodeFor(this.ww, full, missed));
   }
 
