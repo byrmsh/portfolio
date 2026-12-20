@@ -9,7 +9,7 @@ import {
   stepPlayer,
   type InputMsg,
 } from '@portfolio/arena-core';
-import { afterMoves, attack, landed, recordHistory, settleFall } from './combat.ts';
+import { afterMoves, attack, gaussStep, landed, recordHistory, settleFall } from './combat.ts';
 import { bombStep } from './bombs.ts';
 import { propStep } from './props.ts';
 import type { Player } from './player.ts';
@@ -73,16 +73,20 @@ export function runTick(room: Room, limits: TickLimits): void {
     const p = order[(first + k) % order.length];
     if (room.players[p.id] !== p) continue; // left during this loop
     if (!p.conn) botInput(room, p);
-    const { inputs, neutral, repeat } = p.takeInputs();
+    const { inputs, neutral, repeat, gun, gunRepeat } = p.takeInputs();
+    // Dropped inputs step the gauss gun before this tick's command, as the client stepped it.
+    for (const input of gun) gaussStep(room, p, input);
     for (const input of inputs) {
       const prev = p.prevButtons;
-      // A repeat steps the guns as a neutral input: with Alt cleared it would otherwise
-      // release a gauss charge, and its stand-in seq is dropped, so it adds no charge tick.
+      // A repeat steps the weapons as a neutral input, since its presses are cleared; the
+      // gauss gun steps after it with the trigger as it was (gunRepeat).
       simulate(room, p, input, neutral || repeat);
       // A repeat presses nothing new: the next real input's presses count from before it.
       if (repeat) p.prevButtons = prev;
       if (!neutral) p.ackSeq = input.seq;
     }
+    // A repeat steps the gauss gun with the trigger still as it was (Player.standIns).
+    if (gunRepeat && gaussStep(room, p, gunRepeat)) p.standInFired(gunRepeat.seq);
     settleFall(room, p);
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
   }

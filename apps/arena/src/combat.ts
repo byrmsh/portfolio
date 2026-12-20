@@ -68,9 +68,8 @@ export function rewindTick(room: Room, viewTick: number): number {
   return Math.min(room.tick, Math.max(room.tick - LIMITS.lagCompTicks, viewTick));
 }
 
-/** Tick step 2, attacks: the gauss gun's and the shotgun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
-export function attack(room: Room, p: Player, input: InputMsg, neutral = false): void {
-  if (!p.alive) return;
+/** One input's gauss step: the charge, an overcharge zap, and a shot fired with this input's aim. */
+function gaussTick(room: Room, p: Player, input: InputMsg, neutral: boolean): boolean {
   // The gun's timers count inputs; a holstered gun still runs down its lockout.
   const step = gaussInput(p.gauss, input.buttons, input.weapon, neutral);
   p.gauss = step.next;
@@ -79,6 +78,26 @@ export function attack(room: Room, p: Player, input: InputMsg, neutral = false):
     damage(room, p, GAUSS.overchargeDamage, 'shock', null);
   }
   if (step.fire) gaussFire(room, p, input, step.fire.damage, step.fire.charged);
+  return step.fire !== null || step.overcharge;
+}
+
+/**
+ * The gauss step of an input the jitter buffer dropped unsimulated (Player.drop), or of a
+ * repeat's stand-in: no move, but the gun steps on its buttons and fires along its aim, so
+ * the server's charge and shots stay those the client predicted for every input it sent.
+ * Returns whether the gun fired or zapped.
+ */
+export function gaussStep(room: Room, p: Player, input: InputMsg): boolean {
+  if (!p.alive) return false;
+  p.yaw = input.yaw;
+  p.pitch = input.pitch;
+  return gaussTick(room, p, input, false);
+}
+
+/** Tick step 2, attacks: the gauss gun's and the shotgun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
+export function attack(room: Room, p: Player, input: InputMsg, neutral = false): void {
+  if (!p.alive) return;
+  gaussTick(room, p, input, neutral);
   const pump = shotgunInput(p.shotgun, input.buttons, input.weapon, neutral);
   p.shotgun = pump.next;
   if (pump.fire) shotgunFire(room, p, input, pump.fire);

@@ -127,6 +127,21 @@ export class Player {
   private carryAim: Pick<InputMsg, 'yaw' | 'pitch' | 'viewTick' | 'viewFrac'> | null = null;
   /** Buttons of the last input taken off the queue, consumed or dropped (what a press is new against). */
   private takenButtons = 0;
+  /**
+   * Inputs dropped unsimulated, in order, whose gauss steps still run before the next
+   * command: the client stepped its gun on every one of them, so a release or a charge
+   * tick in them must not vanish.
+   */
+  private gunSteps: InputMsg[] = [];
+  /**
+   * The gauss buttons each repeat stepped the gun with, by the seq it stood in for (the
+   * last input's, Fire cleared, so a charge held through a dry tick keeps charging as the
+   * client's did and the acked gun state matches its prediction), the gun before that
+   * step, and whether the step fired.
+   */
+  private standIns = new Map<number, { buttons: number; before: GaussState; fired: boolean }>();
+  /** A late input's trigger differed from its stand-in: the gun went back, so the rest of the covered inputs step it again. */
+  private rewound = false;
   private calmTicks = 0;
   private deepTicks = 0;
   /** Consecutive ticks the queue was empty. */
@@ -205,7 +220,7 @@ export class Player {
     if (this.lastQueuedSeq >= 0 && !seqNewer(input.seq, this.lastQueuedSeq)) return 'dropped';
     this.lastQueuedSeq = input.seq;
     this.queue.push(input);
-    if (this.queue.length > LIMITS.inputQueue) this.queue.shift();
+    if (this.queue.length > LIMITS.inputQueue) this.drop(this.queue.shift()!);
     if (!(input.buttons & 64)) {
       const sig = `${input.buttons}:${input.forward}:${input.side}:${input.yaw}:${input.pitch}`;
       if (input.buttons || input.forward || input.side || sig !== this.lastSig)
@@ -232,16 +247,28 @@ export class Player {
    * one input or one repeat, so nothing outruns 30 inputs a second; a burst
    * past depth + 2 drops its oldest inputs, and a queue deeper than depth for
    * DEEP_TICKS catches one input up. After LIMITS.neutralAfter ticks with
-   * nothing to simulate, one neutral input runs per tick.
+   * nothing to simulate, one neutral input runs per tick. `gun` lists the inputs
+   * dropped since the last call, whose gauss steps run before `inputs` (see drop).
    */
-  takeInputs(): { inputs: InputMsg[]; neutral: boolean; repeat: boolean } {
+  takeInputs(): {
+    inputs: InputMsg[];
+    neutral: boolean;
+    repeat: boolean;
+    gun: InputMsg[];
+    /** On a repeat: the input whose gauss step stands in for the late one (see standIns). */
+    gunRepeat?: InputMsg;
+  } {
     const q = this.queue;
     if (q.length && this.dry > 0) {
       if (this.lastInput && this.dry <= SHORT_GAP && this.depth < MAX_DEPTH) {
         this.depth++;
         this.primed = false;
       }
-      if (this.dry > COVER_GAP) this.coveredSeq = -1;
+      if (this.dry > COVER_GAP) {
+        this.coveredSeq = -1;
+        this.standIns.clear();
+        this.rewound = false;
+      }
       this.calmTicks = 0;
       this.dry = 0;
     }
@@ -249,6 +276,8 @@ export class Player {
       this.drop(q.shift()!);
     while (q.length > this.depth + 2) this.drop(q.shift()!);
     if (!this.primed && q.length > this.depth) this.primed = true;
+    const gun = this.gunSteps;
+    if (gun.length) this.gunSteps = [];
     const inputs: InputMsg[] = [];
     if (this.primed && q.length) {
       const first = q.shift()!;
@@ -276,8 +305,10 @@ export class Player {
       this.starved = 0;
       this.repeats = 0;
       this.coveredSeq = -1;
+      this.standIns.clear();
+      this.rewound = false;
       this.lastInput = inputs[inputs.length - 1];
-      return { inputs, neutral: false, repeat: false };
+      return { inputs, neutral: false, repeat: false, gun };
     }
     if (!q.length) this.dry++;
     this.starved++;
@@ -292,7 +323,15 @@ export class Player {
       const seq = (this.ackSeq + 1) & 0xffff;
       this.coveredSeq = seq;
       const buttons = last.buttons & ~EDGE;
-      return { inputs: [{ ...last, seq, buttons }], neutral: false, repeat: true };
+      const gunButtons = last.buttons & ~Buttons.Fire;
+      this.standIns.set(seq, { buttons: gunButtons, before: this.gauss, fired: false });
+      return {
+        inputs: [{ ...last, seq, buttons }],
+        neutral: false,
+        repeat: true,
+        gun,
+        gunRepeat: { ...last, seq, buttons: gunButtons },
+      };
     }
     if (this.starved > LIMITS.neutralAfter) {
       this.synth = true;
@@ -301,19 +340,42 @@ export class Player {
         inputs: [neutralInput(this.ackSeq, this.yaw, this.pitch, this.weapon, this.bombKind)],
         neutral: true,
         repeat: false,
+        gun,
       };
     }
-    return { inputs, neutral: false, repeat: false };
+    return { inputs, neutral: false, repeat: false, gun };
   }
 
   /**
-   * Drops an input unsimulated. Only Fire and Alt it newly pressed are carried: a button
-   * already held before it stays as the next input has it, so a gauss charge held through
-   * the drop releases on the input that lets go, not one input later. The carried press
-   * keeps the dropped input's view angles and view tick, so it fires where the click aimed
-   * and rewinds to what the player saw then, not one input later in a flick.
+   * Drops an input unsimulated: one a repeat stood in for, one trimmed from a burst, or
+   * one pushed out of a full queue. Its gauss step still runs before the next command
+   * (gunSteps), with its own buttons and aim, as the client's predictor stepped it: a
+   * release in it fires, its Alt held counts toward the charge, and a release then a
+   * fresh press keeps both shots. With the gauss gun out it carries nothing more, since
+   * that step is its press. With another weapon only Fire and Alt it newly pressed are
+   * carried: a button already held before it stays as the next input has it. The carried
+   * press keeps the dropped input's view angles and view tick, so it fires where the click
+   * aimed and rewinds to what the player saw then, not one input later in a flick.
    */
   private drop(input: InputMsg): void {
+    const standIn = this.standIns.get(input.seq);
+    this.standIns.delete(input.seq);
+    const GUN = Buttons.Alt | Buttons.Fire | Buttons.Paused;
+    if (!standIn || this.rewound) this.gunSteps.push(input);
+    else if ((standIn.buttons & GUN) !== (input.buttons & GUN)) {
+      // The trigger changed in the late input (a release, mostly): unless the stand-in's step
+      // already fired, put the gun back to before it and step the real inputs instead.
+      if (!standIn.fired) {
+        this.gauss = standIn.before;
+        this.rewound = true;
+      }
+      this.gunSteps.push(input);
+    }
+    if (this.gunSteps.length > LIMITS.inputQueue * 4) this.gunSteps.shift();
+    if (input.weapon === 2) {
+      this.takenButtons = input.buttons;
+      return;
+    }
     const fresh = input.buttons & ~this.takenButtons & EDGE;
     if (fresh && !this.carry) {
       const { yaw, pitch, viewTick, viewFrac } = input;
@@ -321,6 +383,12 @@ export class Player {
     }
     this.carry |= fresh;
     this.takenButtons = input.buttons;
+  }
+
+  /** The gauss step of the repeat standing in for `seq` fired. */
+  standInFired(seq: number): void {
+    const s = this.standIns.get(seq);
+    if (s) s.fired = true;
   }
 
   record(tick: number, box: Aabb, alive: boolean): void {
