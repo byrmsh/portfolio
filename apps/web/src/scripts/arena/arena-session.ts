@@ -75,6 +75,7 @@ import { Effects } from './effects';
 import { boxNormal, muzzleWorld, type PelletFx, SHOT_PUNCH_DEG, ShotFx } from './shot-fx';
 import { PickupsView } from './pickups-view';
 import { PropsView } from './props-view';
+import { deathPush } from './ragdoll';
 import { buildArenaTown, type ArenaTown } from './town';
 import { Viewmodel, viewmodelCamera } from './viewmodel';
 
@@ -253,7 +254,7 @@ export class ArenaSession {
     this.disposer.add(() => townDisposer.dispose());
     this.town = buildArenaTown(this.stage, this.map, townDisposer, quality);
     const scene = this.stage.scene;
-    this.avatars = new Avatars(scene, townDisposer, MATCH.maxPlayers);
+    this.avatars = new Avatars(scene, townDisposer, MATCH.maxPlayers, this.world, this.propAabbs);
     this.propsView = new PropsView({
       scene,
       disposer: townDisposer,
@@ -733,6 +734,8 @@ export class ArenaSession {
       };
     }
     this.beams.add(t.segments, charged);
+    // Bodies in the beam's path are shoved along it.
+    for (const s of t.segments) this.avatars.beam(s.from, s.to, 2 + s.damage * 0.05);
     for (const m of t.marks) this.effects.sparks(m.at, 'metal');
   }
 
@@ -1066,7 +1069,8 @@ export class ArenaSession {
             this.death = { by: killer, weapon: e.weapon };
             sfx?.play('flatline');
           } else {
-            this.avatars.die(e.victim);
+            const at = this.posOf(e.victim);
+            this.avatars.die(e.victim, at ? deathPush(m.events, e.victim, at) : undefined);
             if (e.killer === me) sfx?.play('killConfirm');
           }
           break;
@@ -1164,6 +1168,7 @@ export class ArenaSession {
     const sfx = this.sfx;
     if (bomb === 'grenade') {
       this.explosions.blast(at, 'frag');
+      this.avatars.blast(at, BOMBS.grenade.radius * 0.6, 14);
       sfx?.grenadeExplode(at);
       return;
     }
