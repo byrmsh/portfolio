@@ -42,7 +42,7 @@ export const MOVE = {
   longJumpUp: 7.6031,
   /** The player must move faster than 50 units/s to long jump. */
   longJumpMinSpeed: 1.27,
-  /** Ticks after the crouch press within which a jump is a long jump (HL's 1 s flDuckTime). */
+  /** Ticks after the crouch press within which a crouched jump is a long jump (HL's 1 s flDuckTime). Walk held needs no window. */
   longJumpWindow: 30,
   /** The view kicks this far up on a long jump (HL punchangle -5). */
   longJumpPunchDeg: 5,

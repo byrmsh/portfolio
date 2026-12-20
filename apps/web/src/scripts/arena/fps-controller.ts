@@ -51,7 +51,9 @@ const KEYS: Record<string, string> = {
   Space: 'jump',
   ControlLeft: 'crouch',
   KeyC: 'crouch',
+  // Walk; walk held with jump is the long jump (crouch then jump, C then Space, works too).
   ShiftLeft: 'walk',
+  ShiftRight: 'walk',
   KeyE: 'use',
   // Trackpad-friendly attacks: hold R to fire, hold F for alt-fire (charge the gauss gun).
   KeyR: 'fire',
@@ -195,7 +197,7 @@ export class FpsController {
     }
     const k = KEYS[e.code];
     if (!k) return;
-    if (k === 'crouch' || k === 'jump') e.preventDefault();
+    if (k === 'crouch' || k === 'jump' || k === 'walk') e.preventDefault();
     if (down) this.held.add(k);
     else this.held.delete(k);
   }

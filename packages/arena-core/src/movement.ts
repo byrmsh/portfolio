@@ -277,14 +277,16 @@ export function stepPlayer(
   }
 
   // Jump whenever it is held on the ground (auto bunny hop); the bunny-hop cap cuts the take-off speed.
-  // Crouched within the window of the crouch press and moving, it is a long jump instead: HL sets the
-  // velocity outright after the cap, so the cap never touches it.
+  // Moving with walk held, or crouched within the window of the crouch press (HL's crouch then jump),
+  // it is a long jump instead: HL sets the velocity outright after the cap, so the cap never touches it.
+  // The speed test reads the velocity carried into this tick, before friction and the walk slowdown,
+  // so a runner who presses walk and jump together still long jumps, and walk held chains on landing.
   let longJump = false;
   if (jump && onGround) {
     const hs = Math.hypot(b.vx, b.vz);
+    const walk = (cmd.buttons & Buttons.Walk) !== 0;
     if (
-      crouch &&
-      crouchTicks <= MOVE.longJumpWindow &&
+      (walk || (crouch && crouchTicks <= MOVE.longJumpWindow)) &&
       Math.hypot(b.vx, b.vy, b.vz) > MOVE.longJumpMinSpeed
     ) {
       b.vx = -Math.sin(cmd.yaw) * MOVE.longJumpSpeed;

@@ -199,7 +199,7 @@ describe('long jump', () => {
     expect(hspeed(r.state)).toBe(0);
   });
 
-  it('is a plain jump when not crouching', () => {
+  it('is a plain jump when neither crouching nor walking', () => {
     const r = stepPlayer(running(), cmd({ forward: 1, buttons: J }), world, []);
     expect(r.longJump).toBe(false);
     expect(hspeed(r.state)).toBeLessThanOrEqual(MOVE.maxSpeed + 1e-6);
@@ -224,6 +224,35 @@ describe('long jump', () => {
     expect(jumps.slice(0, 2)).toEqual([true, true]);
     expect(jumps.length).toBeGreaterThanOrEqual(3);
     expect(jumps[2]).toBe(false);
+  });
+
+  it('takes off on walk and jump from a run, at the same velocities', () => {
+    const W = Buttons.Walk;
+    const f = flight(running(), cmd({ forward: 1, buttons: W | J }));
+    expect(f.first.longJump).toBe(true);
+    expect(f.first.state.vz).toBeCloseTo(-MOVE.longJumpSpeed, 6);
+    expect(f.first.state.vx).toBeCloseTo(0, 9);
+    expect(f.first.state.vy).toBeCloseTo(MOVE.longJumpUp - MOVE.gravity / 30, 6);
+    expect(f.distance).toBeGreaterThan(10.4);
+  });
+
+  it('long jumps on walk and jump from a walk, but not standing still', () => {
+    const W = Buttons.Walk;
+    const walking = run(standing(), cmd({ forward: 1, buttons: W }), 30, world);
+    expect(hspeed(walking)).toBeGreaterThan(MOVE.longJumpMinSpeed);
+    expect(stepPlayer(walking, cmd({ forward: 1, buttons: W | J }), world, []).longJump).toBe(true);
+    expect(stepPlayer(standing(), cmd({ buttons: W | J }), world, []).longJump).toBe(false);
+  });
+
+  it('chains on every landing while walk and jump stay held', () => {
+    const jumps: boolean[] = [];
+    let grounded = true;
+    run(running(), cmd({ forward: 1, buttons: Buttons.Walk | J }), 150, world, [], (r) => {
+      if (grounded && !r.state.onGround) jumps.push(r.longJump);
+      grounded = r.state.onGround;
+    });
+    expect(jumps.length).toBeGreaterThanOrEqual(5);
+    expect(jumps.every(Boolean)).toBe(true);
   });
 
   it('still bunny hops with jump held and crouch up', () => {
