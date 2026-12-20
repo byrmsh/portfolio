@@ -117,8 +117,16 @@ export class Hud {
   showLink(label: string | null, x: number, y: number) {
     this.linkTip.classList.toggle('is-visible', !!label);
     if (!label) return;
-    this.linkTip.textContent = format(this.labels.open_page, { page: label });
-    this.linkTip.style.transform = `translate(${Math.round(x + 16)}px, ${Math.round(y + 20)}px)`;
+    const tip = this.linkTip;
+    tip.textContent = format(this.labels.open_page, { page: label });
+    // Beside the pointer, flipped to its other side where it would leave the screen.
+    const margin = 8;
+    let left = x + 16;
+    if (left + tip.offsetWidth > this.root.clientWidth - margin)
+      left = Math.max(margin, x - 16 - tip.offsetWidth);
+    let top = y + 20;
+    if (top + tip.offsetHeight > this.root.clientHeight - margin) top = y - 12 - tip.offsetHeight;
+    tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
   }
 
   /** A short status line at the top (a page loading, or failing to); '' hides it. */
