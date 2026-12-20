@@ -35,6 +35,19 @@ Some web widgets fetch JSON endpoints during SSR (for example `/system-status.js
 - `web.geoRoundSecret.name` and `.key` name an existing Secret and key that feed `GEO_ROUND_SECRET`, the key that signs the guess game's round tokens. The chart creates no Secret; with no name set (the default) the variable is left out and each web process signs with a random key, so rounds in progress end when a pod restarts. The reference is `optional`, so a missing Secret does not block the pod.
 - The guess game endpoints (`/api/geo/*`) rate-limit each client address (`cf-connecting-ip`, else the socket address) in the web process's memory, which holds while `web.replicas` is 1.
 
+## Arena
+
+The arena (`apps/arena`) is the realtime game server behind `wss://<domain>/arena/ws`. Two values blocks drive it.
+
+`arena:` renders `arena-deployment` and `arena-service` (`templates/arena.yaml`) when `arena.enabled` is true, the default; `values-pr.yaml` in homelab sets it false, so PR previews never run an arena.
+
+- `arena.mode` is `ARENA_ENABLED` for both the web and the arena: `'0'` (default) hides everything (the arena closes every socket with 4009, the web answers 404 on `/auth/github/*` and on `/api/arena/*` except `status`); `'admin'` shows the crowbar only to a browser holding the `arena_preview` cookie and lets only admin ids play; `'1'` is public.
+- `arena.image`, `arena.imagePullSecrets` (default `ghcr-pull`), `arena.resources`.
+- `arena.sessionCookie` (`ARENA_SESSION_COOKIE`, default `__Host-arena_sid`) names the session cookie on both sides; the web sets `Secure` exactly when the name starts with `__Host-`.
+- `arena.minAccountAgeDays` (`ARENA_MIN_ACCOUNT_AGE_DAYS`, default 30) and `arena.adminGithubIds` (`ARENA_ADMIN_GITHUB_IDS`, comma-separated numeric GitHub ids) are shared by both sides.
+- `arena.env.redisUrl`, `arena.env.maxPlayers` (16), and `arena.env.allowedOrigin` (`ARENA_ALLOWED_ORIGIN`, the exact `Origin` every upgrade must carry; empty means `https://<global.domain>`).
+- The pod listens on 3100 (`ws`) and 3101 (`metrics`: `/health`, `/ready`, `/metrics`). It runs as a single replica with a surge rollout (`maxSurge: 1`, `maxUnavailable: 0`), so a new pod is ready before the old one drains its players with close code 1012. It holds no secret and mounts nothing; the root filesystem is read-only.
+
 ## Install / Upgrade
 
 ```bash

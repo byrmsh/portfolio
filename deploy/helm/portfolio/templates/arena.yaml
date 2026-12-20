@@ -1,0 +1,127 @@
+{{- if .Values.arena.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arena-deployment
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "portfolio.appLabel" . }}
+    component: arena
+spec:
+  # One process holds the one room, so never more than one ready pod.
+  replicas: 1
+  # Surge: the new pod becomes ready before the old one gets SIGTERM, sends NOTICE and
+  # closes with 1012, so reconnecting clients land on the new pod at once.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: {{ include "portfolio.appLabel" . }}
+      component: arena
+  template:
+    metadata:
+      labels:
+        app: {{ include "portfolio.appLabel" . }}
+        component: arena
+      {{- if .Values.global.previewHeadSha }}
+      annotations:
+        preview.bysh.dev/head-sha: {{ .Values.global.previewHeadSha | quote }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      {{- with .Values.arena.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: arena
+          image: '{{ .Values.arena.image.repository }}:{{ default (include "portfolio.imageTag" .) .Values.arena.image.tag }}'
+          imagePullPolicy: {{ default (include "portfolio.imagePullPolicy" .) .Values.arena.image.pullPolicy }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: PORT
+              value: '3100'
+            - name: METRICS_PORT
+              value: '3101'
+            - name: REDIS_URL
+              value: {{ .Values.arena.env.redisUrl | quote }}
+            - name: ARENA_ALLOWED_ORIGIN
+              value: {{ default (include "portfolio.siteOrigin" .) .Values.arena.env.allowedOrigin | quote }}
+            - name: ARENA_SESSION_COOKIE
+              value: {{ .Values.arena.sessionCookie | quote }}
+            - name: ARENA_ENABLED
+              value: {{ .Values.arena.mode | quote }}
+            - name: ARENA_MAX_PLAYERS
+              value: {{ .Values.arena.env.maxPlayers | quote }}
+            - name: ARENA_MIN_ACCOUNT_AGE_DAYS
+              value: {{ .Values.arena.minAccountAgeDays | quote }}
+            - name: ARENA_ADMIN_GITHUB_IDS
+              value: {{ .Values.arena.adminGithubIds | quote }}
+            - name: NODE_OPTIONS
+              value: --max-old-space-size=384
+          ports:
+            - name: ws
+              containerPort: 3100
+            - name: metrics
+              containerPort: 3101
+          resources:
+{{- toYaml .Values.arena.resources | nindent 12 }}
+          # /health fails when the tick loop has stalled for over 5 s.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            periodSeconds: 10
+          # /ready fails while draining or when Dragonfly is unreachable.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: arena-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "portfolio.appLabel" . }}
+    component: arena
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ include "portfolio.appLabel" . }}
+    component: arena
+  ports:
+    - name: ws
+      protocol: TCP
+      port: 3100
+      targetPort: ws
+    - name: metrics
+      protocol: TCP
+      port: 3101
+      targetPort: metrics
+{{- end }}

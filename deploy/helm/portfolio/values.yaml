@@ -7,6 +7,10 @@ global:
   previewHeadSha: ''
   # Default image pull policy for app workloads. Individual `*.image.pullPolicy` values can override this.
   imagePullPolicy: IfNotPresent
+  # The public host name. Production and previews set it (homelab domain-values.yaml, or the
+  # preview ApplicationSet); the arena origins default to https://<domain>, and to
+  # http://127.0.0.1:8080 when it is empty (local installs).
+  domain: ''
 
 db:
   pvc:
@@ -140,3 +144,38 @@ collectorCronJobs:
     limits:
       memory: 256Mi
       cpu: 500m
+
+# The arena: the realtime game server (apps/arena) and the switches it shares with the web.
+arena:
+  # Renders the arena Deployment and Service. values-pr.yaml in homelab sets false, so PR
+  # previews never run an arena.
+  enabled: true
+  # ARENA_ENABLED for both the web and the arena: '0' hidden (every socket closes 4009, the
+  # web answers 404 on /auth/github/* and /api/arena/* except status), 'admin' (crowbar only
+  # with the arena_preview cookie, only admin ids play), '1' public.
+  mode: '0'
+  image:
+    repository: portfolio-arena
+    tag: dev
+    pullPolicy: IfNotPresent
+  # Names of existing image pull Secrets (ghcr-pull exists in the portfolio namespace).
+  imagePullSecrets:
+    - ghcr-pull
+  # ARENA_SESSION_COOKIE for both sides. A __Host- name makes the web set Secure.
+  sessionCookie: __Host-arena_sid
+  minAccountAgeDays: '30'
+  # Comma-separated numeric GitHub ids that are never auto-banned and may play in admin mode.
+  adminGithubIds: ''
+  env:
+    redisUrl: redis://db-service:6379/0
+    # ARENA_ALLOWED_ORIGIN, compared byte for byte with each upgrade's Origin. Empty means
+    # https://<global.domain>.
+    allowedOrigin: ''
+    maxPlayers: '16'
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: '1'
