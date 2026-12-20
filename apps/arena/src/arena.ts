@@ -225,7 +225,7 @@ export function createArena(deps: ArenaDeps) {
         return send(200, `${room.count}\n`);
       }
       if (path === '/test/place') {
-        // Puts player `id` on the ground at (x, z), unprotected: browser checks stage fights with it.
+        // Puts player `id` on the ground at (x, z), or at height y, unprotected: browser checks stage fights with it.
         const p = room.players[Number(q.get('id'))];
         const x = Number(q.get('x'));
         const z = Number(q.get('z'));
@@ -233,7 +233,11 @@ export function createArena(deps: ArenaDeps) {
         const state = roundState({
           ...p.state,
           x,
-          y: room.groundAt(x, z),
+          // An explicit y stands the player on something else, a prop say.
+          y:
+            q.has('y') && Number.isFinite(Number(q.get('y')))
+              ? Number(q.get('y'))
+              : room.groundAt(x, z),
           z,
           vx: 0,
           vy: 0,
