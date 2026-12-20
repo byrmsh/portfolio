@@ -950,8 +950,8 @@ export class ArenaSession {
 
   /**
    * Called every tick with our own gun's charge in inputs (null when not charging). The
-   * spin-up loop's pitch follows it: 1.10 at the start, 1.50 at GAUSS.chargeMin (15), then
-   * linear to 2.50 at GAUSS.chargeFull (45).
+   * spin-up loop's pitch follows it: 1.10 through the spin-up, a step to 1.50 at
+   * GAUSS.chargeMin (15), then linear to 2.50 at GAUSS.chargeFull (45).
    */
   private gaussSpin(charge: number | null) {
     if (!this.sfx) return;

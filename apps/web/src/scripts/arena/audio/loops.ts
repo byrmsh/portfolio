@@ -17,13 +17,15 @@ export interface Loop {
 const FOREVER = 1e6;
 
 /**
- * The spin-up's pitch scale for a charge as a share of a full one: 1.10 when
- * it starts, 1.50 at the end of the spin-up (a third of a full charge), then
- * linear to 2.50 at full charge, where it stays until the overcharge.
+ * The spin-up's pitch scale for a charge as a share of a full one, after HL1
+ * multiplayer (HLSDK dlls/gauss.cpp SecondaryAttack): the press plays the loop
+ * at pitch 110 and nothing changes it during the 0.5 s spin-up, then each frame
+ * sets 100 + 100 per second charged, so it steps to 1.50 when the spin-up ends
+ * (a third of a full charge) and climbs to 2.50 at full charge, where it stays.
  */
 export function spinPitch(share: number): number {
   const s = Math.min(1, Math.max(0, share));
-  return s < 1 / 3 ? 1.1 + 1.2 * s : 1.5 + 1.5 * (s - 1 / 3);
+  return s < 1 / 3 ? 1.1 : 1.5 + 1.5 * (s - 1 / 3);
 }
 
 export function buildLoop(
