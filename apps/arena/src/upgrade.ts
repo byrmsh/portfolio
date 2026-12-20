@@ -82,6 +82,9 @@ export async function handleUpgrade(
     if (!released) releaseIp(ctx, ip);
     released = true;
   };
+  // ws answers some bad upgrades (a wrong Sec-WebSocket-Version or key, a repeated
+  // subprotocol) with 400 itself and never calls back: the slot goes with the socket.
+  socket.once('close', release);
   let fails = 0;
   try {
     fails = Number((await ctx.kv.get(ArenaKeys.authFail(ip))) ?? 0);

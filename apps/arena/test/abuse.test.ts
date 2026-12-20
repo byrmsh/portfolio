@@ -1,11 +1,13 @@
 // The automated abuse cases of plan section 8.2 that the walking-boxes server
 // covers; the fire-rate and lag-compensation cases arrive with combat.
 
-import { ArenaKeys, Close, LIMITS, MOVE, sessionKey } from '@portfolio/arena-core';
+import { ArenaKeys, Close, LIMITS, MOVE, PROTOCOL, sessionKey } from '@portfolio/arena-core';
+import { randomBytes } from 'node:crypto';
+import { request } from 'node:http';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ADMIN, Harness, HttpRefused, OPEN_MAP, until, type Bot } from './bot.ts';
+import { ADMIN, Harness, HttpRefused, OPEN_MAP, ORIGIN, until, type Bot } from './bot.ts';
 import { hashSid } from '../src/session.ts';
 import { TICK_MS } from '../src/arena.ts';
 
@@ -31,6 +33,36 @@ function heapAfterGc(): number {
   gc();
   return process.memoryUsage().heapUsed;
 }
+/** A hand-made upgrade request with some headers overridden; resolves the HTTP status. */
+function rawUpgrade(port: number, ip: string, over: Record<string, string>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      port,
+      host: '127.0.0.1',
+      path: '/arena/ws',
+      headers: {
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        origin: ORIGIN,
+        'cf-connecting-ip': ip,
+        'sec-websocket-version': '13',
+        'sec-websocket-key': randomBytes(16).toString('base64'),
+        'sec-websocket-protocol': PROTOCOL,
+        ...over,
+      },
+    });
+    req.on('response', (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode ?? 0));
+    });
+    req.on('upgrade', (_res, socket) => {
+      socket.destroy();
+      resolve(101);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 const flat = (s: { x: number; z: number }, t: { x: number; z: number }) =>
   Math.hypot(s.x - t.x, s.z - t.z);
 
@@ -45,6 +77,18 @@ describe('abuse', () => {
     bots[0].close();
     await until(() => h.arena.room.count === 2, 'leave');
     await h.connect({ ip: '203.0.113.9' }).join();
+  });
+
+  it('upgrades ws refuses itself free their per-IP slot', async () => {
+    h = await Harness.start();
+    const bad: Record<string, string>[] = [
+      { 'sec-websocket-version': '12' },
+      { 'sec-websocket-key': 'short' },
+      { 'sec-websocket-protocol': `${PROTOCOL}, ${PROTOCOL}` },
+      { 'sec-websocket-version': '12' },
+    ];
+    for (const headers of bad) expect(await rawUpgrade(h.port, '203.0.113.7', headers)).toBe(400);
+    await h.connect({ ip: '203.0.113.7' }).join();
   });
 
   it('handshake stall: closed 4000 after 5 s without HELLO', async () => {
