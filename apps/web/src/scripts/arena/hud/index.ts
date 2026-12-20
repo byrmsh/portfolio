@@ -8,7 +8,6 @@
 // data-arena-health, data-arena-armour and data-arena-weapon. Everything a
 // player or the server names (logins) is written with textContent.
 
-import './hud.css';
 import type { KillWeapon, WeaponSlot } from '@portfolio/arena-core';
 import {
   Cards,

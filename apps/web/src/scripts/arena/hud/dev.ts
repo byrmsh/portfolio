@@ -5,6 +5,8 @@
 
 import { DEFAULT_LOCALE, translations } from '../../../i18n/translations';
 import { ArenaHud, type ArenaLabels, type HudAction } from './index';
+import './hud.css';
+import '../touch.css';
 
 // The real strings, so the fixture cannot drift from what the page sends.
 const LABELS = translations[DEFAULT_LOCALE].arena as ArenaLabels;

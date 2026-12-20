@@ -4,7 +4,6 @@
 // Several touches work at once; each pointer keeps the role it started with.
 
 import { Buttons } from '@portfolio/arena-core';
-import './touch.css';
 
 /** Stick travel for full speed (px). */
 const STICK_PX = 56;

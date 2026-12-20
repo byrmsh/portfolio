@@ -29,6 +29,7 @@ import {
 import townJson from '@portfolio/arena-core/map/town.json';
 import { Scene, Vector3 } from 'three';
 import { Disposer } from '../explorer/scene/disposer';
+import { mountArenaStyles } from './styles';
 import { detectQuality } from '../explorer/scene/quality';
 import { PageShell } from '../explorer/scene/shell';
 import { Stage } from '../explorer/scene/stage';
@@ -174,6 +175,7 @@ export class ArenaSession {
     this.status = await fetchStatus(signal).catch(() => null);
     if (this.phase !== 'loading') throw new Error('aborted');
 
+    mountArenaStyles(this.disposer);
     const quality = detectQuality();
     this.stage = new Stage(this.disposer, quality);
     this.hud = new ArenaHud(this.ctx.labels, (a) => this.onAction(a));
