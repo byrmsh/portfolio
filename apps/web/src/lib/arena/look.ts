@@ -37,3 +37,25 @@ export function applyKeyLook(view: View, x: number, y: number, dt: number, s: Lo
     pitch: clamp(view.pitch - y * turn * (s.invertY ? -1 : 1), -PITCH_LIMIT, PITCH_LIMIT),
   };
 }
+
+const DEG = Math.PI / 180;
+/** The narrowest horizontal view a portrait screen is cut down to, in degrees. */
+export const MIN_HFOV = 60;
+
+const vertical = (hfovDeg: number, aspect: number) =>
+  (2 * Math.atan(Math.tan((hfovDeg * DEG) / 2) / aspect)) / DEG;
+
+/**
+ * The camera's vertical field of view, in degrees, for the field-of-view
+ * setting `hfovDeg` (the horizontal view on a 4:3 or wider screen) on a canvas
+ * of `aspect` (width / height). On 4:3 and wider it keeps the setting across.
+ * Narrower than 4:3 (a window snapped to half the screen, a portrait phone),
+ * keeping the setting across would stretch the view into a fisheye, so the
+ * vertical view stays at the 4:3 one and the horizontal view narrows, but not
+ * below MIN_HFOV.
+ */
+export function viewFov(hfovDeg: number, aspect: number): number {
+  const across = vertical(hfovDeg, aspect);
+  const cap = Math.max(vertical(hfovDeg, 4 / 3), vertical(MIN_HFOV, aspect));
+  return Math.min(across, cap);
+}

@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { applyKeyLook, applyLook, PITCH_LIMIT, RAD_PER_COUNT } from './look';
+import { applyKeyLook, applyLook, MIN_HFOV, PITCH_LIMIT, RAD_PER_COUNT, viewFov } from './look';
+
+describe('viewFov', () => {
+  const across = (vfov: number, aspect: number) =>
+    (2 * Math.atan(Math.tan((vfov * Math.PI) / 360) * aspect) * 180) / Math.PI;
+
+  it('keeps the setting across on 4:3 and wider screens', () => {
+    for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
+      expect(across(viewFov(90, aspect), aspect)).toBeCloseTo(90);
+    }
+  });
+
+  it('holds the 4:3 vertical view on a window narrower than 4:3', () => {
+    expect(viewFov(90, 0.9)).toBeCloseTo(viewFov(90, 4 / 3));
+    expect(viewFov(90, 1)).toBeLessThan(80);
+  });
+
+  it('keeps at least MIN_HFOV across on a portrait phone', () => {
+    const aspect = 9 / 19.5;
+    expect(across(viewFov(90, aspect), aspect)).toBeCloseTo(MIN_HFOV);
+  });
+});
 
 const s = { sensitivity: 1, invertY: false };
 
