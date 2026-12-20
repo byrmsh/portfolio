@@ -7,6 +7,7 @@
 //                         (benches and bins are the street's own instances, from the props layer built
 //                         on the baked town's plan with dynamicProps, through its PropHandles)
 //   crates=40             with set=budget: every prop a crate (the worst case for this lane's own meshes)
+//   set=ragdoll           four deaths as ragdolls: shotgun, on a box, grenade, fall (at=4 shows them at rest)
 //   set=viewmodel         the first-person arms; weapon=1|2|3|4, hold=1, double=1 (the shotgun's double blast); guides=1 outlines the
 //                         crosshair, the touch buttons' box (touch.css) and the HUD weapons panel
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
@@ -15,6 +16,7 @@
 // window.__gallery exposes { ready, stats(), dispose(), memory() } for scripted checks.
 
 import {
+  BoxGeometry,
   Color,
   DirectionalLight,
   Fog,
@@ -33,7 +35,13 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import type { ArenaMap, MapProp, PlayerView, PropView } from '@portfolio/arena-core';
+import {
+  buildCollisionWorld,
+  type ArenaMap,
+  type MapProp,
+  type PlayerView,
+  type PropView,
+} from '@portfolio/arena-core';
 import town from '@portfolio/arena-core/map/town.json' with { type: 'json' };
 import type { CityPlan } from '../../../lib/explorer/types';
 import { Disposer } from '../../explorer/scene/disposer';
@@ -47,6 +55,7 @@ import { Effects } from '../effects';
 import { Explosions } from '../explosions';
 import { PickupsView } from '../pickups-view';
 import { PropsView } from '../props-view';
+import { NO_PUSH, type DeathPush } from '../ragdoll';
 import { Viewmodel, viewmodelCamera } from '../viewmodel';
 import { flashBody, grenadeBody, smokeBody } from './bombs';
 import { crowbarGeometry } from './crowbar';
@@ -463,6 +472,66 @@ if (set === 'lineup') {
   });
   camera.position.set(0, 1.63, 6);
   camera.lookAt(0, 1.5, 0);
+} else if (set === 'ragdoll') {
+  // Four deaths every 8 s, at 0.3 s into the cycle: a shotgun at point blank, a body
+  // on a 1 m box knocked down by a crowbar, a grenade from the left, and a fall.
+  const box = { minX: -0.4, minY: 0, minZ: -1, maxX: 1.6, maxY: 1, maxZ: 1 };
+  const world = buildCollisionWorld({
+    statics: [box],
+    bounds: { minX: -40, minY: 0, minZ: -40, maxX: 40, maxY: 30, maxZ: 40 },
+  });
+  const crate = new Mesh(
+    disposer.track(new BoxGeometry(box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ)),
+    disposer.track(new MeshStandardMaterial({ color: 0x8a7f72, roughness: 0.9 })),
+  );
+  crate.position.set(
+    (box.minX + box.maxX) / 2,
+    (box.minY + box.maxY) / 2,
+    (box.minZ + box.maxZ) / 2,
+  );
+  arena.add(crate);
+  disposer.add(() => arena.remove(crate));
+  const avatars = new Avatars(arena, disposer, 8, world);
+  const effects = new Effects(arena, disposer);
+  const logins = new Map<number, { hair: number }>();
+  ['ada', 'linus', 'grace', 'ken'].forEach((n, i) => logins.set(i, { hair: hairIndex(n) }));
+  const bodies: { v: PlayerView; push: DeathPush }[] = [
+    {
+      v: view(0, -3.2, 0.5, { yaw: 0.4, weapon: 3 }),
+      push: { dir: { x: 0.3, y: 0, z: -1 }, speed: 7, up: 2, kind: 'shot' },
+    },
+    {
+      v: view(1, 0.6, 0, { y: 1, yaw: Math.PI / 2 }),
+      push: { dir: { x: -0.2, y: 0, z: 1 }, speed: 1.5, up: 0.3, kind: 'shot' },
+    },
+    {
+      v: view(2, -1.5, -2.5, { yaw: -0.8, weapon: 2 }),
+      push: { dir: { x: 0.9, y: 0.2, z: 0.4 }, speed: 5, up: 3, kind: 'blast' },
+    },
+    { v: view(3, 3.4, 0.5, { yaw: 2.6 }), push: { ...NO_PUSH, kind: 'fall' } },
+  ];
+  label('shotgun', -3.2, 2.2, 0.5);
+  label('on a box', 0.6, 3.1, 0);
+  label('grenade', -1.5, 2.2, -2.5);
+  label('fall', 3.4, 2.2, 0.5);
+  let cycleSeen = -1;
+  steps.push((t, dt) => {
+    const cycle = Math.floor(t / 8);
+    const ct = t - cycle * 8;
+    const alive = ct < 0.3 || ct > 7.6;
+    const views = bodies.map((b) => ({ ...b.v, alive }));
+    if (cycle !== cycleSeen && ct >= 0.3) {
+      cycleSeen = cycle;
+      for (const b of bodies) avatars.die(b.v.id, b.push);
+    }
+    avatars.sync(views, logins, t * 1000);
+    effects.blobs(views.filter((v) => v.alive).map((v) => ({ x: v.x, y: v.y, z: v.z })));
+    effects.frame(dt);
+  });
+  camera.fov = 45;
+  camera.updateProjectionMatrix();
+  camera.position.set(0.5, 4.2, 8.5);
+  camera.lookAt(0.3, 0.4, 0);
 }
 
 window.addEventListener('resize', () => {
