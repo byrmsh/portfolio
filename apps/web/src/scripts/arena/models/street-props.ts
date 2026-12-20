@@ -1,6 +1,6 @@
 // Benches and bins as the street draws them (scene/environment/props.ts),
 // for the props that have no instance in the street's own meshes: a map whose
-// bench or bin carries no `spot` (the hand-written fixture), and the gallery.
+// bench or bin carries no `spot` (the hand-written fixture).
 // Origins at the centre of the prop's box (PROPS.bench.half, PROPS.bin.half).
 
 import { BoxGeometry, type BufferGeometry, CylinderGeometry } from 'three';

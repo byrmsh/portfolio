@@ -16,7 +16,7 @@ import {
 import type { ArenaMap, MapProp, PropView, Vec3 } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crateGeometry } from './models/crate';
-import type { PropHandle, PropHandles } from './models/prop-handles';
+import type { PropHandle, PropHandles } from '../explorer/scene/environment';
 import { benchGeometry, binGeometry, FEET_TO_CENTRE } from './models/street-props';
 
 interface Slot {

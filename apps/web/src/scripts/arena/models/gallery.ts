@@ -4,6 +4,8 @@
 //   theme=day|dusk        scene theme (default day; dusk also sets the page's dark theme)
 //   set=lineup            the researcher in every pose, both weapons, crate, pickups, decal, sparks (default)
 //   set=budget            16 players, 40 props (24 street benches and bins and 16 crates), 12 pickups
+//                         (benches and bins are the street's own instances, from the props layer built
+//                         on the baked town's plan with dynamicProps, through its PropHandles)
 //   crates=40             with set=budget: every prop a crate (the worst case for this lane's own meshes)
 //   set=viewmodel         the first-person arms; weapon=1|2, hold=1
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
@@ -17,6 +19,7 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  type InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -30,9 +33,14 @@ import {
   WebGLRenderer,
 } from 'three';
 import type { ArenaMap, MapProp, PlayerView, PropView } from '@portfolio/arena-core';
+import town from '@portfolio/arena-core/map/town.json' with { type: 'json' };
+import type { CityPlan } from '../../../lib/explorer/types';
 import { Disposer } from '../../explorer/scene/disposer';
+import type { PropHandles } from '../../explorer/scene/environment';
+import { propsLayer } from '../../explorer/scene/environment/props';
+import { detectQuality } from '../../explorer/scene/quality';
 import { asphaltTexture, lawnTexture } from '../../explorer/scene/textures';
-import { readPalette } from '../../explorer/scene/theme';
+import { readPalette, readThemes } from '../../explorer/scene/theme';
 import { Avatars } from '../avatars';
 import { Effects } from '../effects';
 import { PickupsView } from '../pickups-view';
@@ -49,7 +57,6 @@ import {
   prongMatrix,
 } from './grabber';
 import { hairIndex } from './palette';
-import { stubPropHandles } from './prop-handles';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('theme') === 'dusk' ? 'dusk' : 'day';
@@ -98,6 +105,38 @@ scene.add(road);
 const arena = new Scene();
 scene.add(arena);
 const disposer = new Disposer();
+
+/**
+ * The street's real bench and bin instances: the props layer built on the
+ * baked town's plan with dynamicProps, released by the gallery's disposer.
+ * Everything else that layer draws (trees, lamps, lawns) is hidden, and every
+ * bench and bin starts hidden until PropsView places it. The street sits
+ * outside `arena`, so stats() counts it with the town: in the game these
+ * meshes are drawn whether or not the arena moves them.
+ */
+function streetProps(): PropHandles {
+  const street = new Scene();
+  const layer = propsLayer({
+    scene: street,
+    renderer,
+    plan: town.plan as unknown as CityPlan,
+    palette,
+    themes: readThemes(),
+    quality: detectQuality(),
+    disposer,
+    anisotropy: anis,
+    dynamicProps: true,
+  });
+  const handles = layer.props;
+  if (!handles) throw new Error('the props layer gave no prop handles');
+  const movable = new Set<unknown>(handles.handles.map((h): InstancedMesh => h.mesh));
+  for (const child of street.children) child.visible = movable.has(child);
+  for (const h of handles.handles) handles.hide(h);
+  handles.commit();
+  scene.add(street);
+  disposer.add(() => scene.remove(street));
+  return handles;
+}
 
 type Step = (t: number, dt: number) => void;
 const steps: Step[] = [];
@@ -180,7 +219,7 @@ if (set === 'lineup') {
     ],
     [{ x: 2.8, z: 3.8, yaw: 0 }],
   );
-  const handles = stubPropHandles(arena, disposer, 1, 1);
+  const handles = streetProps();
   const props = new PropsView({ scene: arena, disposer, handles, map: items });
   const pickups = new PickupsView(arena, disposer, items, reducedMotion);
   spawnDecals(arena, disposer, items.spawns);
@@ -321,7 +360,7 @@ if (set === 'lineup') {
     yaw: 0,
   }));
   const map = mapWith(props, pickupsList, spawns);
-  const handles = stubPropHandles(arena, disposer, benches, bins);
+  const handles = streetProps();
   const propsView = new PropsView({ scene: arena, disposer, handles, map });
   const pickups = new PickupsView(arena, disposer, map, reducedMotion);
   spawnDecals(arena, disposer, spawns);
