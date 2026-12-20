@@ -45,17 +45,17 @@ export interface FpsOptions {
   signal: AbortSignal;
   /** Pointer lock was lost while playing (Escape, or the window lost focus). */
   onPause(): void;
-  /** A weapon key: 1 to 3, or a wheel step or Q (0 = next). */
-  onWeapon(slot: WeaponSlot | 0): void;
+  /** A weapon key: 1 to 4, a wheel step (0 = next), or Q (-1 = the last weapon held). */
+  onWeapon(slot: WeaponSlot | 0 | -1): void;
 }
 
 /** Weapon keys: slots 1 to 4 (4 again cycles the bomb kind), and Q for the next weapon. */
-const WEAPON_KEYS: Record<string, WeaponSlot | 0> = {
+const WEAPON_KEYS: Record<string, WeaponSlot | 0 | -1> = {
   Digit1: 1,
   Digit2: 2,
   Digit3: 3,
   Digit4: 4,
-  KeyQ: 0,
+  KeyQ: -1,
 };
 
 const KEYS: Record<string, string> = {

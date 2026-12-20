@@ -171,6 +171,8 @@ export class ArenaSession {
   private you = -1;
   private seq = 0;
   private weapon: WeaponSlot = 1;
+  /** The weapon held before the current one, for Q (HL's lastinv). */
+  private lastWeapon: WeaponSlot = 2;
   /** Our own shotgun's pump cycle, stepped on every sent input as the server steps it: shots play at once. */
   private shotgun: ShotgunState = SHOTGUN_IDLE;
   /** Pump sounds due (performance.now ms): ours have no player, others are heard where they stand. */
@@ -294,9 +296,10 @@ export class ArenaSession {
       onWeapon: (slot) => {
         const next = selectSlot(
           { weapon: this.weapon, kind: this.bombKind },
-          slot === 0 ? NEXT_WEAPON[this.weapon] : slot,
+          slot === 0 ? NEXT_WEAPON[this.weapon] : slot === -1 ? this.lastWeapon : slot,
           this.ammo,
         );
+        if (next.weapon !== this.weapon) this.lastWeapon = this.weapon;
         // A kind change mid-pin waits for the throw: the server keeps the pinned kind.
         if (!this.pinOut) this.bombKind = next.kind;
         this.weapon = next.weapon;
