@@ -13,7 +13,7 @@ import { exitToward, nearestNodeOnPage, pageEdges, pagePoint } from '../../../li
 import type { CityPlan } from '../../../lib/explorer/types';
 import { InsetMap, type InsetMapView } from '../inset-map';
 import { clonePage, type PageClone } from '../page-clone';
-import type { Palette } from './theme';
+import { siteIsDark, type Palette } from './theme';
 
 /** Page px across the small map's height. */
 const SMALL_SPAN_PX = 900;
@@ -52,7 +52,10 @@ export class TownMap {
   readonly map: InsetMap;
   private readonly page: PageClone;
   private readonly edges: [number, number][];
-  private readonly street: string;
+  /** The drop overlay's street blue (drag.css --drop-stroke), per site theme. */
+  private get street(): string {
+    return siteIsDark() ? '#38bdf8' : '#1d8fe1';
+  }
   private last = '';
   private transform = '';
   /** The checkpoint the keyboard cursor is on, while the grown map has focus. */
@@ -64,8 +67,6 @@ export class TownMap {
   ) {
     this.page = clonePage();
     this.edges = pageEdges(o.plan.graph, this.page.width, this.page.height);
-    // The drop overlay's street blue (drag.css --drop-stroke).
-    this.street = o.palette.dusk ? '#38bdf8' : '#1d8fe1';
     this.map = new InsetMap(parent, {
       corner: 'bottom-left',
       label: o.label,

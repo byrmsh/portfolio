@@ -188,6 +188,13 @@ class GuessGame implements Game {
       () => this.say(L.guess_offline),
     );
     signal.addEventListener('abort', () => clearTimeout(this.toastTimer));
+    // The map follows the site's theme (its colours come from the CSS).
+    const themes = new MutationObserver(() => this.map.redraw());
+    themes.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    signal.addEventListener('abort', () => themes.disconnect());
     this.render();
   }
 

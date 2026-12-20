@@ -14,8 +14,15 @@
 // shop disc, plant fan). Shared materials live in a module cache: call
 // disposeBuildingCache() once the whole town is torn down (after every
 // building's own dispose()), never while any building is still in a scene.
+//
+// Theme changes: prepareTheme() models the building once more in the other
+// theme and keeps only what differs: the body's colours and light as extra
+// vertex attributes (blended in the shader by themeBuildings()), and the
+// other theme's signs and tickers as hidden meshes, shown by showTheme().
+// The geometry is the same in both themes (the archetypes draw the same
+// shapes and only pick other colours), which buildings.test.ts checks.
 
-import { Group, Mesh, type Object3D } from 'three';
+import { Float32BufferAttribute, Group, Mesh, type BufferGeometry, type Object3D } from 'three';
 import { ARCHETYPES } from '../../../../lib/explorer/archetype';
 import type { Archetype, BuildingDesign } from '../../../../lib/explorer/types';
 import { archetypes } from './archetypes';
@@ -57,6 +64,10 @@ export interface BuiltBuilding {
   dispose(): void;
   /** Animation; t in seconds. Only present when the building has something to animate. */
   tick?(t: number): void;
+  /** Models the other theme's colours, lights and signs (once; cheap when done). */
+  prepareTheme(): void;
+  /** Shows the other theme's signs (true) or the built theme's (false). */
+  showTheme(other: boolean): void;
 }
 
 /** Smallest footprint a builder works with (m). */
@@ -86,10 +97,33 @@ export function disposeBuildingCache() {
   materials.clear();
 }
 
+/**
+ * Blends every building built in `mode` towards the other theme: 0 shows
+ * the built theme, 1 the other (after each building's prepareTheme()).
+ */
+export function themeBuildings(mode: 'day' | 'dusk', alt: number) {
+  const m = materials.get(mode);
+  if (m) m.alt.value = alt;
+}
+
 /** Resolves when the sign fonts (IBM Plex Sans and Mono) are loaded; signs redraw themselves anyway. */
 export const buildingFontsReady = signFontsReady;
 
-export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBuilding {
+/** What one modelling pass produces, before it becomes a BuiltBuilding. */
+interface Assembly {
+  object: Group;
+  body: BodyMaterial;
+  /** Meshes in the shared body material (the body, then moving parts), in the order made. */
+  bodies: Mesh[];
+  /** The sign and ticker meshes, in the order made. */
+  extras: Mesh[];
+  owned: { dispose(): void }[];
+  /** Moving parts' updates, then tickers' (tickers last, so the other theme's can be added). */
+  updates: ((t: number) => void)[];
+  tickers: ((t: number) => void)[];
+}
+
+function assemble(spec: BuildingSpec, theme: BuildingTheme): Assembly {
   const palette = townPalette({ mode: theme.mode, accent: theme.accent || '#10b981' });
   const body = bodyMaterial(theme.mode);
   // Builders model a slightly smaller plot, so cornices, eaves and plinths that
@@ -109,6 +143,9 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
   object.name = `building:${spec.archetype}`;
   const owned: { dispose(): void }[] = [];
   const updates: ((t: number) => void)[] = [];
+  const tickers: ((t: number) => void)[] = [];
+  const bodies: Mesh[] = [];
+  const extras: Mesh[] = [];
   const lightRandom = rng(spec.seed * 31 + 7);
 
   const ctx: Ctx = {
@@ -134,14 +171,16 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
       mesh.receiveShadow = true;
       mesh.name = 'moving';
       object.add(mesh);
+      bodies.push(mesh);
       updates.push((t) => update(mesh, t));
     },
     ticker(text, tw, th, x, y, z) {
       const t = createTicker(text, tw, th, palette);
       t.mesh.position.set(x, y, z);
       object.add(t.mesh);
+      extras.push(t.mesh);
       owned.push(t);
-      updates.push(t.tick);
+      tickers.push(t.tick);
     },
     lit(chance = 0.62) {
       if (!palette.dusk) return null;
@@ -165,12 +204,27 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
     mesh.receiveShadow = true;
     mesh.name = 'body';
     object.add(mesh);
+    bodies.unshift(mesh);
   }
   const signMesh = signs.build();
   if (signMesh) {
     object.add(signMesh.mesh);
+    extras.unshift(signMesh.mesh);
     owned.push(signMesh);
   }
+  return { object, body, bodies, extras, owned, updates, tickers };
+}
+
+/** A copy of a geometry's attribute under another name, or of `fallback` when it has none. */
+function copyAttribute(from: BufferGeometry, name: string, fallback: BufferGeometry) {
+  const a = from.getAttribute(name) ?? fallback.getAttribute(name);
+  return new Float32BufferAttribute(Float32Array.from(a.array), a.itemSize);
+}
+
+export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBuilding {
+  const built = assemble(spec, theme);
+  const { object, body, owned, updates, tickers } = built;
+  const geometry = built.bodies.find((m) => m.name === 'body')?.geometry ?? null;
 
   let height = 0;
   object.traverse((o: Object3D) => {
@@ -184,8 +238,11 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
   const hasBlink = geometry?.getAttribute('surface')
     ? hasBlinking(geometry.getAttribute('surface').array)
     : false;
-  const animated = updates.length > 0 || hasBlink;
+  const animated = updates.length + tickers.length > 0 || hasBlink;
   let disposed = false;
+  /** The other theme's signs and tickers, paired with the built ones. */
+  let swaps: [Mesh, Mesh][] | null = null;
+  let showingOther = false;
   return {
     object,
     height,
@@ -200,8 +257,44 @@ export function buildBuilding(spec: BuildingSpec, theme: BuildingTheme): BuiltBu
       ? (t: number) => {
           body.time.value = t;
           for (const u of updates) u(t);
+          for (const u of tickers) u(t);
         }
       : undefined,
+    prepareTheme() {
+      if (swaps || disposed) return;
+      const other = assemble(spec, {
+        mode: theme.mode === 'dusk' ? 'day' : 'dusk',
+        accent: theme.accent,
+      });
+      built.bodies.forEach((mesh, i) => {
+        const g = mesh.geometry;
+        const o = other.bodies[i]?.geometry;
+        const src =
+          o && o.getAttribute('position').count === g.getAttribute('position').count ? o : g;
+        g.setAttribute('colorAlt', copyAttribute(src, 'color', g));
+        g.setAttribute('emissionAlt', copyAttribute(src, 'emission', g));
+      });
+      for (const m of other.bodies) m.geometry.dispose();
+      // Signs and tickers move into this building, hidden until showTheme(true).
+      swaps = [];
+      built.extras.forEach((mesh, i) => {
+        const alt = other.extras[i];
+        if (!alt) return;
+        alt.visible = false;
+        object.add(alt);
+        swaps!.push([mesh, alt]);
+      });
+      for (const item of other.owned) owned.push(item);
+      for (const t of other.tickers) tickers.push(t);
+    },
+    showTheme(on) {
+      if (!swaps || on === showingOther) return;
+      showingOther = on;
+      for (const [mine, alt] of swaps) {
+        mine.visible = !on;
+        alt.visible = on;
+      }
+    },
   };
 }
 

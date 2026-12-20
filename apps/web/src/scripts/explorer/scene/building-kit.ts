@@ -2,5 +2,5 @@
 // imports buildBuilding and its types from here, never from ./buildings
 // directly, so the builder stays swappable.
 
-export { buildBuilding, disposeBuildingCache } from './buildings';
+export { buildBuilding, disposeBuildingCache, themeBuildings } from './buildings';
 export type { Archetype, BuildingSpec, BuildingTheme, BuiltBuilding, SignFace } from './buildings';

@@ -3,6 +3,8 @@
 // gutters, drains and manhole covers, and paved lanes between the buildings
 // of a row. Geometry is built from the plan's street segments
 // (lib/explorer/furniture.ts places the details); textures tile in world space.
+// A theme change retints the textures through their materials' colour and
+// blends the details' vertex colours.
 
 import {
   BufferGeometry,
@@ -18,6 +20,7 @@ import { ROAD_M } from '../../../../lib/explorer/constants';
 import { JUNCTION_CLEAR_M, streetPaint } from '../../../../lib/explorer/furniture';
 import type { StreetSegment } from '../../../../lib/explorer/types';
 import { asphaltTexture, lawnTexture, pavingTexture } from '../textures';
+import { mixColor, mixNumber, retint, type Palette } from '../theme';
 import type { LayerFactory } from './index';
 
 interface Quad {
@@ -89,14 +92,41 @@ function roadQuad(s: StreetSegment): Quad {
   };
 }
 
-/** Paints quads in one colour as vertex colours, so several colours share a draw call. */
-function tinted(geometry: BufferGeometry, color: string): BufferGeometry {
-  const c = new Color(color);
+/**
+ * Paints a geometry in one colour as vertex colours, so several colours share
+ * a draw call: `color` in the day colour and `colorDusk` in the dusk one.
+ */
+function tinted(geometry: BufferGeometry, [day, dusk]: [string, string]): BufferGeometry {
   const n = geometry.getAttribute('position').count;
-  const colors = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  for (const [name, hex] of [
+    ['color', day],
+    ['colorDusk', dusk],
+  ] as const) {
+    const c = new Color(hex);
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+    geometry.setAttribute(name, new Float32BufferAttribute(colors, 3));
+  }
   return geometry;
+}
+
+/**
+ * Vertex colours that blend between a day and a dusk set: the dusk set is
+ * taken off the geometry (it is never drawn) and the drawn one rewritten on
+ * each step of a theme change. For small meshes only (props, road details).
+ */
+export function dualColors(geometry: BufferGeometry, dusk: boolean): (t: number) => void {
+  const attr = geometry.getAttribute('color') as Float32BufferAttribute;
+  const day = Float32Array.from(attr.array);
+  const night = Float32Array.from(geometry.getAttribute('colorDusk').array);
+  geometry.deleteAttribute('colorDusk');
+  const out = attr.array as Float32Array;
+  const apply = (t: number) => {
+    for (let i = 0; i < out.length; i++) out[i] = day[i] + (night[i] - day[i]) * t;
+    attr.needsUpdate = true;
+  };
+  if (dusk) apply(1);
+  return apply;
 }
 
 /**
@@ -126,32 +156,44 @@ function centreDashes(
   return out;
 }
 
-export const groundLayer: LayerFactory = ({ scene, plan, palette, disposer, anisotropy }) => {
+export const groundLayer: LayerFactory = ({
+  scene,
+  plan,
+  palette,
+  themes,
+  disposer,
+  anisotropy,
+}) => {
+  const { day, dusk } = themes;
+  const pair = (f: (p: Palette) => string): [string, string] => [f(day), f(dusk)];
   const { bounds, segments } = plan;
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cz = (bounds.minZ + bounds.maxZ) / 2;
 
   const lawnMap = disposer.track(lawnTexture(palette.lawn, anisotropy));
+  const lawnMaterial = disposer.track(
+    new MeshStandardMaterial({ map: lawnMap, roughness: 1, ...behind(4) }),
+  );
   const lawn = new Mesh(
     disposer.track(quads([{ x0: cx - 900, x1: cx + 900, z0: cz - 900, z1: cz + 900 }], 0, 8)),
-    disposer.track(new MeshStandardMaterial({ map: lawnMap, roughness: 1, ...behind(4) })),
+    lawnMaterial,
   );
   lawn.receiveShadow = true;
 
   const avenues = segments.filter((s) => s.kind === 'avenue');
   const lanes = segments.filter((s) => s.kind === 'lane');
   const asphaltMap = disposer.track(asphaltTexture(palette.asphalt, anisotropy));
-  const roads = new Mesh(
-    disposer.track(quads(avenues.map(roadQuad), 0.006, 4)),
-    disposer.track(new MeshStandardMaterial({ map: asphaltMap, roughness: 0.92, ...behind(1) })),
+  const roadMaterial = disposer.track(
+    new MeshStandardMaterial({ map: asphaltMap, roughness: 0.92, ...behind(1) }),
   );
+  const roads = new Mesh(disposer.track(quads(avenues.map(roadQuad), 0.006, 4)), roadMaterial);
   roads.receiveShadow = true;
 
   const pavingMap = disposer.track(pavingTexture(palette.paving, anisotropy));
-  const paths = new Mesh(
-    disposer.track(quads(lanes.map(roadQuad), 0.004, 2.4)),
-    disposer.track(new MeshStandardMaterial({ map: pavingMap, roughness: 0.95, ...behind(2) })),
+  const pathMaterial = disposer.track(
+    new MeshStandardMaterial({ map: pavingMap, roughness: 0.95, ...behind(2) }),
   );
+  const paths = new Mesh(disposer.track(quads(lanes.map(roadQuad), 0.004, 2.4)), pathMaterial);
   paths.receiveShadow = true;
 
   // Where other streets meet an avenue, its centre line pauses (longer at a
@@ -170,29 +212,42 @@ export const groundLayer: LayerFactory = ({ scene, plan, palette, disposer, anis
     return centreDashes(s, crossings, laneClear, JUNCTION_CLEAR_M);
   });
   const paint = streetPaint(plan);
+  const markingMaterial = disposer.track(
+    new MeshBasicMaterial({
+      color: palette.marking,
+      transparent: true,
+      opacity: palette.markingOpacity,
+      depthWrite: false,
+    }),
+  );
   const markings = new Mesh(
     disposer.track(quads([...dashes, ...paint.paint], 0.009, 1)),
-    disposer.track(
-      new MeshBasicMaterial({
-        color: palette.marking,
-        transparent: true,
-        opacity: palette.markingOpacity,
-        depthWrite: false,
-      }),
-    ),
+    markingMaterial,
   );
 
   // Gutters, drains and manhole covers: one mesh, coloured per vertex.
   const manholes = paint.manholes.flatMap(({ x, z }) => {
-    const rim = tinted(new CircleGeometry(0.42, 14), palette.roadDetail.rim);
+    const rim = tinted(
+      new CircleGeometry(0.42, 14),
+      pair((p) => p.roadDetail.rim),
+    );
     rim.rotateX(-Math.PI / 2).translate(x, 0.007, z);
-    const lid = tinted(new CircleGeometry(0.34, 14), palette.roadDetail.cover);
+    const lid = tinted(
+      new CircleGeometry(0.34, 14),
+      pair((p) => p.roadDetail.cover),
+    );
     lid.rotateX(-Math.PI / 2).translate(x, 0.0075, z);
     return [rim, lid];
   });
   const parts = [
-    tinted(quads(paint.gutters, 0.0068, 1), palette.roadDetail.gutter),
-    tinted(quads(paint.drains, 0.0072, 1), palette.roadDetail.cover),
+    tinted(
+      quads(paint.gutters, 0.0068, 1),
+      pair((p) => p.roadDetail.gutter),
+    ),
+    tinted(
+      quads(paint.drains, 0.0072, 1),
+      pair((p) => p.roadDetail.cover),
+    ),
     ...manholes,
   ].map((g) => {
     g.deleteAttribute('uv');
@@ -200,6 +255,7 @@ export const groundLayer: LayerFactory = ({ scene, plan, palette, disposer, anis
   });
   const merged = mergeGeometries(parts);
   parts.forEach((g) => g.dispose());
+  const detailColors = dualColors(merged, palette.dusk);
   const details = new Mesh(
     disposer.track(merged),
     disposer.track(new MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })),
@@ -207,5 +263,14 @@ export const groundLayer: LayerFactory = ({ scene, plan, palette, disposer, anis
   details.receiveShadow = true;
 
   scene.add(lawn, roads, paths, markings, details);
-  return {};
+  return {
+    theme(t) {
+      retint(lawnMaterial.color, palette.lawn[0], day.lawn[0], dusk.lawn[0], t);
+      retint(roadMaterial.color, palette.asphalt, day.asphalt, dusk.asphalt, t);
+      retint(pathMaterial.color, palette.paving, day.paving, dusk.paving, t);
+      mixColor(markingMaterial.color, day.marking, dusk.marking, t);
+      markingMaterial.opacity = mixNumber(day.markingOpacity, dusk.markingOpacity, t);
+      detailColors(t);
+    },
+  };
 };

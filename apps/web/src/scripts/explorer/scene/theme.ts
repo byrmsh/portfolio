@@ -3,6 +3,7 @@
 // colours follow plan revision 1 (R1.2); buildings take the theme's mode and
 // the site's accent colour from the live CSS.
 
+import { Color } from 'three';
 import type { BuildingTheme } from './building-kit';
 
 export interface Palette {
@@ -89,12 +90,55 @@ const dusk: Omit<Palette, 'accent'> = {
   exposure: 1.2,
 };
 
-export function readPalette(): Palette {
-  const root = document.documentElement;
-  const dark = root.dataset.theme === 'dark';
-  const accent = getComputedStyle(root).getPropertyValue('--color-accent').trim() || '#10b981';
-  return { ...(dark ? dusk : day), accent };
+/** Whether the site shows its dark theme (Layout.astro sets data-theme from the system scheme). */
+export function siteIsDark(): boolean {
+  return document.documentElement.dataset.theme === 'dark';
 }
+
+function accentOf(): string {
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim() ||
+    '#10b981'
+  );
+}
+
+export function readPalette(): Palette {
+  return { ...(siteIsDark() ? dusk : day), accent: accentOf() };
+}
+
+/** Both palettes, for blending between them while the site's theme changes. */
+export interface Themes {
+  day: Palette;
+  dusk: Palette;
+}
+
+export function readThemes(): Themes {
+  const accent = accentOf();
+  return { day: { ...day, accent }, dusk: { ...dusk, accent } };
+}
+
+const scratch = new Color();
+
+/** `out` set to colour `a` blended `t` of the way to `b` (in linear light). */
+export function mixColor(out: Color, a: string, b: string, t: number): Color {
+  return out.set(a).lerp(scratch.set(b), t);
+}
+
+/**
+ * A material colour that turns a texture painted in `base` into one painted
+ * in the blend of `a` and `b`: the procedural textures are their base colour
+ * times a pattern, so scaling by the ratio repaints them.
+ */
+export function retint(out: Color, base: string, a: string, b: string, t: number): Color {
+  mixColor(out, a, b, t);
+  const c = scratch.set(base);
+  out.r /= Math.max(c.r, 1e-4);
+  out.g /= Math.max(c.g, 1e-4);
+  out.b /= Math.max(c.b, 1e-4);
+  return out;
+}
+
+export const mixNumber = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export function buildingTheme(palette: Palette): BuildingTheme {
   return { mode: palette.dusk ? 'dusk' : 'day', accent: palette.accent };

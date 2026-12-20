@@ -1,7 +1,8 @@
 // A gradient sky dome with a soft sun glow and a few fair-weather clouds by
 // day, and a star field by night. Fog matches the horizon so the ground fades
 // into the sky. Everything is one shader on one dome, so clouds cost nothing
-// per frame beyond the fragments they cover.
+// per frame beyond the fragments they cover. A theme change blends the
+// colours and fog, thins the clouds and fades the stars in (or out).
 
 import {
   BackSide,
@@ -18,6 +19,7 @@ import {
 } from 'three';
 import type { LayerFactory } from './index';
 import { seededRandom } from '../../../../lib/explorer/math';
+import { mixColor, mixNumber } from '../theme';
 
 const vertexShader = /* glsl */ `
   varying vec3 vDir;
@@ -77,7 +79,10 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
+const CLOUDS = 0.85;
+const STAR_OPACITY = 0.8;
+
+export const skyLayer: LayerFactory = ({ scene, plan, palette, themes, disposer }) => {
   const { bounds } = plan;
   const centre = new Vector3((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
   const material = disposer.track(
@@ -92,7 +97,7 @@ export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
         horizon: { value: new Color(palette.sky.horizon) },
         glow: { value: new Color(palette.sky.glow) },
         sunDir: { value: new Vector3(...palette.sun.direction).normalize() },
-        clouds: { value: palette.dusk ? 0 : 0.85 },
+        clouds: { value: palette.dusk ? 0 : CLOUDS },
       },
     }),
   );
@@ -103,10 +108,15 @@ export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
   dome.frustumCulled = false;
   scene.add(dome);
 
-  scene.fog = new Fog(palette.fog.color, palette.fog.near, palette.fog.far);
-  scene.background = new Color(palette.fog.color);
+  const fog = new Fog(palette.fog.color, palette.fog.near, palette.fog.far);
+  const background = new Color(palette.fog.color);
+  scene.fog = fog;
+  scene.background = background;
 
-  if (palette.dusk) {
+  // Stars, built either way so a switch to dusk can fade them in; hidden by day.
+  let starMaterial: PointsMaterial | null = null;
+  let stars: Points | null = null;
+  {
     const random = seededRandom(7);
     const positions: number[] = [];
     for (let i = 0; i < 700; i++) {
@@ -117,23 +127,42 @@ export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
     }
     const geometry = disposer.track(new BufferGeometry());
     geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-    const stars = new Points(
-      geometry,
-      disposer.track(
-        new PointsMaterial({
-          color: '#dfe6ff',
-          size: 1.6,
-          sizeAttenuation: false,
-          transparent: true,
-          opacity: 0.8,
-          fog: false,
-          depthWrite: false,
-        }),
-      ),
+    starMaterial = disposer.track(
+      new PointsMaterial({
+        color: '#dfe6ff',
+        size: 1.6,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: STAR_OPACITY,
+        fog: false,
+        depthWrite: false,
+      }),
     );
+    stars = new Points(geometry, starMaterial);
     stars.position.copy(centre);
     stars.frustumCulled = false;
+    stars.visible = palette.dusk;
     scene.add(stars);
   }
-  return {};
+  const { day, dusk } = themes;
+  const u = material.uniforms;
+  const dayDir = new Vector3(...day.sun.direction).normalize();
+  const duskDir = new Vector3(...dusk.sun.direction).normalize();
+  return {
+    theme(t) {
+      mixColor(u.zenith.value, day.sky.zenith, dusk.sky.zenith, t);
+      mixColor(u.horizon.value, day.sky.horizon, dusk.sky.horizon, t);
+      mixColor(u.glow.value, day.sky.glow, dusk.sky.glow, t);
+      u.sunDir.value.copy(dayDir).lerp(duskDir, t).normalize();
+      u.clouds.value = CLOUDS * (1 - t);
+      mixColor(fog.color, day.fog.color, dusk.fog.color, t);
+      fog.near = mixNumber(day.fog.near, dusk.fog.near, t);
+      fog.far = mixNumber(day.fog.far, dusk.fog.far, t);
+      background.copy(fog.color);
+      if (stars && starMaterial) {
+        stars.visible = t > 0.001;
+        starMaterial.opacity = STAR_OPACITY * t;
+      }
+    },
+  };
 };

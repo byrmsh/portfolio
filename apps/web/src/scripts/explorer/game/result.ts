@@ -106,7 +106,7 @@ export function showResult(o: ResultOptions): () => void {
 
   // The map: whole world (slightly small) to the answer and guesses, eased.
   const ctx = canvas.getContext('2d')!;
-  const paint = readPaint();
+  let paint = readPaint();
   const marks = {
     answer,
     wrong: round.guesses.filter((g) => !g.correct).map((g) => g.country),
@@ -160,11 +160,18 @@ export function showResult(o: ResultOptions): () => void {
     }
   });
   resizes.observe(mapBox);
+  // The site's theme changing repaints the map in the new colours.
+  const themes = new MutationObserver(() => {
+    paint = readPaint();
+    if (root.dataset.zoom === 'done') raf = requestAnimationFrame(frame);
+  });
+  themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const close = () => {
     controller.abort();
     cancelAnimationFrame(raf);
     resizes.disconnect();
+    themes.disconnect();
     canvas.width = canvas.height = 0;
     root.remove();
   };

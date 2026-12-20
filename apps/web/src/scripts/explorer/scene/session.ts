@@ -39,7 +39,8 @@ import { Hud } from './hud';
 import { Navigation } from './navigation';
 import { detectQuality, type Quality } from './quality';
 import { Stage } from './stage';
-import { buildingTheme, readPalette } from './theme';
+import { buildingTheme, readPalette, readThemes } from './theme';
+import { ThemeFade } from './theme-fade';
 import { TownMap } from './town-map';
 
 export interface SessionContext {
@@ -125,6 +126,7 @@ class Session {
   private town!: Town;
   private rig!: CameraRig;
   private hud!: Hud;
+  private fade: ThemeFade | null = null;
   private readonly pages = new PageSwap();
   /** Bumped by every page switch, so an older one that is still loading gives way. */
   private switches = 0;
@@ -204,6 +206,14 @@ class Session {
     this.startedAt = performance.now();
     disposer.add(() => window.clearTimeout(this.animationTimer));
     this.stage.addTicker((dt, now) => this.tick(dt, now));
+    // The street follows the site's theme while it is open.
+    this.fade = new ThemeFade({
+      stage: this.stage,
+      town: () => this.town,
+      reducedMotion: this.reducedMotion,
+      onChange: () => this.town.map.map.redraw(),
+      signal,
+    });
     // A rotation or resize refits the field of view to the new shape (so a
     // portrait phone keeps at least 58 degrees across) and keeps the zoom.
     this.stage.onResize = () => {
@@ -295,6 +305,7 @@ class Session {
       renderer: stage.renderer,
       plan,
       palette,
+      themes: readThemes(),
       quality,
       disposer,
       anisotropy,
@@ -330,6 +341,8 @@ class Session {
     disposer.add(() => map.dispose());
     // Under reduced motion the animated parts are posed once and stay still.
     if (this.reducedMotion) city.tickAll(0);
+    // Built in the theme on show now: nothing to blend.
+    this.fade?.reset();
     return { path, plan, elements, disposer, city, env, nav, map };
   }
 

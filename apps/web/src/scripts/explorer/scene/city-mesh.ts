@@ -2,7 +2,9 @@
 // building per block, placed with its front on the avenue south of its row,
 // a raised paved slab under every city block, and an outskirts ring of plain
 // houses and shops beyond the ring roads. Buildings come from the building
-// kit (scene/building-kit.ts); this file only places them.
+// kit (scene/building-kit.ts); this file only places them. On a theme change
+// it readies every building's other theme a few at a time (prepareTheme),
+// then blends to it (theme).
 
 import {
   ExtrudeGeometry,
@@ -22,13 +24,14 @@ import {
 import type { CityPlan } from '../../../lib/explorer/types';
 import {
   buildBuilding,
+  themeBuildings,
   type BuildingTheme,
   type BuiltBuilding,
   type SignFace,
 } from './building-kit';
 import type { Disposer } from './disposer';
 import { pavingTexture } from './textures';
-import type { Palette } from './theme';
+import { retint, type Palette, type Themes } from './theme';
 
 /** Height of the paved slabs (sidewalk kerb height), which buildings stand on (m). */
 export const SLAB_H = 0.15;
@@ -62,11 +65,15 @@ export class CityMesh {
   /** Building roots by building id, for picking (userData.buildingId). */
   private readonly roots: Object3D[] = [];
   private readonly ticks: { x: number; z: number; tick: (t: number) => void }[] = [];
+  private readonly built: BuiltBuilding[] = [];
+  /** Buildings whose other theme is modelled. */
+  private prepared = 0;
+  private readonly paving: MeshStandardMaterial;
 
   constructor(
     plan: CityPlan,
-    palette: Palette,
-    theme: BuildingTheme,
+    private readonly palette: Palette,
+    private readonly builtTheme: BuildingTheme,
     disposer: Disposer,
     anisotropy: number,
   ) {
@@ -75,12 +82,13 @@ export class CityMesh {
       built.object.rotation.y = rotation;
       this.group.add(built.object);
       disposer.add(() => built.dispose());
+      this.built.push(built);
       if (built.tick) this.ticks.push({ x, z, tick: built.tick.bind(built) });
     };
 
     for (const b of plan.buildings) {
       const width = b.x1 - b.x0;
-      const built = buildBuilding({ ...b.design, width, depth: b.depth }, theme);
+      const built = buildBuilding({ ...b.design, width, depth: b.depth }, builtTheme);
       built.object.userData.buildingId = b.id;
       place(built, (b.x0 + b.x1) / 2, b.zFront - b.depth / 2, 0);
       this.roots.push(built.object);
@@ -95,7 +103,7 @@ export class CityMesh {
           seed: lot.seed,
           storeys: 1 + (lot.seed % 3),
         },
-        theme,
+        builtTheme,
       );
       place(built, lot.x, lot.z, lot.rotation);
     }
@@ -116,12 +124,32 @@ export class CityMesh {
     geometry.translate(0, 0.03, 0);
     const paving = disposer.track(pavingTexture(palette.paving, anisotropy));
     paving.repeat.set(1 / 2.4, 1 / 2.4);
-    const ground = new Mesh(
-      geometry,
-      disposer.track(new MeshStandardMaterial({ map: paving, roughness: 0.95 })),
-    );
+    this.paving = disposer.track(new MeshStandardMaterial({ map: paving, roughness: 0.95 }));
+    const ground = new Mesh(geometry, this.paving);
     ground.receiveShadow = true;
     this.group.add(ground);
+  }
+
+  /**
+   * Models the other theme of buildings for about `budgetMs`; true once all
+   * are ready (call again on later frames until then).
+   */
+  prepareTheme(budgetMs: number): boolean {
+    const end = performance.now() + budgetMs;
+    while (this.prepared < this.built.length) {
+      this.built[this.prepared++].prepareTheme();
+      if (performance.now() > end) break;
+    }
+    return this.prepared >= this.built.length;
+  }
+
+  /** Shows the town `t` of the way from day (0) to dusk (1); needs prepareTheme() done for any t off the built theme. */
+  theme(t: number, themes: Themes) {
+    const alt = this.builtTheme.mode === 'dusk' ? 1 - t : t;
+    themeBuildings(this.builtTheme.mode, alt);
+    // Signs cannot blend: they change over halfway.
+    for (const b of this.built) b.showTheme(alt > 0.5);
+    retint(this.paving.color, this.palette.paving, themes.day.paving, themes.dusk.paving, t);
   }
 
   /** Building roots, for picking; hits resolve to a building through userData.buildingId up the parents. */
