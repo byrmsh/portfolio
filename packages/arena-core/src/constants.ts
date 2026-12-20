@@ -5,7 +5,7 @@
 
 export const PROTOCOL = 'arena.v1';
 /** Bump on any wire or gameplay change the other side must match. */
-export const PROTOCOL_MINOR = 5;
+export const PROTOCOL_MINOR = 6;
 export const TICK_HZ = 30;
 export const TICK_DT = 1 / 30;
 export const SNAPSHOT_EVERY = 1;
@@ -90,24 +90,10 @@ export const CROWBAR = {
 
 /**
  * The gauss gun, after HL1 deathmatch (HLSDK dlls/gauss.cpp, multiplayer branch; one HL unit
- * is 0.0254 m). Every timer counts consumed inputs: the server times the charge itself and
- * the client predicts it exactly, uranium included.
+ * is 0.0254 m). Ammo is infinite, so these timers are the only rate limit. Every timer counts
+ * consumed inputs: the server times the charge itself and the client predicts it exactly.
  */
 export const GAUSS = {
-  /** The uranium reserve a spawn starts with and regeneration fills to (HL's carry cap is 100). */
-  ammoMax: 100,
-  /** Uranium a primary shot takes, and the least it fires with (HL: 2). */
-  primaryCost: 2,
-  /** Past the spin-up a charge takes 1 uranium every this many inputs until full (HL multiplayer: 0.1 s). */
-  burnEvery: 3,
-  /** Inputs locked after a dry-fire click (HL: 0.5 s). */
-  dryLockout: 15,
-  /** Inputs locked after a charge that ran dry fires (HL: 1 s). */
-  emptyLockout: 30,
-  /** Idle inputs with nothing spent before the reserve starts regaining (1 s; tune). */
-  regenDelay: 30,
-  /** Inputs per unit of uranium regained (7 inputs, about 4.3 a second, so empty to full in about 24 s; tune). */
-  regenEvery: 7,
   primaryDamage: 20,
   /** Inputs from a primary shot to the next action (0.2 s). */
   primaryRefire: 6,

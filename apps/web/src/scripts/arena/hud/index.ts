@@ -283,12 +283,7 @@ export class ArenaHud {
 
   setWeapon(
     slot: WeaponSlot,
-    o: {
-      charge: number;
-      uranium?: number;
-      holdingKg: number | null;
-      bomb?: { kind: BombKind; ammo: BombAmmo };
-    },
+    o: { charge: number; holdingKg: number | null; bomb?: { kind: BombKind; ammo: BombAmmo } },
   ) {
     this.weapons.set(slot, o);
     this.root.dataset.arenaWeapon = String(slot);

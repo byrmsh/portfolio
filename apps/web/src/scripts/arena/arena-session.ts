@@ -641,7 +641,6 @@ export class ArenaSession {
     const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
     const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
     if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
-    if (shot?.dry) this.sfx?.gaussEmpty();
     if (this.alive) {
       const pump = shotgunInput(this.shotgun, s.buttons, this.weapon);
       this.shotgun = pump.next;
@@ -935,13 +934,11 @@ export class ArenaSession {
     this.viewmodel.bomb(this.bombKind, this.ammo[this.bombKind] > 0, this.pinOut);
     this.gaussSpin(charging ? g.charge : null);
     const charge = charging ? share : 1;
-    const uranium = g ? g.ammo : GAUSS.ammoMax;
-    const key = `${this.weapon}:${charge.toFixed(2)}:${uranium}:${this.bombKind}:${this.ammo.join(',')}`;
+    const key = `${this.weapon}:${charge.toFixed(2)}:${this.bombKind}:${this.ammo.join(',')}`;
     if (key === this.weaponHud) return;
     this.weaponHud = key;
     this.hud.setWeapon(this.weapon, {
       charge,
-      uranium,
       holdingKg: null,
       bomb: { kind: this.bombKind, ammo: this.ammo },
     });

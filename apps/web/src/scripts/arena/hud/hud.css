@@ -448,7 +448,6 @@ html[data-theme='dark'] .arena-hud {
 
 .arena-charge__center {
   grid-area: 1 / 1;
-  display: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -459,41 +458,7 @@ html[data-theme='dark'] .arena-hud {
   background: var(--arena-amber);
 }
 
-.arena-charge__ammo {
-  grid-area: 1 / 1;
-  font-size: 15px;
-  line-height: 1;
-}
-
-.arena-charge__ammo.is-empty {
-  opacity: 0.45;
-}
-
-.arena-charge.is-holding .arena-charge__ammo {
-  display: none;
-}
-
-.arena-slot__bar {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 4px;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, currentColor 22%, transparent);
-  overflow: hidden;
-}
-
-.arena-slot__bar > span {
-  display: block;
-  height: 100%;
-  width: 100%;
-  background: currentColor;
-  transition: width 0.1s linear;
-}
-
 .arena-charge.is-holding .arena-charge__center {
-  display: block;
   background: var(--arena-amber);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--arena-amber) 25%, transparent);
 }

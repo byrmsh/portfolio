@@ -1381,17 +1381,6 @@ const shotgunPump: Recipe = {
   },
 };
 
-/** The gauss gun's dry fire (design): one dry 3.2 kHz click over a 420 Hz thunk, no ring. */
-const gaussEmpty: Recipe = {
-  len: 0.08,
-  variants: 2,
-  level: 0.45,
-  build(v) {
-    const k = span(v.r, 0.97, 1.03);
-    click(v, 0, 3200 * k, 2, 420 * k, 1);
-  },
-};
-
 export const RECIPES = {
   swing,
   hitFlesh,
@@ -1401,7 +1390,6 @@ export const RECIPES = {
   gaussCharged,
   gaussOvercharge,
   gaussZing,
-  gaussEmpty,
   shotgunFire,
   shotgunDouble,
   shotgunPump,

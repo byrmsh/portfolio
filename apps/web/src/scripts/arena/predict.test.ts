@@ -298,10 +298,7 @@ describe('gauss brake prediction', () => {
     const start = f32({ ...spawnState(-20, 0, 0), y: 0.3, vy: -27, onGround: false });
     pred.reset(start);
     pred.reconcile(
-      {
-        ...self(start),
-        gauss: { phase: 1, charge: GAUSS.chargeFull, readyIn: 0, ammo: 50, regenIn: 0 },
-      },
+      { ...self(start), gauss: { phase: 1, charge: GAUSS.chargeFull, readyIn: 0 } },
       0,
       [],
     );

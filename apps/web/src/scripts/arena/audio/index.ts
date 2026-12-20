@@ -138,11 +138,6 @@ export class Sfx {
     this.play('gaussOvercharge', at, { rate: rateIn(0.85, 1.2) });
   }
 
-  /** Our own gauss gun's dry-fire click: the trigger pulled with too little uranium. */
-  gaussEmpty(): void {
-    this.play('gaussEmpty', undefined, { rate: rateIn(0.96, 1.04) });
-  }
-
   /** The zing where a beam glances off a wall. */
   gaussZing(at: Vec3): void {
     this.play('gaussZing', at, { rate: rateIn(0.9, 1.15) });

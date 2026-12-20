@@ -1,12 +1,11 @@
 // Bottom right: the weapon slots (1 crowbar, 2 gauss gun, 3 shotgun, 4 bombs;
-// the active one lit) and the readout beside them. The crowbar and the shotgun use no
-// ammo, so they read ∞; the gauss gun reads a charge ring, full when ready, that empties as a
-// charge starts and fills to a full charge, with its uranium count inside, and its slot carries
-// a thin bar of the reserve whichever weapon is out. Slot 4
+// the active one lit) and the readout beside them. The first three use no
+// ammo, so the crowbar and the shotgun read ∞; the gauss gun reads a charge ring, full when
+// ready, that empties as a charge starts and fills to a full charge. Slot 4
 // shows the selected bomb kind's icon, and its readout the kind and how many
 // are left.
 
-import { GAUSS, type BombAmmo, type BombKind, type WeaponSlot } from '@portfolio/arena-core';
+import type { BombAmmo, BombKind, WeaponSlot } from '@portfolio/arena-core';
 import {
   crowbarIcon,
   flashIcon,
@@ -36,9 +35,6 @@ export class Weapons {
   private readonly ringArc: SVGCircleElement;
   private readonly hold: HTMLSpanElement;
   private readonly kg: HTMLSpanElement;
-  private readonly uranium: HTMLSpanElement;
-  private readonly uraniumBar: HTMLSpanElement;
-  private uraniumShown = -1;
 
   constructor(private readonly labels: ArenaLabels) {
     this.el = document.createElement('div');
@@ -91,15 +87,7 @@ export class Weapons {
     this.ringArc = arc;
     const center = document.createElement('span');
     center.className = 'arena-charge__center';
-    this.uranium = document.createElement('span');
-    this.uranium.className = 'arena-num arena-charge__ammo';
-    this.ring.append(svg, center, this.uranium);
-    // A thin reserve bar along the foot of the gauss slot.
-    const bar = document.createElement('span');
-    bar.className = 'arena-slot__bar';
-    this.uraniumBar = document.createElement('span');
-    bar.append(this.uraniumBar);
-    this.slots[2]!.append(bar);
+    this.ring.append(svg, center);
     this.holdText = document.createElement('span');
     this.holdText.className = 'arena-charge__text';
     this.hold = document.createElement('span');
@@ -137,17 +125,11 @@ export class Weapons {
 
   set(
     slot: WeaponSlot,
-    o: {
-      charge: number;
-      uranium?: number;
-      holdingKg: number | null;
-      bomb?: { kind: BombKind; ammo: BombAmmo };
-    },
+    o: { charge: number; holdingKg: number | null; bomb?: { kind: BombKind; ammo: BombAmmo } },
   ) {
     for (const [n, el] of Object.entries(this.slots))
       el.classList.toggle('is-active', slot === Number(n));
     if (o.bomb) this.setBomb(o.bomb.kind, o.bomb.ammo);
-    this.setUranium(o.uranium ?? GAUSS.ammoMax);
     this.el.dataset.weapon = String(slot);
     const charge = Math.min(1, Math.max(0, o.charge));
     this.ringArc.setAttribute('stroke-dashoffset', (RING_C * (1 - charge)).toFixed(2));
@@ -156,18 +138,6 @@ export class Weapons {
     this.ring.classList.toggle('is-holding', holding);
     this.holdText.hidden = !holding || slot !== 2;
     this.kg.textContent = holding ? format(this.labels.kg, { n: Math.round(o.holdingKg!) }) : '';
-  }
-
-  private setUranium(n: number) {
-    const v = Math.max(0, Math.min(GAUSS.ammoMax, Math.round(n)));
-    if (v === this.uraniumShown) return;
-    this.uraniumShown = v;
-    this.uranium.textContent = String(v);
-    this.uraniumBar.style.width = `${((100 * v) / GAUSS.ammoMax).toFixed(1)}%`;
-    // Too little for a primary shot: the slot and the count dim.
-    const low = v < GAUSS.primaryCost;
-    this.slots[2]!.classList.toggle('is-empty', low);
-    this.uranium.classList.toggle('is-empty', low);
   }
 
   private setBomb(kind: BombKind, ammo: BombAmmo) {

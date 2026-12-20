@@ -53,7 +53,7 @@ const self = (): SelfState => ({
   health: 87,
   armour: 15,
   weapon: 2,
-  gauss: { phase: 1, charge: 290, readyIn: 4, ammo: 37, regenIn: 6 },
+  gauss: { phase: 1, charge: 290, readyIn: 4 },
   pushed: true,
   attackReadyTick: 51234,
   bombs: { ammo: [3, 0, 2], hold: 17, pinned: 2 },
@@ -330,7 +330,7 @@ describe('server messages', () => {
     expect(decodeServer(out)).toEqual({ ...msg, ackSeq: 77, self: a });
     const b = {
       ...self(),
-      gauss: { phase: 0 as const, charge: 0, readyIn: 0, ammo: 100, regenIn: 0 },
+      gauss: { phase: 0 as const, charge: 0, readyIn: 0 },
       pushed: false,
       alive: false,
     };

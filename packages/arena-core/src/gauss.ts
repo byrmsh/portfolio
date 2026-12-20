@@ -16,20 +16,9 @@ export interface GaussState {
   charge: number;
   /** Inputs before the gun may act again. */
   readyIn: number;
-  /** The uranium reserve, 0 to GAUSS.ammoMax. */
-  ammo: number;
-  /** Inputs until the reserve regains a unit (0 when full). */
-  regenIn: number;
 }
 
-/** A freshly spawned gun: idle, with a full reserve. */
-export const GAUSS_IDLE: GaussState = {
-  phase: 0,
-  charge: 0,
-  readyIn: 0,
-  ammo: GAUSS.ammoMax,
-  regenIn: 0,
-};
+export const GAUSS_IDLE: GaussState = { phase: 0, charge: 0, readyIn: 0 };
 
 export interface GaussFire {
   damage: number;
@@ -42,8 +31,6 @@ export interface GaussStep {
   overcharge: boolean;
   /** A charge began on this input. */
   started: boolean;
-  /** The trigger was pulled with too little uranium (HL's dry-fire click). */
-  dry: boolean;
 }
 
 /** Damage of a charged shot after `charge` charging inputs: 200 × charge / 45, capped at 200. */
@@ -51,36 +38,19 @@ export function chargedDamage(charge: number): number {
   return (GAUSS.chargedMaxDamage * Math.min(charge, GAUSS.chargeFull)) / GAUSS.chargeFull;
 }
 
-/**
- * One consumed input of a living player. A neutral (server stand-in) input freezes the gun.
- *
- * Uranium, after HL's multiplayer CGauss: a primary shot needs and takes GAUSS.primaryCost; a
- * charge takes 1 to start, then 1 on the first charging input past the spin-up and every
- * GAUSS.burnEvery after it up to and including full charge (12 for a full charge). A charge
- * that runs dry past the spin-up fires what it has and locks the gun for GAUSS.emptyLockout.
- * Too little uranium to start clicks (dry) and locks for GAUSS.dryLockout. The reserve regains
- * a unit every GAUSS.regenEvery inputs once GAUSS.regenDelay inputs pass with the gun idle and
- * nothing spent (HL has no regeneration; this is the arena's own).
- */
+/** One consumed input of a living player. A neutral (server stand-in) input freezes the gun. */
 export function gaussInput(
   g: GaussState,
   buttons: number,
   weapon: WeaponSlot,
   neutral = false,
 ): GaussStep {
-  const out: GaussStep = { next: g, fire: null, overcharge: false, started: false, dry: false };
+  const out: GaussStep = { next: g, fire: null, overcharge: false, started: false };
   if (neutral) return out;
-  let { phase, charge, readyIn, ammo, regenIn } = g;
-  let spent = false;
+  let { phase, charge, readyIn } = g;
   if (readyIn > 0) readyIn--;
   const done = () => {
-    if (spent || phase !== 0 || g.phase !== 0) regenIn = GAUSS.regenDelay;
-    else if (ammo >= GAUSS.ammoMax) regenIn = 0;
-    else if (--regenIn <= 0) {
-      ammo++;
-      regenIn = ammo >= GAUSS.ammoMax ? 0 : GAUSS.regenEvery;
-    }
-    out.next = { phase, charge, readyIn, ammo, regenIn };
+    out.next = { phase, charge, readyIn };
     return out;
   };
   if (weapon !== 2) {
@@ -98,35 +68,19 @@ export function gaussInput(
   }
   const alt = (buttons & Buttons.Alt) !== 0;
   const fire = (buttons & Buttons.Fire) !== 0;
-  const shoot = (lockout: number = GAUSS.chargedCooldown) => {
+  const shoot = () => {
     out.fire = { damage: chargedDamage(charge), charged: true };
     phase = 0;
     charge = 0;
-    readyIn = lockout;
-  };
-  const dry = () => {
-    out.dry = true;
-    readyIn = GAUSS.dryLockout;
+    readyIn = GAUSS.chargedCooldown;
   };
   if (phase === 0) {
     if (readyIn > 0) return done();
     if (alt) {
-      if (ammo < 1) {
-        dry();
-        return done();
-      }
-      ammo--;
-      spent = true;
       phase = 1;
       charge = 0;
       out.started = true;
     } else if (fire) {
-      if (ammo < GAUSS.primaryCost) {
-        dry();
-        return done();
-      }
-      ammo -= GAUSS.primaryCost;
-      spent = true;
       out.fire = { damage: GAUSS.primaryDamage, charged: false };
       readyIn = GAUSS.primaryRefire;
     }
@@ -134,17 +88,6 @@ export function gaussInput(
   }
   charge++;
   if (phase === 1) {
-    if (alt && charge >= GAUSS.chargeMin) {
-      // Past the spin-up the charge eats uranium until it is full; run dry, it fires.
-      if (charge <= GAUSS.chargeFull && (charge - GAUSS.chargeMin) % GAUSS.burnEvery === 0) {
-        ammo = Math.max(0, ammo - 1);
-        spent = true;
-      }
-      if (ammo <= 0) {
-        shoot(GAUSS.emptyLockout);
-        return done();
-      }
-    }
     if (charge >= GAUSS.overcharge) {
       out.overcharge = true;
       phase = 0;
