@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { carryStep, MOUSE_SLOP, TOUCH_SLOP } from './carry';
+import {
+  autoScrollStep,
+  carryStep,
+  frameDelta,
+  MOUSE_SLOP,
+  overSlot,
+  SLOT_MARGIN,
+  TOUCH_SLOP,
+} from './carry';
 
 describe('carryStep', () => {
   it('starts a mouse drag past the slop, not before', () => {
@@ -53,5 +61,62 @@ describe('carryStep', () => {
       action: 'none',
     });
     expect(carryStep('done', { type: 'longpress' }).action).toBe('none');
+  });
+});
+
+describe('overSlot', () => {
+  const slot = { left: 100, right: 130, top: 200, bottom: 242 };
+
+  it('counts the slot and a margin around it as put back', () => {
+    expect(overSlot(slot, 115, 220)).toBe(true);
+    expect(overSlot(slot, 100 - SLOT_MARGIN, 200 - SLOT_MARGIN)).toBe(true);
+    expect(overSlot(slot, 130 + SLOT_MARGIN, 242 + SLOT_MARGIN)).toBe(true);
+  });
+
+  it('offers a drop just past the margin on any side', () => {
+    expect(overSlot(slot, 100 - SLOT_MARGIN - 1, 220)).toBe(false);
+    expect(overSlot(slot, 130 + SLOT_MARGIN + 1, 220)).toBe(false);
+    expect(overSlot(slot, 115, 200 - SLOT_MARGIN - 1)).toBe(false);
+    expect(overSlot(slot, 115, 242 + SLOT_MARGIN + 1)).toBe(false);
+  });
+});
+
+describe('frameDelta', () => {
+  it('is 0 on the first frame and seconds after', () => {
+    expect(frameDelta(0, 1000)).toBe(0);
+    expect(frameDelta(1000, 1016)).toBeCloseTo(0.016);
+  });
+
+  it('caps a long gap at 50 ms', () => {
+    expect(frameDelta(1000, 3000)).toBe(0.05);
+  });
+});
+
+describe('autoScrollStep', () => {
+  it('scrolls whole pixels and carries the fraction', () => {
+    const first = autoScrollStep(0, 30, 0.05); // 1.5 px
+    expect(first.moving).toBe(true);
+    expect(first.scroll).toBe(1);
+    expect(first.carry).toBeCloseTo(0.5);
+    const second = autoScrollStep(first.carry, 30, 0.05);
+    expect(second.scroll).toBe(2);
+    expect(second.carry).toBeCloseTo(0);
+  });
+
+  it('accumulates slow speeds until a pixel is due', () => {
+    const step = autoScrollStep(0, 10, 0.016);
+    expect(step).toMatchObject({ scroll: 0, moving: true });
+    expect(step.carry).toBeCloseTo(0.16);
+  });
+
+  it('scrolls up with a negative speed, truncating towards zero', () => {
+    const step = autoScrollStep(0, -30, 0.05);
+    expect(step.scroll).toBe(-1);
+    expect(step.carry).toBeCloseTo(-0.5);
+  });
+
+  it('resets the carry outside the edge zones and on the first frame', () => {
+    expect(autoScrollStep(0.7, 0, 0.016)).toEqual({ scroll: 0, carry: 0, moving: false });
+    expect(autoScrollStep(0.7, 30, 0)).toEqual({ scroll: 0, carry: 0, moving: false });
   });
 });

@@ -52,3 +52,44 @@ export function carryStep(
   }
   return to(state, 'none');
 }
+
+/** How far outside its slot (px) the carried thing still counts as put back. */
+export const SLOT_MARGIN = 8;
+
+export interface SlotRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Whether the pointer is over the slot the carry started from, which offers no drop. */
+export function overSlot(slot: SlotRect, x: number, y: number): boolean {
+  return (
+    x >= slot.left - SLOT_MARGIN &&
+    x <= slot.right + SLOT_MARGIN &&
+    y >= slot.top - SLOT_MARGIN &&
+    y <= slot.bottom + SLOT_MARGIN
+  );
+}
+
+/** Seconds since the last animation frame, capped so a stalled tab does not jump; 0 on the first. */
+export function frameDelta(lastFrame: number, t: number): number {
+  return lastFrame ? Math.min(0.05, (t - lastFrame) / 1000) : 0;
+}
+
+/**
+ * One frame of edge auto-scroll. The page scrolls by whole pixels and the
+ * fraction is carried to the next frame, so slow speeds still move.
+ * moving: the page is being scrolled this frame; otherwise the carry resets.
+ */
+export function autoScrollStep(
+  carry: number,
+  speed: number,
+  dt: number,
+): { scroll: number; carry: number; moving: boolean } {
+  if (!speed || !dt) return { scroll: 0, carry: 0, moving: false };
+  const total = carry + speed * dt;
+  const scroll = Math.trunc(total);
+  return { scroll, carry: total - scroll, moving: true };
+}
