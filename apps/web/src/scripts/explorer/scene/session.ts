@@ -260,6 +260,7 @@ class Session {
         slot: this.hud.slots.panel,
         labels: this.ctx.labels,
         announce: (text) => this.hud.announce(text),
+        leave: () => this.exit('button'),
       });
       this.disposer.add(() => game.dispose());
     } catch {

@@ -2,7 +2,8 @@
 // the left the world map zooming in on the answer (and the guesses, as
 // numbered pins), on the right the answer's flag and name, a "Found it!" or
 // "Bad luck" ribbon, the guessed flags in order with the time taken, and a
-// Continue button back to the street. Escape continues too.
+// Continue button back to the street, and a quieter one back to the page.
+// Escape continues too.
 
 import type { PublicRound } from '../../../lib/geo/round';
 import { format, type ExplorerLabels } from '../labels';
@@ -23,6 +24,8 @@ export interface ResultOptions {
   labels: ExplorerLabels;
   name(code: string): string;
   onContinue(): void;
+  /** Leaves the street for the page. */
+  onLeave(): void;
 }
 
 const easeCubicOut = (t: number) => 1 - (1 - t) ** 3;
@@ -93,7 +96,11 @@ export function showResult(o: ResultOptions): () => void {
   next.type = 'button';
   next.className = 'guess-result__continue';
   next.textContent = L.guess_continue;
-  panel.append(flag, title, ribbon, yours, list, time, next);
+  const leave = document.createElement('button');
+  leave.type = 'button';
+  leave.className = 'guess-result__leave';
+  leave.textContent = L.back;
+  panel.append(flag, title, ribbon, yours, list, time, next, leave);
   root.append(mapBox, panel);
   o.parent.append(root);
 
@@ -166,6 +173,14 @@ export function showResult(o: ResultOptions): () => void {
     o.onContinue();
   };
   next.addEventListener('click', proceed, { signal });
+  leave.addEventListener(
+    'click',
+    () => {
+      close();
+      o.onLeave();
+    },
+    { signal },
+  );
   root.addEventListener(
     'keydown',
     (e) => {

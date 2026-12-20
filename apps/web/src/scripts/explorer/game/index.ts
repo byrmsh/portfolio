@@ -24,6 +24,8 @@ export interface GameOptions {
   labels: ExplorerLabels;
   /** Says something to screen readers (the HUD's live region). */
   announce(text: string): void;
+  /** Leaves the street for the page (the result's Back to page). */
+  leave(): void;
 }
 
 export interface Game {
@@ -267,6 +269,10 @@ class GuessGame implements Game {
         this.closeResult = null;
         this.render();
         this.chip.focus({ preventScroll: true });
+      },
+      onLeave: () => {
+        this.closeResult = null;
+        this.o.leave();
       },
     });
     this.render();
