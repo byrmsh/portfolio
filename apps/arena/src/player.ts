@@ -123,6 +123,8 @@ export class Player {
   private coveredSeq = -1;
   /** Fire and Alt pressed in dropped inputs, pressed with the next consumed one. */
   private carry = 0;
+  /** The aim of the dropped input that first pressed `carry`: the carried press fires with it. */
+  private carryAim: Pick<InputMsg, 'yaw' | 'pitch' | 'viewTick' | 'viewFrac'> | null = null;
   /** Buttons of the last input taken off the queue, consumed or dropped (what a press is new against). */
   private takenButtons = 0;
   private calmTicks = 0;
@@ -251,8 +253,11 @@ export class Player {
     if (this.primed && q.length) {
       const first = q.shift()!;
       this.takenButtons = first.buttons;
-      inputs.push(this.carry ? { ...first, buttons: first.buttons | this.carry } : first);
+      inputs.push(
+        this.carry ? { ...first, ...this.carryAim, buttons: first.buttons | this.carry } : first,
+      );
       this.carry = 0;
+      this.carryAim = null;
       if (q.length > this.depth) {
         if (++this.deepTicks >= DEEP_TICKS) {
           const extra = q.shift()!;
@@ -304,10 +309,17 @@ export class Player {
   /**
    * Drops an input unsimulated. Only Fire and Alt it newly pressed are carried: a button
    * already held before it stays as the next input has it, so a gauss charge held through
-   * the drop releases on the input that lets go, not one input later.
+   * the drop releases on the input that lets go, not one input later. The carried press
+   * keeps the dropped input's view angles and view tick, so it fires where the click aimed
+   * and rewinds to what the player saw then, not one input later in a flick.
    */
   private drop(input: InputMsg): void {
-    this.carry |= input.buttons & ~this.takenButtons & EDGE;
+    const fresh = input.buttons & ~this.takenButtons & EDGE;
+    if (fresh && !this.carry) {
+      const { yaw, pitch, viewTick, viewFrac } = input;
+      this.carryAim = { yaw, pitch, viewTick, viewFrac };
+    }
+    this.carry |= fresh;
     this.takenButtons = input.buttons;
   }
 

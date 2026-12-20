@@ -94,6 +94,27 @@ describe('input jitter buffer', () => {
     expect(r.p.depth).toBe(1);
   });
 
+  it('fires a carried click with the aim and view tick of the input that clicked', () => {
+    const r = rig();
+    r.send();
+    r.tick();
+    r.send();
+    r.tick();
+    expect(r.tick().repeat).toBe(true);
+    // Seq 3 clicked aiming at 0.5 and is dropped; seq 4 has flicked on to 0.9.
+    r.send({ buttons: Buttons.Fire, yaw: 0.5, pitch: 0.1, viewTick: 40, viewFrac: 128 });
+    r.send({ buttons: Buttons.Fire, yaw: 0.9, pitch: 0.2, viewTick: 41, viewFrac: 0 });
+    r.send({ yaw: 1.2 });
+    const [carried] = r.tick().inputs;
+    expect(carried.seq).toBe(4);
+    expect(carried.buttons & Buttons.Fire).toBe(Buttons.Fire);
+    expect([carried.yaw, carried.pitch, carried.viewTick, carried.viewFrac]).toEqual([
+      0.5, 0.1, 40, 128,
+    ]);
+    // The next input aims as sent.
+    expect(r.tick().inputs[0].yaw).toBe(1.2);
+  });
+
   it('carries no held Alt into the input that releases it', () => {
     // A gauss charge held through a dry tick: the late seq 3 still holds Alt and is dropped,
     // and seq 4 lets go. The release must fire on seq 4, as the client predicted it.
