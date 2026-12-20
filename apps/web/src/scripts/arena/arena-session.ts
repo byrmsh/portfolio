@@ -929,11 +929,13 @@ export class ArenaSession {
     this.viewmodel.bomb(this.bombKind, this.ammo[this.bombKind] > 0, this.pinOut);
     this.gaussSpin(charging ? g.charge : null);
     const charge = charging ? share : 1;
-    const key = `${this.weapon}:${charge.toFixed(2)}:${this.bombKind}:${this.ammo.join(',')}`;
+    const uranium = g ? g.ammo : GAUSS.ammoMax;
+    const key = `${this.weapon}:${charge.toFixed(2)}:${uranium}:${this.bombKind}:${this.ammo.join(',')}`;
     if (key === this.weaponHud) return;
     this.weaponHud = key;
     this.hud.setWeapon(this.weapon, {
       charge,
+      uranium,
       holdingKg: null,
       bomb: { kind: this.bombKind, ammo: this.ammo },
     });
