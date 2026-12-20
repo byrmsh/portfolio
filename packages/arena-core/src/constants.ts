@@ -147,8 +147,9 @@ export const IMPACT = {
 } as const;
 
 export const PICKUPS = {
-  health: { amount: 25, respawn: 600 },
-  armour: { amount: 15, respawn: 900 },
+  // Each pickup refills to full.
+  health: { amount: 100, respawn: 600 },
+  armour: { amount: 100, respawn: 900 },
   half: 0.3,
 } as const;
 

@@ -115,9 +115,10 @@ describe('pickups and spawns', () => {
   it('refuses a pickup that adds nothing', () => {
     expect(pickupGain('health', { health: 100, armour: 0 })).toBe(0);
     expect(pickupGain('health', { health: 90, armour: 0 })).toBe(10);
-    expect(pickupGain('health', { health: 40, armour: 0 })).toBe(25);
+    expect(pickupGain('health', { health: 40, armour: 0 })).toBe(60);
     expect(pickupGain('armour', { health: 100, armour: 100 })).toBe(0);
-    expect(pickupGain('armour', { health: 100, armour: 0 })).toBe(15);
+    expect(pickupGain('armour', { health: 100, armour: 0 })).toBe(100);
+    expect(pickupGain('armour', { health: 100, armour: 30 })).toBe(70);
   });
 
   it('picks the farthest clear spawn, else the farthest one', () => {

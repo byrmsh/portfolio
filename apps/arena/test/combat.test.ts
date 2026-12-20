@@ -256,7 +256,7 @@ describe('kills and respawn', () => {
 });
 
 describe('pickups', () => {
-  it('heals 25 and is gone for 600 ticks; not taken at full health', async () => {
+  it('heals to full and is gone for 600 ticks; not taken at full health', async () => {
     const { a, b } = await duel();
     place(b, 50, 50);
     await h.step(2);
@@ -265,9 +265,9 @@ describe('pickups', () => {
 
     player(b).health = 50;
     await h.step(1);
-    expect(player(b).health).toBe(75);
+    expect(player(b).health).toBe(100);
     expect(events(a)).toContainEqual(
-      expect.objectContaining({ kind: 'pickup', player: b.you, pickup: 0, amount: 25 }),
+      expect.objectContaining({ kind: 'pickup', player: b.you, pickup: 0, amount: 50 }),
     );
     expect(h.arena.room.pickupMask & 1).toBe(0);
     expect(a.last!.pickups & 1).toBe(0);
