@@ -133,8 +133,9 @@ export const GAUSS = {
 /**
  * The shotgun, after HL1 (HLSDK dlls/shotgun.cpp). HL's multiplayer branch fires 4 pellets in
  * VECTOR_CONE_DM_SHOTGUN (sin 5 deg wide by sin 2.5 deg tall) and 8 in VECTOR_CONE_DM_DOUBLESHOTGUN
- * (sin 10 deg wide), each of sk_plr_buckshot = 5 damage, over 2048 units; it refires after 0.75 s
- * and 1.5 s and pumps 0.5 s and 0.95 s after the shot. Here the pellet counts are HL's
+ * (sin 10 deg wide), each of 20 damage (multiplay_gamerules.cpp RefreshSkillData overrides
+ * skill.cfg's sk_plr_buckshot 5), so 80 and 160 point blank, over 2048 units; it refires after
+ * 0.75 s and 1.5 s and pumps 0.5 s and 0.95 s after the shot. Here the pellet counts are HL's
  * single-player 6 and 12 on the multiplayer cones, and a pellet does 8 (tune), so a point-blank
  * primary is 48 and a point-blank double 96, while the spread thins both out past mid range.
  * Ammo is infinite like the gauss gun's: the cycle is the only rate limit, counted in consumed inputs.
@@ -142,7 +143,7 @@ export const GAUSS = {
 export const SHOTGUN = {
   pellets: 6,
   doublePellets: 12,
-  /** Per pellet (HL: 5). */
+  /** Per pellet (HL multiplayer: 20, single player: 5). */
   pelletDamage: 8,
   /** Half-widths of the cone as tangents along the view's right and up (HL's VECTOR_CONE_*). */
   spread: { x: 0.08716, y: 0.04362 },
