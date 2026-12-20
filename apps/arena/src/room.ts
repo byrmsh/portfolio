@@ -1,0 +1,344 @@
+// The one room: players by id, admitted sockets by GitHub id, scores kept by
+// GitHub id for 120 s after a leave, and the messages around joining.
+
+import {
+  buildCollisionWorld,
+  encodeServer,
+  encodeSnapshotShared,
+  MATCH,
+  mapHash,
+  MOVE,
+  orientedBounds,
+  patchSnapshot,
+  pickSpawn,
+  PROPS,
+  PROTOCOL_MINOR,
+  roundState,
+  SNAPSHOT_EVERY,
+  spawnState,
+  sweepAabb,
+  TICK_HZ,
+  Writer,
+  type Aabb,
+  type ArenaMap,
+  type CollisionWorld,
+  type GameEvent,
+  type PlayerView,
+  type PropView,
+  type SelfState,
+  type ServerMsg,
+} from '@portfolio/arena-core';
+import type { Clock } from './clock.ts';
+import type { Conn } from './conn.ts';
+import type { Metrics } from './metrics.ts';
+import { Player } from './player.ts';
+
+const MAX_IDS = 16;
+/** Events kept for clients that skipped snapshots; their next snapshot carries what they missed. */
+const EVENT_RING_TICKS = 64;
+const MAX_EVENTS_PER_SNAPSHOT = 32;
+
+interface Retained {
+  frags: number;
+  deaths: number;
+  at: number;
+}
+
+interface PropState {
+  id: number;
+  kind: keyof typeof PROPS & ('bin' | 'crate' | 'bench');
+  x: number;
+  y: number;
+  z: number;
+  q: [number, number, number, number];
+}
+
+export class Room {
+  readonly players: (Player | null)[] = new Array(MAX_IDS).fill(null);
+  /** Admitted sockets by GitHub id, joined or still waiting for HELLO. */
+  readonly byGid = new Map<number, Conn>();
+  private readonly retained = new Map<number, Retained>();
+  readonly world: CollisionWorld;
+  readonly hash: number;
+  readonly props: PropState[];
+  propBoxes: Aabb[] = [];
+  pickupMask: number;
+  tick = 0;
+  /** Events raised since the last snapshot. */
+  pending: GameEvent[] = [];
+  private readonly ring: { tick: number; events: GameEvent[] }[] = [];
+  private readonly w = new Writer(1024);
+  private readonly ww = new Writer(1024);
+  private out = new Uint8Array(1024);
+  private botSeq = 0;
+
+  constructor(
+    readonly map: ArenaMap,
+    readonly maxPlayers: number,
+    readonly clock: Clock,
+    readonly metrics: Metrics,
+  ) {
+    this.world = buildCollisionWorld(map);
+    this.hash = mapHash(map);
+    this.props = map.props.map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      q: [0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2)],
+    }));
+    this.refreshPropBoxes();
+    this.pickupMask = map.pickups.reduce((m, p) => m | (1 << p.id), 0);
+  }
+
+  refreshPropBoxes(): void {
+    this.propBoxes = this.props.map((p) =>
+      orientedBounds(p.x, p.y, p.z, PROPS[p.kind].half as unknown as [number, number, number], p.q),
+    );
+  }
+
+  *each(): Generator<Player> {
+    for (const p of this.players) if (p) yield p;
+  }
+
+  get count(): number {
+    let n = 0;
+    for (const p of this.players) if (p) n++;
+    return n;
+  }
+
+  /** Whether a new socket for gid fits: joined players, bots and admitted sockets, not counting the socket it would replace. */
+  hasRoomFor(gid: number): boolean {
+    let used = 0;
+    for (const p of this.each()) if (!p.conn) used++;
+    for (const [g] of this.byGid) if (g !== gid) used++;
+    return used < this.maxPlayers;
+  }
+
+  /** Ground height under (x, z): a short trace down through the statics and the floor. */
+  groundAt(x: number, z: number): number {
+    const h = MOVE.hullHalf;
+    const top = 3;
+    const box: Aabb = {
+      minX: x - h,
+      minY: top,
+      minZ: z - h,
+      maxX: x + h,
+      maxY: top + MOVE.hullStand,
+      maxZ: z + h,
+    };
+    const hit = sweepAabb(this.world, this.propBoxes, box, 0, -top - 0.5, 0);
+    return hit ? top - (top + 0.5) * hit.t : 0;
+  }
+
+  spawnPoint(except: Player | null): { x: number; z: number; yaw: number; y: number } {
+    const living = [...this.each()].filter((p) => p !== except && p.alive).map((p) => p.state);
+    const s = this.map.spawns[pickSpawn(this.map.spawns, living)];
+    return { ...s, y: this.groundAt(s.x, s.z) };
+  }
+
+  /** Puts p at a spawn, alive and full, and raises the spawn event. */
+  spawn(p: Player): void {
+    const s = this.spawnPoint(p);
+    p.state = roundState(spawnState(s.x, s.z, s.y));
+    p.yaw = s.yaw;
+    p.pitch = 0;
+    p.alive = true;
+    p.health = 100;
+    p.armour = 0;
+    p.protectUntil = this.tick + MATCH.spawnProtect;
+    this.raise({ kind: 'spawn', tick: this.tick, player: p.id, yaw: s.yaw });
+  }
+
+  raise(e: GameEvent): void {
+    this.pending.push(e);
+  }
+
+  send(p: Player, msg: ServerMsg): void {
+    p.conn?.send(encodeServer(msg, this.ww), msg.type);
+  }
+
+  broadcast(msg: ServerMsg): void {
+    const bytes = encodeServer(msg, this.ww).slice();
+    for (const p of this.each()) p.conn?.send(bytes, msg.type);
+  }
+
+  presenceOf(p: Player): ServerMsg {
+    return {
+      type: 'presence',
+      id: p.id,
+      joined: true,
+      githubId: Math.max(0, p.gid),
+      login: p.login,
+      hair: p.hair,
+    };
+  }
+
+  scoreboard(): ServerMsg {
+    return {
+      type: 'scoreboard',
+      rows: [...this.each()].map((p) => ({
+        id: p.id,
+        frags: p.frags,
+        deaths: p.deaths,
+        ping: p.pingMs,
+      })),
+    };
+  }
+
+  /** HELLO accepted: takes an id, restores kept scores, sends the join burst and announces the player. */
+  join(conn: Conn | null, gid: number, login: string): Player | null {
+    const id = this.players.indexOf(null);
+    if (id < 0) return null;
+    const now = this.clock.now();
+    const p = new Player(id, gid, login, conn, spawnState(0, 0, 0), now, this.tick);
+    const kept = this.retained.get(gid);
+    if (kept && now - kept.at <= MATCH.scoreKeepS * 1000) {
+      p.frags = kept.frags;
+      p.deaths = kept.deaths;
+    }
+    this.retained.delete(gid);
+    this.spawn(p);
+    if (conn) {
+      conn.player = p;
+      conn.state = 'joined';
+    }
+    this.send(p, {
+      type: 'welcome',
+      you: id,
+      tickRate: TICK_HZ,
+      snapshotEvery: SNAPSHOT_EVERY,
+      tick: this.tick,
+      maxPlayers: this.maxPlayers,
+      mapHash: this.hash,
+    });
+    for (const other of this.each()) this.send(p, this.presenceOf(other));
+    this.players[id] = p;
+    this.send(p, this.presenceOf(p));
+    this.sendSnapshot(p, true);
+    for (const other of this.each()) if (other !== p) this.send(other, this.presenceOf(p));
+    this.broadcast(this.scoreboard());
+    this.metrics.players.set(this.count);
+    return p;
+  }
+
+  leave(p: Player): void {
+    if (this.players[p.id] !== p) return;
+    this.players[p.id] = null;
+    this.retained.set(p.gid, { frags: p.frags, deaths: p.deaths, at: this.clock.now() });
+    this.broadcast({ type: 'presence', id: p.id, joined: false });
+    this.broadcast(this.scoreboard());
+    this.metrics.players.set(this.count);
+    const cutoff = this.clock.now() - MATCH.scoreKeepS * 1000;
+    for (const [g, r] of this.retained) if (r.at < cutoff) this.retained.delete(g);
+  }
+
+  addBot(): Player | null {
+    const n = ++this.botSeq;
+    return this.join(null, -n, `bot-${n}`);
+  }
+
+  // Snapshots.
+
+  private view(p: Player): PlayerView {
+    const s = p.state;
+    return {
+      id: p.id,
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      yaw: p.yaw,
+      pitch: p.pitch,
+      duck: s.ducked ? 1 : Math.min(1, s.duckTicks / MOVE.duckTicks),
+      alive: p.alive,
+      protected: p.protectUntil > this.tick,
+      onGround: s.onGround,
+      weapon: p.weapon,
+      holding: false,
+    };
+  }
+
+  private propViews(full: boolean): PropView[] {
+    // Until Rapier lands every prop is asleep at rest, so only full snapshots carry them.
+    return full ? this.props.map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, q: p.q })) : [];
+  }
+
+  selfOf(p: Player): SelfState {
+    return {
+      state: p.state,
+      alive: p.alive,
+      protected: p.protectUntil > this.tick,
+      synth: p.synth,
+      health: p.health,
+      armour: p.armour,
+      weapon: p.weapon,
+      held: null,
+      attackReadyTick: 0,
+    };
+  }
+
+  private encodeFor(w: Writer, full: boolean, events: GameEvent[]): Uint8Array {
+    return encodeSnapshotShared(
+      {
+        type: 'snapshot',
+        tick: this.tick,
+        full,
+        pickups: this.pickupMask,
+        players: [...this.each()].map((p) => this.view(p)),
+        props: this.propViews(full),
+        events:
+          events.length > MAX_EVENTS_PER_SNAPSHOT ? events.slice(-MAX_EVENTS_PER_SNAPSHOT) : events,
+      },
+      w,
+    );
+  }
+
+  private deliver(p: Player, shared: Uint8Array): void {
+    if (this.out.length < shared.length) this.out = new Uint8Array(shared.length * 2);
+    p.conn!.send(patchSnapshot(shared, p.ackSeq, this.selfOf(p), this.out), 'snapshot');
+    p.synth = false;
+    p.needFull = false;
+    p.lastSentTick = this.tick;
+  }
+
+  /** A snapshot for one player outside the shared body: the join snapshot, or a catch-up after skips. */
+  sendSnapshot(p: Player, full: boolean): void {
+    if (!p.conn) return;
+    const missed: GameEvent[] = [];
+    for (const r of this.ring) if (r.tick > p.lastSentTick) missed.push(...r.events);
+    this.deliver(p, this.encodeFor(this.ww, full, missed));
+  }
+
+  /** Tick step 6: one shared body, patched per client; a client past bufferSkip is skipped and later gets a full catch-up, past bufferKill it is dropped. */
+  sendSnapshots(skip: number, kill: number): void {
+    const events = this.pending;
+    this.pending = [];
+    this.ring.push({ tick: this.tick, events });
+    while (this.ring.length && this.ring[0].tick <= this.tick - EVENT_RING_TICKS) this.ring.shift();
+    let shared: Uint8Array | null = null;
+    for (const p of this.each()) {
+      const conn = p.conn;
+      if (!conn) continue;
+      const buffered = conn.ws.bufferedAmount;
+      if (buffered > kill) {
+        conn.terminate(1006);
+        continue;
+      }
+      if (buffered > skip) {
+        p.needFull = true;
+        continue;
+      }
+      if (p.needFull || p.lastSentTick < this.tick - 1) {
+        this.sendSnapshot(p, true);
+        continue;
+      }
+      shared ??= this.encodeFor(this.w, false, events);
+      this.deliver(p, shared);
+    }
+  }
+
+  get minor(): number {
+    return PROTOCOL_MINOR;
+  }
+}
