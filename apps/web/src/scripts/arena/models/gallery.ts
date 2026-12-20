@@ -53,6 +53,7 @@ import { crowbarGeometry } from './crowbar';
 import { spawnDecals } from './decals';
 import { CORE_COLOR, gaussBody, gaussCore, gaussVane, vaneMatrix } from './gauss';
 import { hairIndex } from './palette';
+import { shotgunBody } from './shotgun';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('theme') === 'dusk' ? 'dusk' : 'day';
@@ -226,7 +227,7 @@ if (set === 'lineup') {
   label('spawn decal', 2.8, 0.25, 4.6);
   label('sparks', 4.3, 1.6, 3.6);
 
-  // Both weapons, twice life size, turning on display.
+  // The weapons, twice life size, turning on display.
   const satin = disposer.track(
     new MeshStandardMaterial({
       vertexColors: true,
@@ -249,12 +250,15 @@ if (set === 'lineup') {
     vaneMatrix(prong.matrix, new Matrix4(), i, 0);
     grabber.add(prong);
   }
+  const shotgun = new Mesh(disposer.track(shotgunBody()), satin);
   crowbar.scale.setScalar(2);
   grabber.scale.setScalar(2);
+  shotgun.scale.setScalar(2);
   crowbar.position.set(4.9, 1.3, 0);
   grabber.position.set(4.9, 0.45, 0.2);
-  arena.add(crowbar, grabber);
-  disposer.add(() => arena.remove(crowbar, grabber));
+  shotgun.position.set(4.9, 2.5, 0.2);
+  arena.add(crowbar, grabber, shotgun);
+  disposer.add(() => arena.remove(crowbar, grabber, shotgun));
   label('crowbar', 4.9, 2.0, 0);
   label('gauss gun', 4.9, 1.05, 0.2);
   // The three bombs, four times life size, turning on display.
@@ -272,6 +276,7 @@ if (set === 'lineup') {
   let lastBlast = -10;
   let blasts = 0;
   label('blast', 7.4, 2.9, -2);
+  label('shotgun', 4.9, 3.0, 0.2);
 
   let lastSwing = -10;
   let deathCycle = -1;
@@ -321,6 +326,7 @@ if (set === 'lineup') {
       explosions.blast({ x: 7.4, y: 0.1, z: -2 }, blasts++ % 2 ? 'flash' : 'frag');
     }
     explosions.frame(dt);
+    shotgun.rotation.set(0, -0.8 + t * 0.6, 0);
   });
   if (params.get('cam') === 'close') {
     // The swing and gauss-charge researchers from 3.5 m, at eye height.

@@ -18,6 +18,7 @@ import { crowbarGeometry } from './crowbar';
 import { gaussBody, gaussCore, gaussVane } from './gauss';
 import { triangles } from './kit';
 import { AID_GREEN, HAIR, hairIndex } from './palette';
+import { shotgunBody } from './shotgun';
 import { batteryGeometry, batteryGlowGeometry, healthPackGeometry } from './pickups';
 import {
   newPosed,
@@ -42,6 +43,7 @@ describe('triangle budgets', () => {
     expect(
       triangles(gaussBody()) + 3 * triangles(gaussVane()) + triangles(gaussCore()),
     ).toBeLessThanOrEqual(320);
+    expect(triangles(shotgunBody())).toBeLessThanOrEqual(320);
     expect(triangles(crateGeometry())).toBeLessThanOrEqual(120);
     for (const bomb of [grenadeBody, smokeBody, flashBody])
       expect(triangles(bomb())).toBeLessThanOrEqual(200);
