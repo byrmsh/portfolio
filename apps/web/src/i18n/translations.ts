@@ -210,6 +210,7 @@ const enTranslations = {
     guess_retry: 'Retry',
   },
   arena: {
+    dialog: 'Arena',
     crowbar_give: 'Give the figure the crowbar',
     crowbar_take: 'Take the crowbar back',
     armed_live: 'The figure is holding the crowbar. Drag it onto the page to join the arena.',

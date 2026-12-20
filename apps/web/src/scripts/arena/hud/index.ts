@@ -69,7 +69,7 @@ export class ArenaHud {
     root.className = 'arena-hud';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', labels.dialog ?? labels.scoreboard);
+    root.setAttribute('aria-label', labels.dialog);
     root.setAttribute('data-explorer-ui', '');
     root.setAttribute('data-no-gravity', '');
     root.tabIndex = -1;
