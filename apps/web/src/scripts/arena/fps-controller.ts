@@ -24,6 +24,7 @@ import {
   type View,
 } from '../../lib/arena/look';
 import { PressLatch } from '../../lib/arena/press';
+import { viewDeltaDeg } from '../../lib/arena/telemetry';
 import type { Stage } from '../explorer/scene/stage';
 import type { ArenaSettings } from './settings';
 import { TouchControls } from './touch';
@@ -115,6 +116,8 @@ export class FpsController {
    * pointerlockerror and asking twice each time.
    */
   private rawRefused = false;
+  /** The largest turn between a click and the input that carries it (degrees), for telemetry, which zeroes it. */
+  clickTurnMax = 0;
   /** Whether the last requestPointerLock returned a Promise (null before one), for telemetry. */
   lockPromise: boolean | null = null;
 
@@ -288,6 +291,10 @@ export class FpsController {
     const s = Math.round(side * 127);
     // An input that carries a fresh click aims where the click was, not where a flick went on to.
     const aim = (!inj && !this.paused && press.aim) || this.view;
+    if (aim !== this.view) {
+      const turn = viewDeltaDeg(aim.yaw, aim.pitch, this.view.yaw, this.view.pitch);
+      this.clickTurnMax = Math.max(this.clickTurnMax, turn);
+    }
     const qYaw = dequantYaw(quantYaw(aim.yaw));
     const qPitch = dequantPitch(quantPitch(aim.pitch));
     return {

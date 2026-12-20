@@ -324,6 +324,11 @@ export class ArenaSession {
       predict: () => this.predictor.stats,
       interp: () => this.buffer.stats,
       look: () => this.ctrl.lookDrops,
+      clickTurn: () => {
+        const t = this.ctrl.clickTurnMax;
+        this.ctrl.clickTurnMax = 0;
+        return t;
+      },
       unadjusted: () => this.ctrl.unadjusted,
       lockPromise: () => this.ctrl.lockPromise,
       sensitivity: () => this.settings.sensitivity,

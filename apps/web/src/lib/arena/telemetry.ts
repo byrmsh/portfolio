@@ -34,6 +34,9 @@ export const RECORD_FIELDS = {
     dpr: 'n',
     vw: 'n',
     vh: 'n',
+    /** The browser window's outer size (CSS px): Firefox recentres a locked cursor against its window, not the page. */
+    ow: 'n',
+    oh: 'n',
     sw: 'n',
     sh: 'n',
     gpu: 's200',
@@ -66,8 +69,13 @@ export const RECORD_FIELDS = {
     /** For the largest dropped spike: ms since the mousemove before it, and since the last lock change (-1: none). */
     lookMaxGap: 'n',
     lookMaxLock: 'n',
+    /** The largest dropped spike's movementX and movementY (signed counts), to set against the window size. */
+    lookMaxDx: 'n',
+    lookMaxDy: 'n',
     /** The look sensitivity setting. */
     sens: 'n',
+    /** The largest turn between a click and the 30 Hz input that carried it (degrees): what aiming at the click saves. */
+    clickTurnDeg: 'n',
     corrections: 'n',
     corrMaxM: 'n',
     snaps: 'n',

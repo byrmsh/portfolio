@@ -33,6 +33,8 @@ export interface TelemetrySource {
   interp(): { interp: number; extrap: number; hold: number };
   /** The LookFilter's counters; telemetry zeroes the `max*` fields after each window. */
   look(): LookDrops;
+  /** The largest turn between a click and the input that carried it since the last call (degrees). */
+  clickTurn(): number;
   /** Whether the last pointer lock was taken with unadjustedMovement, or null when unknown. */
   unadjusted(): boolean | null;
   /** Whether the last requestPointerLock returned a Promise, or null before one. */
@@ -228,8 +230,9 @@ export class Telemetry {
     const prev = this.prev;
     this.prev = now;
     const look = this.s.look();
-    const { max: lookMax, maxGap, maxLock } = look;
-    look.max = look.maxGap = look.maxLock = 0;
+    const { max: lookMax, maxDx, maxDy, maxGap, maxLock } = look;
+    look.max = look.maxDx = look.maxDy = look.maxGap = look.maxLock = 0;
+    const clickTurn = this.s.clickTurn();
     if (!w) return;
     const d = (k: keyof Counters) => Math.max(0, now[k] - prev[k]);
     const corrections = d('corrections');
@@ -250,9 +253,12 @@ export class Telemetry {
       lookMax: Math.round(lookMax),
       lookKept: d('kept'),
       lookOpp: d('opp'),
+      lookMaxDx: lookMax > 0 ? Math.round(maxDx) : undefined,
+      lookMaxDy: lookMax > 0 ? Math.round(maxDy) : undefined,
       lookMaxGap: lookMax > 0 ? round(Math.min(maxGap, 600_000)) : undefined,
       lookMaxLock: lookMax > 0 ? Math.round(Math.min(maxLock, 3_600_000)) : undefined,
       sens: round(this.s.sensitivity(), 2),
+      clickTurnDeg: round(clickTurn),
       corrections,
       corrMaxM: round(corrMax, 3),
       snaps: d('snaps'),
@@ -307,6 +313,8 @@ export class Telemetry {
       dpr: window.devicePixelRatio,
       vw: window.innerWidth,
       vh: window.innerHeight,
+      ow: window.outerWidth,
+      oh: window.outerHeight,
       sw: screen.width,
       sh: screen.height,
       gpu: gpu.slice(0, 200),
