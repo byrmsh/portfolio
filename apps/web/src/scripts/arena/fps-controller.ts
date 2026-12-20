@@ -1,0 +1,272 @@
+// First-person input: pointer lock and mouse look, keys, touch, and the
+// camera at eye height over the predicted feet. Look applies every frame;
+// movement and buttons are sampled once per 30 Hz tick into the INPUT the
+// server will simulate, so prediction and server see the same command.
+
+import {
+  Buttons,
+  dequantYaw,
+  eyeHeight,
+  moveCmdOf,
+  quantPitch,
+  dequantPitch,
+  quantYaw,
+  type MoveCmd,
+  type PlayerState,
+  type WeaponSlot,
+} from '@portfolio/arena-core';
+import { applyKeyLook, applyLook, type View } from '../../lib/arena/look';
+import type { Stage } from '../explorer/scene/stage';
+import type { ArenaSettings } from './settings';
+import { TouchControls } from './touch';
+
+export interface Sample {
+  cmd: MoveCmd;
+  buttons: number;
+  /** Radians, quantised as the wire carries them. */
+  yaw: number;
+  pitch: number;
+  /** -127 to 127. */
+  forward: number;
+  side: number;
+}
+
+export interface FpsOptions {
+  stage: Stage;
+  settings: ArenaSettings;
+  touch: boolean;
+  reducedMotion: boolean;
+  signal: AbortSignal;
+  /** Pointer lock was lost while playing (Escape, or the window lost focus). */
+  onPause(): void;
+  /** A weapon key: 1, 2, or a wheel step (0 = toggle). */
+  onWeapon(slot: WeaponSlot | 0): void;
+}
+
+const KEYS: Record<string, string> = {
+  KeyW: 'f',
+  KeyS: 'b',
+  KeyA: 'l',
+  KeyD: 'r',
+  Space: 'jump',
+  ControlLeft: 'crouch',
+  KeyC: 'crouch',
+  ShiftLeft: 'walk',
+  KeyE: 'use',
+  ArrowUp: 'lu',
+  ArrowDown: 'ld',
+  ArrowLeft: 'll',
+  ArrowRight: 'lr',
+};
+
+interface Injected {
+  forward?: number;
+  side?: number;
+  yaw?: number;
+  pitch?: number;
+  buttons?: number;
+  until: number;
+}
+
+export class FpsController {
+  view: View = { yaw: 0, pitch: 0 };
+  settings: ArenaSettings;
+  private readonly held = new Set<string>();
+  private mouse = 0;
+  private touch: TouchControls | null = null;
+  private injected: Injected | null = null;
+  /** Pause marks inputs Paused (neutral on the server, no idle reset). */
+  paused = true;
+  private locking = false;
+
+  constructor(private readonly o: FpsOptions) {
+    this.settings = o.settings;
+    const { signal } = o;
+    const canvas = o.stage.canvas;
+    window.addEventListener('keydown', (e) => this.key(e, true), { signal });
+    window.addEventListener('keyup', (e) => this.key(e, false), { signal });
+    window.addEventListener('blur', () => this.held.clear(), { signal });
+    document.addEventListener(
+      'mousemove',
+      (e) => {
+        if (!this.locked) return;
+        this.view = applyLook(this.view, e.movementX, e.movementY, this.settings);
+      },
+      { signal },
+    );
+    const mouseBit = (b: number) => (b === 0 ? Buttons.Fire : b === 2 ? Buttons.Alt : 0);
+    document.addEventListener(
+      'mousedown',
+      (e) => this.locked && (this.mouse |= mouseBit(e.button)),
+      { signal },
+    );
+    document.addEventListener('mouseup', (e) => (this.mouse &= ~mouseBit(e.button)), { signal });
+    document.addEventListener('contextmenu', (e) => this.locked && e.preventDefault(), { signal });
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.locked && e.deltaY !== 0) o.onWeapon(0);
+      },
+      { signal, passive: true },
+    );
+    document.addEventListener(
+      'pointerlockchange',
+      () => {
+        if (!this.locked && !this.paused && !o.touch) {
+          this.held.clear();
+          this.mouse = 0;
+          o.onPause();
+        }
+      },
+      { signal },
+    );
+    if (o.touch) {
+      this.touch = new TouchControls((dx, dy) => {
+        if (!this.paused) this.view = applyLook(this.view, dx, dy, this.settings);
+      }, signal);
+      signal.addEventListener('abort', () => this.touch?.dispose());
+    }
+    void canvas;
+  }
+
+  get locked(): boolean {
+    return document.pointerLockElement === this.o.stage.canvas;
+  }
+
+  /** requestPointerLock({ unadjustedMovement: true }), falling back to plain; touch needs no lock. */
+  async lock(): Promise<boolean> {
+    if (this.o.touch) {
+      this.paused = false;
+      if (this.touch) this.touch.el.hidden = false;
+      return true;
+    }
+    if (this.locked) {
+      this.paused = false;
+      return true;
+    }
+    if (this.locking) return false;
+    this.locking = true;
+    const canvas = this.o.stage.canvas as HTMLCanvasElement & {
+      requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void;
+    };
+    try {
+      try {
+        await canvas.requestPointerLock({ unadjustedMovement: true });
+      } catch {
+        await canvas.requestPointerLock();
+      }
+    } catch {
+      // refused (no user gesture, or too soon after an unlock)
+    } finally {
+      this.locking = false;
+    }
+    if (this.locked || this.injected) this.paused = false;
+    return !this.paused;
+  }
+
+  unlock(): void {
+    this.paused = true;
+    if (this.touch) this.touch.el.hidden = true;
+    this.held.clear();
+    this.mouse = 0;
+    if (this.locked) document.exitPointerLock();
+  }
+
+  private key(e: KeyboardEvent, down: boolean) {
+    if (this.paused && down) return;
+    if (down && !e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'KeyQ')) {
+      this.o.onWeapon(e.code === 'Digit1' ? 1 : e.code === 'Digit2' ? 2 : 0);
+      return;
+    }
+    const k = KEYS[e.code];
+    if (!k) return;
+    if (k === 'crouch' || k === 'jump') e.preventDefault();
+    if (down) this.held.add(k);
+    else this.held.delete(k);
+  }
+
+  private axis(pos: string, neg: string): number {
+    return (this.held.has(pos) ? 1 : 0) - (this.held.has(neg) ? 1 : 0);
+  }
+
+  /** Called once per 30 Hz tick: the command for this tick (yaw quantised). */
+  sample(weapon: WeaponSlot): Sample {
+    void weapon;
+    const now = performance.now();
+    const inj = this.injected && this.injected.until > now ? this.injected : null;
+    if (!inj) this.injected = null;
+    if (inj?.yaw !== undefined) this.view.yaw = inj.yaw;
+    if (inj?.pitch !== undefined) this.view.pitch = inj.pitch;
+    let forward = this.axis('f', 'b');
+    let side = this.axis('r', 'l');
+    let buttons = this.mouse;
+    if (this.held.has('jump')) buttons |= Buttons.Jump;
+    if (this.held.has('crouch')) buttons |= Buttons.Crouch;
+    if (this.held.has('walk')) buttons |= Buttons.Walk;
+    if (this.held.has('use')) buttons |= Buttons.Use;
+    if (this.touch) {
+      forward = forward || this.touch.state.forward;
+      side = side || this.touch.state.side;
+      buttons |= this.touch.state.buttons;
+    }
+    if (inj) {
+      forward = inj.forward ?? forward;
+      side = inj.side ?? side;
+      buttons = inj.buttons ?? buttons;
+    }
+    if (this.paused && !inj) buttons = Buttons.Paused;
+    const len = Math.hypot(forward, side);
+    if (len > 1) {
+      forward /= len;
+      side /= len;
+    }
+    const f = Math.round(forward * 127);
+    const s = Math.round(side * 127);
+    const qYaw = dequantYaw(quantYaw(this.view.yaw));
+    const qPitch = dequantPitch(quantPitch(this.view.pitch));
+    return {
+      cmd: moveCmdOf({ buttons, forward: f, side: s, yaw: qYaw }),
+      buttons,
+      yaw: qYaw,
+      pitch: qPitch,
+      forward: f,
+      side: s,
+    };
+  }
+
+  /** Called per frame: applies look at frame rate and sets the camera from the predicted state. */
+  frame(
+    dt: number,
+    state: PlayerState,
+    effects: { punch: number; kick: number; deadT: number | null },
+  ): void {
+    if (this.settings.keyboardLook && !this.paused) {
+      const x = this.axis('lr', 'll');
+      const y = this.axis('ld', 'lu');
+      if (x || y) this.view = applyKeyLook(this.view, x, y, dt, this.settings);
+    }
+    const cam = this.o.stage.camera;
+    const dead = effects.deadT !== null;
+    const eye = dead
+      ? 0.25 + (eyeHeight(state) - 0.25) * Math.max(0, 1 - effects.deadT! * 3)
+      : eyeHeight(state);
+    cam.position.set(state.x, state.y + eye, state.z);
+    cam.rotation.order = 'YXZ';
+    cam.rotation.set(this.view.pitch + effects.punch + effects.kick, this.view.yaw, dead ? 0.3 : 0);
+    const hfov = (this.settings.fov * Math.PI) / 180;
+    const vfov = (2 * Math.atan(Math.tan(hfov / 2) / cam.aspect) * 180) / Math.PI;
+    if (Math.abs(cam.fov - vfov) > 0.01) {
+      cam.fov = vfov;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  /** Test seam, only with import.meta.env.DEV or ?explorer-debug: window.__arena.input(...) */
+  inject(
+    input: Partial<{ forward: number; side: number; yaw: number; pitch: number; buttons: number }>,
+    ms: number,
+  ): void {
+    this.injected = { ...input, until: performance.now() + ms };
+    this.paused = false;
+  }
+}

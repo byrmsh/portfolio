@@ -1,0 +1,60 @@
+/* Touch controls, under the HUD (z-index 92) so its cards stay on top. */
+
+.arena-touch {
+  position: fixed;
+  inset: 0;
+  z-index: 91;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.arena-touch[hidden] {
+  display: none;
+}
+
+.arena-touch__stick {
+  position: fixed;
+  left: -40px;
+  top: -40px;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  background: rgba(28, 25, 23, 0.18);
+  pointer-events: none;
+}
+
+.arena-touch__stick[hidden] {
+  display: none;
+}
+
+.arena-touch__pad {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(96px, calc(env(safe-area-inset-bottom) + 78px));
+  display: grid;
+  grid-template-columns: repeat(2, 64px);
+  gap: 14px;
+}
+
+.arena-touch__btn {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  background: rgba(28, 25, 23, 0.28);
+  color: #fff;
+  font: 600 11px/1 var(--font-mono);
+  text-transform: uppercase;
+  touch-action: none;
+}
+
+.arena-touch__btn::after {
+  content: attr(aria-label);
+}
+
+.arena-touch__btn:active {
+  background: rgba(234, 88, 12, 0.55);
+}
