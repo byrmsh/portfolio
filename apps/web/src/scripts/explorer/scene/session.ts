@@ -25,7 +25,6 @@ import { clamp } from '../../../lib/explorer/math';
 import { LAND_KEY, samePage } from '../../../lib/explorer/pages';
 import { frontNodeOf, nearestNodeOnPage } from '../../../lib/explorer/streets';
 import type { BlockSpec, Building, CityPlan, ExplorerEntry } from '../../../lib/explorer/types';
-import { pauseGravity, resumeGravity } from '../../gravity';
 import { format, type ExplorerLabels } from '../labels';
 import { readPage } from '../layout-reader';
 import { PageSwap } from '../page-swap';
@@ -38,6 +37,7 @@ import { buildEnvironment, type Environment } from './environment';
 import { Hud } from './hud';
 import { Navigation } from './navigation';
 import { detectQuality, type Quality } from './quality';
+import { PageShell } from './shell';
 import { Stage } from './stage';
 import { buildingTheme, readPalette, readThemes } from './theme';
 import { ThemeFade } from './theme-fade';
@@ -51,13 +51,6 @@ export interface SessionContext {
   figure: HTMLElement;
 }
 
-/** The dark frame before the street shows (hud.css .explorer-veil). */
-const VEIL_MS = 90;
-/** The street sharpening in (hud.css .explorer-canvas). */
-const REVEAL_MS = 380;
-const REDUCED_REVEAL_MS = 200;
-/** Fade back to the page. */
-const EXIT_MS = 250;
 /**
  * Building animations alone wait this long before asking for a frame; with
  * the wait for the next display frame that comes to about 30 fps.
@@ -111,8 +104,6 @@ export async function enterExplorer(entry: ExplorerEntry, ctx: SessionContext): 
   }
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 class Session {
   private state: SessionState = 'loading';
   private readonly disposer = new Disposer();
@@ -136,18 +127,21 @@ class Session {
   /** Where the page the street was opened on was scrolled, for going back to it from another page. */
   private readonly openedAt = window.scrollY;
   private statusTimer = 0;
-  private veil: HTMLDivElement | null = null;
-  private ownsHistory = false;
-  /** True once the veil has covered the page; focus returns to the figure on close. */
-  private covered = false;
-  private readonly savedRestoration: ScrollRestoration = history.scrollRestoration;
-  /** Page elements made inert while the street is open, to be given back. */
-  private inerted: HTMLElement[] = [];
+  /** The veil, the street's history entry ({ explorer: 1 }), the inert page and the way back to it. */
+  private readonly shell: PageShell;
 
   constructor(
     private readonly entry: ExplorerEntry,
     private readonly ctx: SessionContext,
-  ) {}
+  ) {
+    this.shell = new PageShell({
+      disposer: this.disposer,
+      figure: ctx.figure,
+      reducedMotion: this.reducedMotion,
+      historyState: { explorer: 1, explorerDepth: 1 },
+      onPopState: () => this.onPopState(),
+    });
+  }
 
   get isLoading(): boolean {
     return this.state === 'loading';
@@ -233,24 +227,17 @@ class Session {
     if (this.state !== 'loading') throw new Error('aborted');
     this.stage.renderNow();
 
-    // A dark frame over the page, then the street sharpens in over it.
-    this.veil = document.createElement('div');
-    this.veil.className = 'explorer-veil';
-    this.veil.setAttribute('data-explorer-ui', '');
-    document.body.append(this.veil);
-    disposer.add(() => this.veil?.remove());
-    this.takeOverPage();
-    void this.veil.offsetWidth;
-    this.veil.classList.add('is-visible');
-    this.covered = true;
+    // A dark frame over the page, then the street sharpens in over it. The
+    // page is covered from here on, so an exit fades back to it.
+    this.state = 'entering';
+    const covering = this.shell.cover();
     this.hud.setState('entering');
-    await wait(this.reducedMotion ? 0 : VEIL_MS);
+    await covering;
     if (this.isLeaving) return;
     // The view settles into eye level as the street sharpens in.
     this.rig.settle();
     this.stage.invalidate();
-    this.stage.canvas.classList.add('is-visible');
-    await wait(this.reducedMotion ? REDUCED_REVEAL_MS : REVEAL_MS);
+    await this.shell.reveal(this.stage.canvas);
     // From here on an exit plays out by itself; opening just stops.
     if (this.isLeaving) return;
 
@@ -483,7 +470,7 @@ class Session {
     } catch {
       // Storage off: the page opens at its top.
     }
-    this.ownsHistory = false;
+    this.shell.dropHistory();
     const depth = (history.state as Partial<StreetState> | null)?.explorerDepth ?? 0;
     if (depth < 1) {
       const { explorer: _street, ...rest } = (history.state ?? {}) as Record<string, unknown>;
@@ -505,30 +492,6 @@ class Session {
   /** Label of the building the camera is looking at. */
   private placeInView(): string {
     return this.blockOf(this.anchorInView()).label;
-  }
-
-  /** Covers the page: history entry, scroll lock, gravity pause, an inert page behind the dialog. */
-  private takeOverPage() {
-    history.scrollRestoration = 'manual';
-    history.pushState({ ...(history.state ?? {}), explorer: 1, explorerDepth: 1 }, '');
-    this.ownsHistory = true;
-    document.documentElement.classList.add('explorer-active');
-    pauseGravity();
-    this.state = 'entering';
-    window.addEventListener('popstate', () => this.onPopState(), {
-      signal: this.disposer.signal,
-    });
-    // Focus and assistive tech stay inside the street; explorer UI (HUD, toast) stays live.
-    for (const el of document.body.children) {
-      if (!(el instanceof HTMLElement) || el.inert || el.matches('[data-explorer-ui]')) continue;
-      el.inert = true;
-      this.inerted.push(el);
-    }
-  }
-
-  private releasePage() {
-    for (const el of this.inerted) el.inert = false;
-    this.inerted = [];
   }
 
   private tick(dt: number, now: number): boolean {
@@ -564,7 +527,7 @@ class Session {
     // On another page's town: leaving lands on that page, unless the visitor
     // went back past the street's entries (or the tab is going away).
     const elsewhere = !!this.town && !samePage(this.pages.current, this.pages.original);
-    const plan = planExit({ state: this.state, ownsHistory: this.ownsHistory }, reason);
+    const plan = planExit({ state: this.state, ownsHistory: this.shell.ownsHistory }, reason);
     if (!plan) return;
     this.switchAbort?.abort();
     if (elsewhere && plan.mode === 'fade' && reason !== 'popstate') {
@@ -579,7 +542,7 @@ class Session {
     this.town?.nav.disable();
     this.rig?.halt();
     this.hud?.setState('exiting');
-    if (plan.goBack || plan.releaseHistory) this.ownsHistory = false;
+    if (plan.goBack || plan.releaseHistory) this.shell.dropHistory();
     if (plan.goBack) history.back();
     // Back past the street's entries from another page's town: the page the
     // street was opened on comes back, where it was scrolled.
@@ -590,14 +553,7 @@ class Session {
       return;
     }
     // Under the veil, scroll the page to what was last looked at, then fade back to it.
-    window.scrollTo({ top, left: window.scrollX, behavior: 'instant' });
-    document.documentElement.classList.remove('explorer-active');
-    this.releasePage();
-    for (const el of [this.stage.canvas, this.veil]) {
-      el?.classList.add('is-leaving');
-      el?.classList.remove('is-visible');
-    }
-    window.setTimeout(() => this.close(), EXIT_MS + 20);
+    void this.shell.fadeOut(this.stage.canvas, top).then(() => this.close());
   }
 
   private anchorInView(): Building {
@@ -630,16 +586,10 @@ class Session {
   close() {
     if (this.state === 'closed') return;
     this.state = 'closed';
-    if (this.ownsHistory) {
-      this.ownsHistory = false;
-      history.back();
-    }
-    document.documentElement.classList.remove('explorer-active');
-    this.releasePage();
     this.disposer.dispose();
-    history.scrollRestoration = this.savedRestoration;
-    resumeGravity();
     if (current === this) current = null;
-    if (this.covered && this.ctx.figure.isConnected) this.ctx.figure.focus({ preventScroll: true });
+    // After the teardown, which nothing in it notices: the history pop is
+    // asynchronous and the page is restyled after this task. Focus goes last.
+    this.shell.release();
   }
 }
