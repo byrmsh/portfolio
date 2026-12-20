@@ -103,10 +103,18 @@ export class FpsController {
   private readonly look = new LookFilter();
   /**
    * Whether the last lock took unadjustedMovement, for telemetry: null before
-   * one, and when requestPointerLock returned no Promise (Firefox takes the
-   * option from 152 but still returns undefined, so success is unknown).
+   * one, and when requestPointerLock returned no Promise (Safari before 18.4
+   * and other older engines), so success is unknown.
    */
   unadjusted: boolean | null = null;
+  /**
+   * The platform refused unadjustedMovement (NotSupportedError, and a plain
+   * lock then worked: Chrome and Firefox on Linux, which have no raw deltas on
+   * X11, Mozilla bug 2040261), so
+   * later locks ask for a plain one straight away instead of firing a
+   * pointerlockerror and asking twice each time.
+   */
+  private rawRefused = false;
   /** Whether the last requestPointerLock returned a Promise (null before one), for telemetry. */
   lockPromise: boolean | null = null;
 
@@ -190,14 +198,22 @@ export class FpsController {
       requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void;
     };
     try {
-      try {
-        const r = canvas.requestPointerLock({ unadjustedMovement: true });
-        this.lockPromise = r instanceof Promise;
-        this.unadjusted = this.lockPromise ? true : null;
-        await r;
-      } catch {
+      if (this.rawRefused) {
         this.unadjusted = false;
         await canvas.requestPointerLock();
+      } else {
+        try {
+          const r = canvas.requestPointerLock({ unadjustedMovement: true });
+          this.lockPromise = r instanceof Promise;
+          this.unadjusted = this.lockPromise ? true : null;
+          await r;
+        } catch (e) {
+          const notSupported = (e as { name?: unknown } | null)?.name === 'NotSupportedError';
+          this.unadjusted = false;
+          await canvas.requestPointerLock();
+          // Only a plain lock that then works shows the refusal was the option, not the moment.
+          if (notSupported) this.rawRefused = true;
+        }
       }
     } catch {
       // refused (no user gesture, or too soon after an unlock)
