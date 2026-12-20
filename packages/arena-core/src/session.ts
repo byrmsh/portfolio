@@ -27,3 +27,34 @@ export function parseSession(h: Record<string, string>): SessionRecord | null {
   if (!Number.isFinite(createdAt) || !Number.isFinite(since)) return null;
   return { gid, login, avatar: typeof h.avatar === 'string' ? h.avatar : '', createdAt, since };
 }
+
+/** Every Dragonfly key of plan section 3.13, so the web and the arena spell them the same way. */
+export const ArenaKeys = {
+  sess: sessionKey,
+  userSessions: (gid: number): string => `arena:user:${gid}:sess`,
+  login: (login: string): string => `arena:login:${login.toLowerCase()}`,
+  oauth: (state: string): string => `arena:oauth:${state}`,
+  ban: (gid: number): string => `arena:ban:${gid}`,
+  kick: (gid: number): string => `arena:kick:${gid}`,
+  kicks: (gid: number): string => `arena:kicks:${gid}`,
+  authFail: (ip: string): string => `arena:authfail:${ip}`,
+  load: 'arena:load',
+} as const;
+
+/** The JSON value of arena:load, rewritten by the arena every 5 s with a 15 s expiry. */
+export interface ArenaLoad {
+  players: number;
+  max: number;
+  minor: number;
+  mapHash: number;
+  /** Epoch milliseconds of the write; the web treats a value older than 15 s as offline. */
+  at: number;
+}
+
+/** The value of arena:ban:<gid>. */
+export interface BanRecord {
+  reason: string;
+  by: string;
+  /** Epoch milliseconds. */
+  at: number;
+}
