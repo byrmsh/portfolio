@@ -3,7 +3,7 @@
 // data, so neither is in the page's eager code.
 //
 // The panel: a prompt, three flag slots, the world map in a grow-on-hover
-// inset (InsetMap), a country search for the keyboard and small countries,
+// inset (InsetMap) that zooms and pans once grown (MapZoom), a country search for the keyboard and small countries,
 // and "Submit guess". A wrong guess fills a slot with its flag and lists the
 // country under "Eliminated countries". A hit or the third miss ends the
 // round and opens the result (result.ts); Continue returns to the street,
@@ -16,8 +16,9 @@ import { InsetMap } from '../inset-map';
 import { format, type ExplorerLabels } from '../labels';
 import { forgetRound, GameError, guess, savedRound, startRound, type Played } from './api';
 import { flagImage } from './flags';
+import { MapZoom } from './map-zoom';
 import { showResult } from './result';
-import { countryAt, drawWorld, fitView, loadWorld, readPaint, type World } from './world';
+import { countryAt, drawWorld, loadWorld, readPaint, type World } from './world';
 
 export interface GameOptions {
   slot: HTMLElement;
@@ -42,6 +43,7 @@ class GuessGame implements Game {
   private readonly map: InsetMap;
   private readonly search: HTMLInputElement;
   private readonly submit: HTMLButtonElement;
+  private readonly zoom: MapZoom;
   private readonly status: HTMLParagraphElement;
   private readonly eliminated: HTMLDivElement;
   private readonly chip: HTMLButtonElement;
@@ -117,19 +119,31 @@ class GuessGame implements Game {
     chip.setAttribute('data-explorer-ui', '');
     chip.hidden = true;
 
-    root.append(head);
-    this.map = new InsetMap(root, {
+    const stage = document.createElement('div');
+    stage.className = 'guess-panel__stage';
+    root.append(head, stage);
+    this.map = new InsetMap(stage, {
       corner: 'bottom-right',
       label: L.guess_map,
       inline: true,
       hoverRoot: root,
       draw: (ctx, w, h, view) => this.draw(ctx, w, h, view.hover),
       onPick: (x, y) => this.pick(x, y),
+      onKey: (key) => this.zoom.key(key),
+      // Shrinking shows the whole world again.
+      onToggle: (on) => !on && this.zoom.reset(),
     });
+    const { signal } = this.controller;
+    this.zoom = new MapZoom(
+      stage,
+      this.map,
+      { zoomIn: L.guess_zoom_in, zoomOut: L.guess_zoom_out, reset: L.guess_zoom_reset },
+      () => this.map.redraw(),
+      signal,
+    );
     root.append(row, status, eliminated);
     o.slot.append(root, chip);
 
-    const { signal } = this.controller;
     // The round starts when the visitor first turns to the panel.
     for (const type of ['pointerenter', 'focusin', 'pointerdown'])
       root.addEventListener(type, () => void this.ensureRound(), { signal });
@@ -251,6 +265,7 @@ class GuessGame implements Game {
   private openResult(round: PublicRound) {
     if (!this.world || !round.answer) return;
     this.map.setExpanded(false);
+    this.zoom.reset();
     this.closeResult?.();
     const L = this.o.labels;
     const answer = this.name(round.answer);
@@ -291,7 +306,7 @@ class GuessGame implements Game {
       ctx.fillRect(0, 0, w, h);
       return;
     }
-    const view = fitView(w, h);
+    const view = this.zoom.view(w, h);
     if (pointer) this.hover = countryAt(ctx, this.world, view, pointer.x, pointer.y);
     else this.hover = null;
     drawWorld(ctx, this.world, view, w, h, readPaint(), {
@@ -313,7 +328,7 @@ class GuessGame implements Game {
     if (!this.world || this.busy || (round && round.status !== 'playing')) return;
     const canvas = this.map.root.querySelector('canvas')!;
     const ctx = canvas.getContext('2d')!;
-    const view = fitView(this.map.root.clientWidth, this.map.root.clientHeight);
+    const view = this.zoom.view(this.map.root.clientWidth, this.map.root.clientHeight);
     const code = countryAt(ctx, this.world, view, x, y);
     if (code) {
       this.select(code);

@@ -23,6 +23,9 @@ export interface ExplorerLabels {
   guess_selected: string;
   guess_wrong: string;
   guess_eliminated: string;
+  guess_zoom_in: string;
+  guess_zoom_out: string;
+  guess_zoom_reset: string;
   guess_won: string;
   guess_won_in: string;
   guess_won_in_one: string;

@@ -38,6 +38,8 @@ export interface InsetMapOptions {
    * map then prevents its default, so the 3D view and the session ignore it.
    */
   onKey?(key: string, view: InsetMapView): boolean;
+  /** Called after the map grows or shrinks. */
+  onToggle?(expanded: boolean): void;
 }
 
 export interface InsetMapView {
@@ -180,6 +182,7 @@ export class InsetMap {
     this.view.expanded = on;
     this.root.classList.toggle('is-expanded', on);
     this.root.setAttribute('aria-expanded', String(on));
+    this.o.onToggle?.(on);
     this.redraw();
   }
 
