@@ -18,6 +18,27 @@ export function showToast(message: string) {
   toastTimer = window.setTimeout(() => toastEl?.classList.remove('is-visible'), 4200);
 }
 
+let announceEl: HTMLDivElement | null = null;
+
+/** Tells screen readers without drawing anything, for changes the page already shows (the crowbar in the figure's hand). */
+export function announce(message: string) {
+  if (!announceEl) {
+    announceEl = document.createElement('div');
+    announceEl.setAttribute('role', 'status');
+    announceEl.setAttribute('data-explorer-ui', '');
+    Object.assign(announceEl.style, {
+      position: 'fixed',
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
+    });
+    document.body.append(announceEl);
+  }
+  announceEl.textContent = message;
+}
+
 let closeHint: (() => void) | null = null;
 
 /** Opens the hint above the figure; `onExplore` runs when its button is pressed. */

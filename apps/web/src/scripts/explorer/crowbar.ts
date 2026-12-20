@@ -14,7 +14,7 @@ import {
 } from '../../lib/arena/armed';
 import { overFigure } from '../../lib/explorer/carry';
 import { isCarrying, flyArt, startCarry, type CarryTarget } from './carry-controller';
-import { showToast } from './ui';
+import { announce } from './ui';
 import type { ArenaLabels } from '../arena/hud/labels';
 
 /** The carried crowbar leans like it is held. */
@@ -87,7 +87,8 @@ async function apply(crowbar: HTMLButtonElement, event: CrowbarEvent, fly: boole
   writeArmed(() => sessionStorage, armed);
   if (armed) void loadArena().catch(() => {});
   const s = readStrings();
-  showToast(armed ? s.armed_live : s.unarmed_live);
+  // The crowbar in the hand already shows it; a visible toast would cover the footer.
+  announce(armed ? s.armed_live : s.unarmed_live);
 }
 
 /** Carrying the crowbar to the figure: the figure reaches for it, and a drop arms him. */
