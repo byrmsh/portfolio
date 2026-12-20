@@ -360,7 +360,12 @@ describe('messages', () => {
   });
 
   it('places a player over HTTP in test mode', async () => {
-    h = await Harness.start({ map: OPEN_MAP });
+    h = await Harness.start({
+      map: {
+        ...OPEN_MAP,
+        statics: [{ minX: 20, minY: 0, minZ: 20, maxX: 30, maxY: 30, maxZ: 30 }],
+      },
+    });
     const bot = await h.joined();
     const base = `http://127.0.0.1:${h.metricsPort}`;
     const r = await fetch(`${base}/test/place?id=${bot.you}&x=12&z=-7`, { method: 'POST' });
@@ -368,5 +373,8 @@ describe('messages', () => {
     const p = h.arena.room.players[bot.you]!;
     expect([p.state.x, p.state.z, p.protectUntil]).toEqual([12, -7, 0]);
     expect((await fetch(`${base}/test/place?id=9&x=0&z=0`, { method: 'POST' })).status).toBe(400);
+    const inside = await fetch(`${base}/test/place?id=${bot.you}&x=25&z=25`, { method: 'POST' });
+    expect(inside.status).toBe(400);
+    expect([p.state.x, p.state.z]).toEqual([12, -7]);
   });
 });

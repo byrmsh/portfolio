@@ -4,10 +4,12 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  boxFree,
   Close,
   decodeClient,
   LIMITS,
   parseArenaMap,
+  playerBox,
   PROTOCOL,
   PROTOCOL_MINOR,
   ProtocolError,
@@ -224,7 +226,7 @@ export function createArena(deps: ArenaDeps) {
         const x = Number(q.get('x'));
         const z = Number(q.get('z'));
         if (!p || !Number.isFinite(x) || !Number.isFinite(z)) return send(400, 'bad place\n');
-        p.state = roundState({
+        const state = roundState({
           ...p.state,
           x,
           y: room.groundAt(x, z),
@@ -234,6 +236,9 @@ export function createArena(deps: ArenaDeps) {
           vz: 0,
           onGround: true,
         });
+        // A spot inside a building would leave the player's eye in a wall.
+        if (!boxFree(room.world, [], playerBox(state))) return send(400, 'inside a static\n');
+        p.state = state;
         p.protectUntil = 0;
         return send(200, 'placed\n');
       }
