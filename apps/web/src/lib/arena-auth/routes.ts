@@ -4,7 +4,14 @@
 
 import { LOGIN_RE, MATCH, PROTOCOL_MINOR } from '@portfolio/arena-core';
 import { arenaConfig, githubSecrets, type ArenaConfig } from './config';
-import { authorizeUrl, exchangeCode, fetchUser, pkce, revokeToken } from './github';
+import {
+  authorizeUrl,
+  exchangeCode,
+  fetchUser,
+  pkce,
+  revokeToken,
+  type FailReason,
+} from './github';
 import { isLoopback, originOk, safeReturn } from './origin';
 import { arenaRedis } from './redis';
 import {
@@ -89,6 +96,13 @@ export async function start(request: Request, cfg: ArenaConfig = arenaConfig()):
   ]);
 }
 
+/** A short, secret-free code for a thrown fetch error, such as TimeoutError or ENOTFOUND. */
+function errCode(err: unknown): string {
+  const cause = (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  const raw = typeof cause === 'string' ? cause : err instanceof Error ? err.name : 'error';
+  return raw.replace(/[^a-z0-9_]/gi, '').slice(0, 40) || 'error';
+}
+
 // GET /auth/github/callback?code&state
 export async function callback(
   request: Request,
@@ -121,24 +135,30 @@ export async function callback(
   }
   if (!flow) return bad();
 
-  const failed = () =>
-    page(
+  const why: FailReason = {};
+  const failed = () => {
+    const reason = why.reason ?? 'unknown';
+    console.warn(`arena sign-in failed: ${reason}`);
+    return page(
       502,
       'Sign-in failed',
-      'GitHub did not complete the sign-in. Please try again in a moment.',
+      `GitHub did not complete the sign-in. Please try again in a moment. (${reason})`,
       [clearOauth],
     );
+  };
   let token: string | null;
   try {
-    token = await exchangeCode(secrets, cfg.publicOrigin, code, flow.verifier);
-  } catch {
+    token = await exchangeCode(secrets, cfg.publicOrigin, code, flow.verifier, why);
+  } catch (err) {
+    why.reason = `token_${errCode(err)}`;
     return failed();
   }
   if (!token) return failed();
   let user;
   try {
-    user = await fetchUser(token);
-  } catch {
+    user = await fetchUser(token, why);
+  } catch (err) {
+    why.reason = `user_${errCode(err)}`;
     user = null;
   } finally {
     await revokeToken(secrets, token);

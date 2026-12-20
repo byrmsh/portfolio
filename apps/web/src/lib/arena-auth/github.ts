@@ -38,6 +38,13 @@ export function authorizeUrl(
   return u.toString();
 }
 
+/** Why a GitHub call failed: a short code safe to show and log (no tokens or secrets). */
+export interface FailReason {
+  reason?: string;
+}
+
+const safeCode = (s: string) => s.replace(/[^a-z0-9_]/gi, '').slice(0, 40) || 'unknown';
+
 export interface GithubUser {
   gid: number;
   login: string;
@@ -51,6 +58,7 @@ export async function exchangeCode(
   publicOrigin: string,
   code: string,
   verifier: string,
+  why: FailReason = {},
 ): Promise<string | null> {
   const res = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
@@ -64,19 +72,31 @@ export async function exchangeCode(
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) return null;
-  const body = (await res.json().catch(() => null)) as { access_token?: unknown } | null;
-  return typeof body?.access_token === 'string' && body.access_token ? body.access_token : null;
+  if (!res.ok) {
+    why.reason = `token_http_${res.status}`;
+    return null;
+  }
+  const body = (await res.json().catch(() => null)) as {
+    access_token?: unknown;
+    error?: unknown;
+  } | null;
+  if (typeof body?.access_token === 'string' && body.access_token) return body.access_token;
+  why.reason = `token_${typeof body?.error === 'string' ? safeCode(body.error) : 'missing'}`;
+  return null;
 }
 
 /** The signed-in user, or null when the reply is not a usable account. */
-export async function fetchUser(token: string): Promise<GithubUser | null> {
+export async function fetchUser(token: string, why: FailReason = {}): Promise<GithubUser | null> {
   const res = await fetch('https://api.github.com/user', {
     headers: { ...API_HEADERS, authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    why.reason = `user_http_${res.status}`;
+    return null;
+  }
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  why.reason = 'user_unusable';
   if (!body) return null;
   const { id, login, created_at: created } = body;
   const createdAt = typeof created === 'string' ? Date.parse(created) / 1000 : NaN;
