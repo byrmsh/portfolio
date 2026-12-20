@@ -31,6 +31,13 @@ export const WOOD = '#a47148';
 export const WOOD_DARK = '#7c5232';
 export const WOOD_FRAME = '#6b4428';
 
+/** The thrown bombs: the frag's olive drab, the smoke canister and its band, the flash's body. */
+export const OLIVE = '#5b6b2f';
+export const OLIVE_DARK = '#434f22';
+export const SMOKE_GREY = '#8a8f98';
+export const SMOKE_BAND = '#38bdf8';
+export const FLASH_BODY = '#52525b';
+
 /** The first-aid sign's green (ISO 7010), never a red cross. */
 export const AID_GREEN = '#16a34a';
 

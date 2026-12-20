@@ -13,6 +13,7 @@ import { Disposer } from '../../explorer/scene/disposer';
 import { animate } from '../avatars';
 import { PickupsView } from '../pickups-view';
 import { crateGeometry } from './crate';
+import { flashBody, grenadeBody, smokeBody } from './bombs';
 import { crowbarGeometry } from './crowbar';
 import { gaussBody, gaussCore, gaussVane } from './gauss';
 import { triangles } from './kit';
@@ -42,6 +43,8 @@ describe('triangle budgets', () => {
       triangles(gaussBody()) + 3 * triangles(gaussVane()) + triangles(gaussCore()),
     ).toBeLessThanOrEqual(320);
     expect(triangles(crateGeometry())).toBeLessThanOrEqual(120);
+    for (const bomb of [grenadeBody, smokeBody, flashBody])
+      expect(triangles(bomb())).toBeLessThanOrEqual(200);
     expect(triangles(healthPackGeometry())).toBeLessThanOrEqual(160);
     expect(triangles(batteryGeometry()) + triangles(batteryGlowGeometry())).toBeLessThanOrEqual(
       140,
@@ -58,6 +61,25 @@ function colours(g: BufferGeometry): Set<string> {
     out.add(col.setRGB(c.getX(i), c.getY(i), c.getZ(i)).getHexString());
   return out;
 }
+
+describe('bombs', () => {
+  it('are hand-sized, 6 to 13 cm in every direction at most', () => {
+    for (const bomb of [grenadeBody, smokeBody, flashBody]) {
+      const g = bomb();
+      g.computeBoundingBox();
+      const size = g.boundingBox!.getSize(new Vector3());
+      expect(Math.max(size.x, size.y, size.z)).toBeGreaterThanOrEqual(0.06);
+      expect(Math.max(size.x, size.y, size.z)).toBeLessThanOrEqual(0.13);
+    }
+  });
+
+  it('look different from one another', () => {
+    const [g, s, f] = [grenadeBody, smokeBody, flashBody].map((b) =>
+      [...colours(b())].sort().join(),
+    );
+    expect(new Set([g, s, f]).size).toBe(3);
+  });
+});
 
 describe('health pack', () => {
   it('carries a green plus and nothing red', () => {
