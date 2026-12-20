@@ -34,8 +34,6 @@ export const MOVE = {
   duckTicks: 12,
   duckSpeedFactor: 0.333,
   walkFactor: 0.4, // tune
-  bhopCap: 13.8,
-  bhopCut: 9.0,
   /** The long jump module everyone carries (HLSDK pm_shared.c PM_Jump): 350 * 1.6 = 560 units/s along the view, flattened. */
   longJumpSpeed: 14.224,
   /** sqrt(2 * 800 * 56) = 299.3 units/s up, for a 56 unit (1.42 m) apex. */

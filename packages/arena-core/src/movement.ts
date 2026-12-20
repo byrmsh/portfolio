@@ -276,9 +276,9 @@ export function stepPlayer(
     duckTicks = 0;
   }
 
-  // Jump whenever it is held on the ground (auto bunny hop); the bunny-hop cap cuts the take-off speed.
+  // Jump whenever it is held on the ground (auto bunny hop), keeping the speed it lands with.
   // Moving with walk held, or crouched within the window of the crouch press (HL's crouch then jump),
-  // it is a long jump instead: HL sets the velocity outright after the cap, so the cap never touches it.
+  // it is a long jump instead: HL sets the velocity outright, here never below the speed carried in.
   // The speed test reads the velocity carried into this tick, before friction and the walk slowdown,
   // so a runner who presses walk and jump together still long jumps, and walk held chains on landing.
   let longJump = false;
@@ -289,16 +289,14 @@ export function stepPlayer(
       (walk || (crouch && crouchTicks <= MOVE.longJumpWindow)) &&
       Math.hypot(b.vx, b.vy, b.vz) > MOVE.longJumpMinSpeed
     ) {
-      b.vx = -Math.sin(cmd.yaw) * MOVE.longJumpSpeed;
-      b.vz = -Math.cos(cmd.yaw) * MOVE.longJumpSpeed;
+      // Never slower than the speed carried in, so a long jump out of a gauss boost keeps it.
+      const ls = Math.max(MOVE.longJumpSpeed, hs);
+      b.vx = -Math.sin(cmd.yaw) * ls;
+      b.vz = -Math.cos(cmd.yaw) * ls;
       b.vy = MOVE.longJumpUp;
       longJump = true;
     } else {
-      if (hs > MOVE.bhopCap) {
-        const k = MOVE.bhopCut / hs;
-        b.vx *= k;
-        b.vz *= k;
-      }
+      // No bunny-hop cap: a jump keeps all the speed it lands with (old HLDM), so gauss boosts chain.
       b.vy = MOVE.jumpSpeed;
     }
     onGround = false;

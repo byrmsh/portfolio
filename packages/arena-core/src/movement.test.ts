@@ -92,11 +92,20 @@ describe('jumping', () => {
     expect(landing).toBeCloseTo(Math.sqrt(2 * MOVE.gravity * 10), 0);
   });
 
-  it('cuts a take-off over the bunny-hop cap to 9.0 m/s', () => {
-    const s = stepPlayer(standing({ vz: -15 }), cmd({ buttons: Buttons.Jump }), world, []).state;
-    expect(hspeed(s)).toBeCloseTo(MOVE.bhopCut, 6);
-    const slow = stepPlayer(standing({ vz: -8 }), cmd({ buttons: Buttons.Jump }), world, []).state;
-    expect(hspeed(slow)).toBeCloseTo(8, 6);
+  it('keeps all its speed on a jump (no bunny-hop cap)', () => {
+    const s = stepPlayer(standing({ vz: -25 }), cmd({ buttons: Buttons.Jump }), world, []).state;
+    expect(hspeed(s)).toBeCloseTo(25, 6);
+  });
+
+  it('keeps a gauss boost through a long jump', () => {
+    const s = stepPlayer(
+      standing({ vz: -25 }),
+      cmd({ buttons: Buttons.Jump | Buttons.Walk }),
+      world,
+      [],
+    );
+    expect(s.longJump).toBe(true);
+    expect(hspeed(s.state)).toBeCloseTo(25, 6);
   });
 
   it('gains speed by strafe-jumping with a 3 degree per tick turn', () => {
@@ -160,14 +169,13 @@ describe('long jump', () => {
   };
   const running = () => run(standing(), cmd({ forward: 1 }), 30, world);
 
-  it('takes off at 560 units/s along the view and 299 units/s up, past the bunny-hop cap', () => {
+  it('takes off at 560 units/s along the view and 299 units/s up', () => {
     const f = flight(running(), cmd({ forward: 1, buttons: C | J }));
     expect(f.first.longJump).toBe(true);
     expect(f.first.state.vz).toBeCloseTo(-MOVE.longJumpSpeed, 6);
     expect(f.first.state.vx).toBeCloseTo(0, 9);
     expect(MOVE.longJumpSpeed).toBeCloseTo(350 * 1.6 * 0.0254, 6);
     expect(MOVE.longJumpUp).toBeCloseTo(Math.sqrt(2 * 800 * 56) * 0.0254, 3);
-    expect(hspeed(f.first.state)).toBeGreaterThan(MOVE.bhopCap);
   });
 
   it('covers about 10.6 m and rises 1.42 m from a ducked run', () => {
