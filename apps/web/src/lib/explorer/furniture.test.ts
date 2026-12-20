@@ -96,3 +96,15 @@ describe('streetPaint', () => {
     for (const m of p.manholes) expect(onRoad(m.x, m.z)).toBe(true);
   });
 });
+
+describe('furnish around the gate', () => {
+  it('keeps lamps off the sidewalk in front of the gate', () => {
+    const gate = plan.buildings.find((b) => b.design.archetype === 'gate');
+    if (!gate) return;
+    const kerb = gate.zFront + 1.6;
+    const inFront = furnish(plan).lamps.filter(
+      (l) => l.x > gate.x0 && l.x < gate.x1 && l.z < kerb && l.z > gate.zFront,
+    );
+    expect(inFront).toEqual([]);
+  });
+});

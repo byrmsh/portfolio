@@ -186,18 +186,23 @@ function openRuns(plan: CityPlan, block: GroundRect, min: number): [number, numb
   return runs;
 }
 
-/** Lamps along both kerbs of a straight road, staggered, skipping lane mouths and junctions. */
+/**
+ * Lamps along both kerbs of a straight road, staggered, skipping lane mouths
+ * and junctions (`skip`) and the stretches of a kerb in `clear` (by side).
+ */
 function kerbLamps(
   along: [number, number],
   across: number,
   vertical: boolean,
   skip: number[],
   out: Spot[],
+  clear: Record<-1 | 1, [number, number][]> = { [-1]: [], 1: [] },
 ) {
   for (const side of [-1, 1] as const) {
     const start = along[0] + HALF + 3 + (side > 0 ? LAMP_STEP / 2 : 0);
     for (let t = start; t <= along[1] - HALF - 3; t += LAMP_STEP) {
       if (skip.some((s) => Math.abs(s - t) < 2.4)) continue;
+      if (clear[side].some(([a, b]) => t > a && t < b)) continue;
       const off = across + side * (HALF + 0.35);
       // The lamp's arm (local +z) reaches out over the road.
       const rotation = vertical ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : side > 0 ? Math.PI : 0;
@@ -228,9 +233,14 @@ export function furnish(plan: CityPlan): Furniture {
   const top = avenues[0];
   const bottom = avenues[avenues.length - 1];
 
+  // The gate's signs hang over its sidewalk, so no lamp stands in front of it.
+  const gates = plan.buildings.filter((b) => b.design.archetype === 'gate');
   for (const z of avenues) {
     const mouths = laneMouths(plan, z).map((m) => m.x);
-    kerbLamps([west, east], z, false, mouths, out.lamps);
+    const fronting = gates
+      .filter((b) => Math.abs(b.zFront - (z - HALF - SIDEWALK_M)) < 1)
+      .map((b) => [b.x0 - 1, b.x1 + 1] as [number, number]);
+    kerbLamps([west, east], z, false, mouths, out.lamps, { [-1]: fronting, 1: [] });
   }
   for (const x of [west, east]) kerbLamps([top, bottom], x, true, avenues, out.lamps);
 
