@@ -19,6 +19,7 @@ import {
   propBox,
   spawnBox,
 } from './build-map';
+import { arenaClimbs } from './climbs';
 
 /** A home page in miniature: a fixed nav with links (the gate), a heading, cards in rows and a footer. */
 function page(): BlockSpec[] {
@@ -87,7 +88,7 @@ describe('buildArenaMap', () => {
     expect(map.version).toMatch(/^[0-9a-f]{8}$/);
   });
 
-  it("has each building's and lot's colliders, then one static per slab, furniture base and wall", () => {
+  it("has each building's and lot's colliders, then one static per slab, furniture base and wall, then the climbs", () => {
     const f = furnish(plan);
     const gates = plan.buildings.filter((b) => b.design.archetype === 'gate');
     expect(gates).toHaveLength(1);
@@ -111,7 +112,8 @@ describe('buildArenaMap', () => {
       f.trees.length +
       f.woods.length +
       f.conifers.length +
-      4;
+      4 +
+      arenaClimbs(plan, map.statics).boxes.length;
     expect(map.statics).toHaveLength(expected);
   });
 

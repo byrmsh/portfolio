@@ -45,6 +45,7 @@ import {
   streetLines,
 } from '../explorer/townscape';
 import type { BlockSpec, CityPlan } from '../explorer/types';
+import { arenaClimbs } from './climbs';
 import { roofSolids } from './roof-solids';
 
 /** The page the town is read from: the home page at a 1440 px wide window. */
@@ -200,6 +201,9 @@ function staticsOf(plan: CityPlan, f: Furniture): Aabb[] {
     box(e.x0, 0, e.z0 - WALL, e.x1, BUILDING_TOP, e.z0),
     box(e.x0, 0, e.z1, e.x1, BUILDING_TOP, e.z1 + WALL),
   );
+  // The stairs and scaffolds onto the roofs, last: they are placed from the statics so far.
+  for (const c of arenaClimbs(plan, statics).boxes)
+    statics.push(box(c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ));
   return statics;
 }
 
