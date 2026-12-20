@@ -1,4 +1,4 @@
-// Small world effects. Hit sparks: one pooled Points object of 64 points
+// Small world effects. Hit sparks: one pooled Points object of 128 points
 // (one draw call), 8 per burst, orange off metal and grey dust off the world,
 // thrown out, pulled down and faded over 0.35 s. Blob shadows: a soft dark
 // disc under each moving thing (players, props), one instanced mesh that
@@ -23,7 +23,7 @@ import {
 import type { Vec3 } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 
-export const SPARK_POOL = 64;
+export const SPARK_POOL = 128;
 export const SPARKS_PER_HIT = 8;
 export const SPARK_LIFE_S = 0.35;
 export const BLOB_MAX = 64;
@@ -33,7 +33,7 @@ const BLOB_OPACITY = 0.32;
 const KINDS = { metal: new Color('#fb923c'), dust: new Color('#a8a29e') } as const;
 
 /** A radial gradient on a small canvas: `inner` at the centre to transparent at the edge. */
-function softDisc(inner: string, size = 64): CanvasTexture {
+export function softDisc(inner: string, size = 64): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const g = canvas.getContext('2d')!;

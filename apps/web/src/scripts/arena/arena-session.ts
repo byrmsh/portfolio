@@ -72,6 +72,7 @@ import { Beams } from './beams';
 import { BombsView } from './bombs-view';
 import { Explosions } from './explosions';
 import { Effects } from './effects';
+import { boxNormal, muzzleWorld, type PelletFx, ShotFx } from './shot-fx';
 import { PickupsView } from './pickups-view';
 import { PropsView } from './props-view';
 import { buildArenaTown, type ArenaTown } from './town';
@@ -137,6 +138,7 @@ export class ArenaSession {
   private propsView!: PropsView;
   private pickupsView!: PickupsView;
   private effects!: Effects;
+  private shotFx!: ShotFx;
   private beams!: Beams;
   private viewmodel!: Viewmodel;
   /** Made on the first play click, the gesture an AudioContext needs. */
@@ -260,6 +262,7 @@ export class ArenaSession {
     });
     this.pickupsView = new PickupsView(scene, townDisposer, this.map, this.reducedMotion);
     this.effects = new Effects(scene, townDisposer);
+    this.shotFx = new ShotFx(scene, townDisposer);
     this.beams = new Beams(scene, townDisposer);
     this.bombsView = new BombsView(scene, townDisposer);
     this.explosions = new Explosions(scene, townDisposer);
@@ -769,25 +772,26 @@ export class ArenaSession {
     ).map((box, i) => ({ id: i, box }));
     const props = this.map.props.map((p, i) => ({ id: p.id, box: this.propAabbs[i] }));
     const t = traceShotgun({ eye, yaw, pitch, fire, seed, players, props, world: this.world });
-    // The muzzle, placed as drawBeam places the gauss gun's.
-    const dir = viewDir(yaw, pitch);
-    const rx = -Math.cos(yaw);
-    const rz = Math.sin(yaw);
-    const side = own ? 0.12 : 0;
-    const drop = own ? 0.1 : 0.25;
-    const reach = own ? 0.5 : 0.7;
-    this.effects.sparks(
-      {
-        x: eye.x + dir.x * reach - rx * side,
-        y: eye.y + dir.y * reach - drop,
-        z: eye.z + dir.z * reach - rz * side,
-      },
-      'metal',
-      fire === 'double' ? 10 : 6,
-    );
+    const muzzle = muzzleWorld(eye, yaw, pitch, own);
+    // Our own flash is in the view model; another player's is a flash and a few sparks at their gun.
+    if (!own) {
+      this.shotFx.flash(muzzle, fire === 'double');
+      this.effects.sparks(muzzle, 'metal', 4);
+    }
+    const fx: PelletFx[] = t.pellets.map((p) => {
+      if (!p.hit) return { end: p.end, hit: null };
+      const box =
+        p.hit.kind === 'world'
+          ? this.world.statics[p.hit.id]
+          : p.hit.kind === 'prop'
+            ? this.propAabbs[this.map.props.findIndex((q) => q.id === p.hit!.id)]
+            : undefined;
+      return { end: p.end, hit: { kind: p.hit.kind, normal: box ? boxNormal(box, p.end) : null } };
+    });
+    this.shotFx.pellets(muzzle, fx);
     for (const p of t.pellets) {
       if (!p.hit || p.hit.kind === 'player') continue;
-      this.effects.sparks(p.end, p.hit.kind === 'world' ? 'dust' : 'metal', 2);
+      this.effects.sparks(p.end, p.hit.kind === 'world' ? 'dust' : 'metal', 3);
     }
   }
 
@@ -797,8 +801,32 @@ export class ArenaSession {
     const due = this.pumps.filter((p) => p.at <= now);
     if (due.length === 0) return;
     this.pumps = this.pumps.filter((p) => p.at > now);
-    for (const p of due)
-      this.sfx?.shotgunPump(p.player === null ? undefined : this.posOf(p.player));
+    for (const p of due) {
+      if (p.player === null) {
+        this.sfx?.shotgunPump();
+        continue;
+      }
+      const who = this.sampled.players.find((q) => q.id === p.player);
+      this.sfx?.shotgunPump(who);
+      if (who?.alive) this.remoteShell(who);
+    }
+  }
+
+  /** Another player's spent shell, out of the right side of their gun. */
+  private remoteShell(p: PlayerView) {
+    const yaw = p.yaw;
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    this.shotFx.shell(
+      {
+        x: p.x + rx * 0.15 + fx * 0.4,
+        y: p.y + 1.3 - 0.45 * p.duck,
+        z: p.z + rz * 0.15 + fz * 0.4,
+      },
+      { x: rx * 1.6 + fx * 0.3, y: 1.8, z: rz * 1.6 + fz * 0.3 },
+    );
   }
 
   /** Fire held for a tick: a predicted crowbar swing, or a respawn request while dead. */
@@ -875,6 +903,7 @@ export class ArenaSession {
     );
     this.playPumps(now);
     this.effects.frame(dt);
+    this.shotFx.frame(dt, this.stage.camera, this.world);
     this.beams.frame(dt);
     this.explosions.frame(dt);
     if (this.latest && this.net) this.bombsView.sync(this.sampled.bombs, now);
