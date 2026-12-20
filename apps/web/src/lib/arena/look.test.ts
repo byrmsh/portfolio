@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   applyKeyLook,
   applyLook,
+  GAP_MAX_MS,
   HOLD_MS,
   LOCK_SETTLE_MS,
   LookFilter,
   PITCH_LIMIT,
   RAD_PER_COUNT,
-  SPIKE_MIN,
+  SPIKE_SPEED,
 } from './look';
 
 const s = { sensitivity: 1, invertY: false };
@@ -74,20 +75,40 @@ describe('LookFilter', () => {
     expect(f.dropped.opp).toBe(2);
   });
 
-  it('keeps an abrupt real flick under SPIKE_MIN at once', () => {
+  it('drops a lone 390-count move 1 ms after small ones, as Firefox on X11 leaks', () => {
     const f = new LookFilter();
-    f.take(3, 0, 0);
-    expect(f.take(390, 0, 1)).toEqual([390, 0]);
+    let t = 0;
+    for (let i = 0; i < 50; i++) f.take(20, 2, (t += 1));
+    expect(f.take(390, 4, (t += 1))).toBeNull();
+    expect(f.take(21, 2, (t += 1))).toEqual([21, 2]);
+    expect(f.dropped.spikes).toBe(1);
+    expect(f.dropped.opp).toBe(0);
+    expect([f.dropped.max, f.dropped.maxDx, f.dropped.maxDy, f.dropped.maxGap]).toEqual([
+      390, 390, 4, 1,
+    ]);
+  });
+
+  it('keeps a 400-count move coalesced over a 60 Hz frame', () => {
+    const f = new LookFilter();
+    let t = 0;
+    for (let i = 0; i < 10; i++) f.take(3, 0, (t += 16));
+    expect(f.take(400, 0, (t += 16))).toEqual([400, 0]);
     expect(f.dropped.spikes).toBe(0);
   });
 
-  it('drops a huge first move after the mouse rested', () => {
+  it('keeps a hard 1 kHz flick, which builds up a little each millisecond', () => {
     const f = new LookFilter();
-    expect(f.take(3, 0, 0)).toEqual([3, 0]);
-    expect(f.take(SPIKE_MIN + 500, 0, 2000)).toBeNull();
-    expect(f.take(SPIKE_MIN + 500, 0, 2006)).toBeNull();
-    expect(f.dropped.spikes).toBe(2);
-    expect(f.dropped.maxGap).toBe(2000);
+    let t = 0;
+    let sum = 0;
+    for (let i = 0; i < 120; i++) {
+      // Up to 200 counts per ms, faster than SPIKE_SPEED, ramped over 40 ms.
+      const dx = Math.round(200 * Math.sin((Math.PI * i) / 120) ** 2) + 1;
+      sum += dx;
+      const d = f.take(dx, 0, (t += 1));
+      expect(d).not.toBeNull();
+    }
+    expect(f.dropped.spikes).toBe(0);
+    expect(sum).toBeGreaterThan(SPIKE_SPEED * 120);
   });
 
   it('keeps a real fast flick that builds up over several events', () => {
@@ -144,7 +165,7 @@ describe('LookFilter', () => {
     const f = new LookFilter();
     for (let i = 0; i < 10; i++) f.take(100, 0, i * 6);
     expect(f.take(1500, 0, 60)).toBeNull();
-    expect(f.take(1500, 0, 60 + HOLD_MS + 1)).toBeNull();
+    expect(f.take(3000, 0, 60 + HOLD_MS + 1)).toBeNull();
     expect(f.dropped.spikes).toBe(1);
   });
 
@@ -161,10 +182,19 @@ describe('LookFilter', () => {
     expect(f.dropped.max).toBe(3000);
   });
 
-  it('keeps moves up to SPIKE_MIN even from rest', () => {
+  it('keeps a first move from rest up to SPIKE_SPEED over one dispatch interval', () => {
     const f = new LookFilter();
-    expect(f.take(SPIKE_MIN, 0, 1000)).toEqual([SPIKE_MIN, 0]);
-    expect(f.take(0, -SPIKE_MIN, 5000)).toEqual([0, -SPIKE_MIN]);
+    const m = SPIKE_SPEED * GAP_MAX_MS;
+    expect(f.take(m, 0, 1000)).toEqual([m, 0]);
+    expect(f.take(0, -m, 5000)).toEqual([0, -m]);
+  });
+
+  it('keeps an abrupt start from rest when the next move carries on', () => {
+    const f = new LookFilter();
+    f.take(1, 0, 0);
+    expect(f.take(1500, 0, 3000)).toBeNull();
+    expect(f.take(1200, 0, 3016)).toEqual([2700, 0]);
+    expect(f.dropped.kept).toBe(1);
   });
 
   it('drops every move just after the lock changes, and a move held across it', () => {

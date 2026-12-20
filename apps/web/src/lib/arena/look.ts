@@ -31,21 +31,35 @@ export function applyLook(view: View, dx: number, dy: number, s: LookSettings): 
 
 /** Pointer-lock moves are dropped for this long (ms) after the lock is taken or lost. */
 export const LOCK_SETTLE_MS = 80;
-/** A move this large (counts on either axis) or smaller is never a spike. Real flicks reach about 400 in the field; the junk Firefox leaks is about 3000. */
-export const SPIKE_MIN = 1000;
-/** A larger move is a spike when it is this many times the recent ones. */
+/**
+ * A move is measured as a speed: its counts over the time since the mousemove
+ * before it, that time clamped to GAP_MIN_MS..GAP_MAX_MS. The low clamp keeps
+ * two events with one timestamp finite; the high one stands for one dispatch
+ * interval, since the first move after the mouse rests carries only the motion
+ * since it started again, not the whole rest.
+ */
+export const GAP_MIN_MS = 1;
+export const GAP_MAX_MS = 25;
+/**
+ * A move at this speed (counts per ms) or slower is never a spike. Chrome
+ * coalesces mousemove to the frame, so a 400-count flick in one 60 Hz frame is
+ * 25 per ms; Firefox on Linux dispatches every 1 ms, where a 390-count move is
+ * 390 per ms, faster than any hand.
+ */
+export const SPIKE_SPEED = 40;
+/** A faster move is a spike when it is this many times the recent speed. */
 export const SPIKE_RATIO = 8;
 /**
- * A spike up to this many times the recent moves may still be a real flick
- * that started abruptly, so it is held for the next move to confirm; a larger
+ * A spike up to this many times the recent speed may still be a real flick
+ * that started abruptly, so it is held for the next move to confirm; a faster
  * one is dropped at once.
  */
 export const HOLD_RATIO = 32;
 /** A held move needs its confirming move within this long (ms). */
 export const HOLD_MS = 40;
-/** The recent size a spike is measured against never drops below this (counts). */
-const SPIKE_FLOOR = 20;
-/** How fast the recent size fades while the mouse rests (ms). */
+/** The recent speed a spike is measured against never drops below this (counts per ms). */
+const SPEED_FLOOR = 5;
+/** How fast the recent speed fades while the mouse rests (ms). */
 const RECENT_TAU_MS = 120;
 
 /** What LookFilter dropped and kept, for telemetry. The `max*` fields are per window: telemetry zeroes them. */
@@ -54,8 +68,11 @@ export interface LookDrops {
   settle: number;
   /** Moves dropped as spikes (outright, or held and not confirmed). */
   spikes: number;
-  /** The largest spike dropped (counts). */
+  /** The largest spike dropped (counts, its larger axis). */
   max: number;
+  /** The largest spike's movementX and movementY (counts, signed). */
+  maxDx: number;
+  maxDy: number;
   /** Held moves the next move confirmed, so they turned the view after all. */
   kept: number;
   /** Dropped spikes pointing against the last accepted move (a cursor recentre leaking through looks like this). */
@@ -70,6 +87,8 @@ interface Held {
   dx: number;
   dy: number;
   m: number;
+  /** Speed, counts per ms. */
+  v: number;
   at: number;
   gap: number;
 }
@@ -77,17 +96,23 @@ interface Held {
 /**
  * Drops pointer-lock mouse moves no hand made. Browsers now and then report
  * one mousemove with a movementX or movementY of hundreds or thousands of
- * counts between small ones (Chrome on Windows; Firefox, whose pointer lock
- * recentres the hidden cursor and has open reports of such jumps, Mozilla bug
- * 1505115), which would turn the view by tens of degrees in one event: a flick
- * nobody made. A move over SPIKE_MIN and over SPIKE_RATIO times the recent
- * moves (a size that fades while the mouse rests) is a spike. A real flick can
- * still start with one such move, and then every move after it is a spike too
- * against the same calm baseline, so a spike up to HOLD_RATIO times the recent
- * moves is held instead: when the next move, within HOLD_MS, goes the same way
- * and is at least a quarter its size, both turn the view (the held one one
- * event late); otherwise it is dropped. Every move in the first LOCK_SETTLE_MS
- * after the lock changes is dropped too.
+ * counts between small ones: Chrome on Windows, and Firefox, which on X11 has
+ * no raw deltas, derives movement from the cursor position, and warps the
+ * hidden cursor back to the window centre once it leaves the middle half of
+ * the window (EventStateManager::ResetPointerToWindowCenterWhilePointerLocked;
+ * open jump reports in Mozilla bug 1505115). One such move would turn the view
+ * by tens of degrees in a single event: a flick nobody made.
+ *
+ * A hand cannot change speed abruptly, so moves are compared as speeds (see
+ * GAP_MIN_MS): a move faster than SPIKE_SPEED and SPIKE_RATIO times the recent
+ * speed (which fades while the mouse rests) is a spike. That catches a
+ * 390-count move 1 ms after a 20-count one, yet keeps a 400-count move that
+ * Chrome coalesced over a 16 ms frame. A real flick can still start abruptly,
+ * so a spike up to HOLD_RATIO times the recent speed is held instead: when the
+ * next move, within HOLD_MS, goes the same way at a quarter of its speed or
+ * more, both turn the view (the held one one event late); otherwise it is
+ * dropped. Every move in the first LOCK_SETTLE_MS after the lock changes is
+ * dropped too.
  */
 export class LookFilter {
   private recent = 0;
@@ -102,6 +127,8 @@ export class LookFilter {
     settle: 0,
     spikes: 0,
     max: 0,
+    maxDx: 0,
+    maxDy: 0,
     kept: 0,
     opp: 0,
     maxGap: 0,
@@ -127,13 +154,14 @@ export class LookFilter {
     const gap = now - this.lastAt;
     this.lastAt = now;
     const m = Math.max(Math.abs(dx), Math.abs(dy));
+    const v = m / clampGap(gap);
     let ox = 0;
     let oy = 0;
     const held = this.held;
     this.held = null;
     if (held) {
-      if (now >= this.settleUntil && now - held.at <= HOLD_MS && confirms(held, dx, dy)) {
-        this.learn(held.m, held.at);
+      if (now >= this.settleUntil && now - held.at <= HOLD_MS && confirms(held, dx, dy, v)) {
+        this.learn(held.v, held.at);
         this.dropped.kept++;
         this.lastDx = held.dx;
         this.lastDy = held.dy;
@@ -146,13 +174,13 @@ export class LookFilter {
     } else if (!Number.isFinite(m)) {
       this.dropped.spikes++;
     } else {
-      const base = Math.max(this.decayed(now), SPIKE_FLOOR);
-      if (m > SPIKE_MIN && m > SPIKE_RATIO * base) {
-        const h = { dx, dy, m, at: now, gap };
-        if (m <= HOLD_RATIO * base) this.held = h;
+      const base = Math.max(this.decayed(now), SPEED_FLOOR);
+      if (v > SPIKE_SPEED && v > SPIKE_RATIO * base) {
+        const h = { dx, dy, m, v, at: now, gap };
+        if (v <= HOLD_RATIO * base) this.held = h;
         else this.dropSpike(h);
       } else {
-        this.learn(m, now);
+        this.learn(v, now);
         this.lastDx = dx;
         this.lastDy = dy;
         ox += dx;
@@ -166,9 +194,9 @@ export class LookFilter {
     return this.recent * Math.exp(-Math.max(0, now - this.at) / RECENT_TAU_MS);
   }
 
-  private learn(m: number, now: number): void {
+  private learn(v: number, now: number): void {
     const r = this.decayed(now);
-    this.recent = r + (m - r) * 0.5;
+    this.recent = r + (v - r) * 0.5;
     this.at = now;
   }
 
@@ -178,16 +206,22 @@ export class LookFilter {
     if (h.dx * this.lastDx + h.dy * this.lastDy < 0) d.opp++;
     if (h.m > d.max) {
       d.max = h.m;
+      d.maxDx = h.dx;
+      d.maxDy = h.dy;
       d.maxGap = Number.isFinite(h.gap) ? h.gap : -1;
       d.maxLock = Number.isFinite(this.lockAt) ? h.at - this.lockAt : -1;
     }
   }
 }
 
-/** Whether (dx, dy) carries on a held move: the same way on its main axis, at least a quarter its size. */
-function confirms(h: Held, dx: number, dy: number): boolean {
-  const [hv, v] = Math.abs(h.dx) >= Math.abs(h.dy) ? [h.dx, dx] : [h.dy, dy];
-  return Math.sign(v) === Math.sign(hv) && Math.abs(v) * 4 >= Math.abs(hv);
+function clampGap(gap: number): number {
+  return Math.min(GAP_MAX_MS, Math.max(GAP_MIN_MS, Number.isFinite(gap) ? gap : GAP_MAX_MS));
+}
+
+/** Whether (dx, dy) at speed v carries on a held move: the same way on its main axis, at a quarter its speed or more. */
+function confirms(h: Held, dx: number, dy: number, v: number): boolean {
+  const [hv, d] = Math.abs(h.dx) >= Math.abs(h.dy) ? [h.dx, dx] : [h.dy, dy];
+  return Math.sign(d) === Math.sign(hv) && v * 4 >= h.v;
 }
 
 /** Applies held look keys (-1 to 1 per axis, + right and + down) over dt seconds. */
