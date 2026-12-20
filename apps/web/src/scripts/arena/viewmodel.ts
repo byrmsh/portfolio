@@ -21,6 +21,7 @@ import {
   MeshStandardMaterial,
   PerspectiveCamera,
   type Scene,
+  Vector2,
 } from 'three';
 import type { WeaponSlot } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
@@ -57,12 +58,25 @@ const TAN = Math.tan((FOV / 2) * (Math.PI / 180));
  * (-1 left or bottom, +1 right or top), and how much the arms are shrunk about
  * it. Wide screens keep the weapon low in the bottom-right quarter; a portrait
  * phone keeps it left of the touch buttons (bottom right, about 160 px wide)
- * and below the crosshair. Aspects in between blend the two.
+ * and below the crosshair. Aspects in between blend the two. Either way the
+ * grip then moves left, if it must, until the hand clears the HUD's weapons
+ * panel (PANEL).
  */
 const LAYOUT = {
-  wide: { aspect: 16 / 9, x: 0.72, y: -1.02, scale: 0.64 },
-  tall: { aspect: 9 / 19.5, x: 0.07, y: -1.04, scale: 0.42 },
+  wide: { aspect: 16 / 9, x: 0.62, y: -0.95, scale: 0.56 },
+  tall: { aspect: 9 / 19.5, x: 0.07, y: -1.0, scale: 0.4 },
 } as const;
+/**
+ * The HUD's weapons panel in CSS px (hud/hud.css `.arena-weapons`): its size
+ * and its offsets from the right and bottom edges, above and below the HUD's
+ * 640 px breakpoint.
+ */
+const PANEL = {
+  wide: { w: 276, h: 74, right: 18, bottom: 18 },
+  narrow: { w: 178, h: 56, right: 10, bottom: 12 },
+} as const;
+/** The glove's reach right of the grip, as a share of the screen height per unit of scale. */
+const GLOVE_REACH = 0.1;
 /** The weapon-1 right hand's rest, which LAYOUT places. */
 const ANCHOR = { x: 0.3, y: -0.29, z: -0.6 } as const;
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -132,7 +146,9 @@ export class Viewmodel {
   private phase = 0;
   private time = 0;
   private bobAmp = 0;
-  private aspect = 0;
+  private readonly screen = new Vector2();
+  private width = 0;
+  private height = 0;
 
   constructor(overlay: Scene, disposer: Disposer) {
     const flat = disposer.track(
@@ -151,12 +167,14 @@ export class Viewmodel {
       new Mesh(disposer.track(g), m);
 
     const rightArm = mesh(armGeometry(false), flat);
-    // The overlay camera's aspect, read as the arm is drawn: the layout follows
-    // a resize from the next frame, with no call needed from the session.
+    // The canvas size, read as the arm is drawn: the layout follows a resize
+    // from the next frame, with no call needed from the session.
     rightArm.frustumCulled = false;
-    rightArm.onBeforeRender = (_r, _s, camera) => {
-      const aspect = (camera as PerspectiveCamera).aspect;
-      if (aspect && aspect !== this.aspect) this.layout(aspect);
+    rightArm.onBeforeRender = (renderer) => {
+      renderer.getSize(this.screen);
+      if (this.screen.x !== this.width || this.screen.y !== this.height) {
+        this.layout(this.screen.x, this.screen.y);
+      }
     };
     this.right.add(rightArm);
     this.left.add(mesh(armGeometry(true), flat));
@@ -177,7 +195,7 @@ export class Viewmodel {
     this.sway.add(this.right, this.left);
     this.place.add(this.sway);
     this.root.add(this.place);
-    this.layout(LAYOUT.wide.aspect);
+    this.layout(1280, 720);
     // The overlay has no light of its own: a soft sky fill and a key from above right.
     this.hemi = new HemisphereLight('#ffffff', '#78716c', 2.2);
     this.sun = new DirectionalLight('#fff1dc', 2.0);
@@ -260,17 +278,25 @@ export class Viewmodel {
     }
   }
 
-  private layout(aspect: number) {
-    this.aspect = aspect;
+  /** Places the arms for a canvas of `width` x `height` CSS px. */
+  private layout(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+    if (!width || !height) return;
+    const aspect = width / height;
     const { wide, tall } = LAYOUT;
     // Blend on the log of the aspect, so a square screen sits halfway.
     const k = clamp(Math.log(wide.aspect / aspect) / Math.log(wide.aspect / tall.aspect), 0, 1);
     const mix = (a: number, b: number) => a + (b - a) * k;
     const scale = mix(wide.scale, tall.scale);
+    // Keep the hand left of the weapons panel.
+    const panel = width > 640 ? PANEL.wide : PANEL.narrow;
+    const maxPx = width - panel.right - panel.w - GLOVE_REACH * height * scale;
+    const x = Math.min(mix(wide.x, tall.x), (maxPx / width) * 2 - 1);
     // Shrinking about the camera would change nothing on screen, so the arms
     // shrink about the grip, which stays at its depth and moves to its spot.
     const depth = -ANCHOR.z;
-    const gx = mix(wide.x, tall.x) * TAN * depth * aspect;
+    const gx = x * TAN * depth * aspect;
     const gy = mix(wide.y, tall.y) * TAN * depth;
     this.place.scale.setScalar(scale);
     this.place.position.set(gx - ANCHOR.x * scale, gy - ANCHOR.y * scale, ANCHOR.z * (1 - scale));
