@@ -1,5 +1,7 @@
-// A gradient sky dome with a soft sun glow by day, and a star field by night.
-// Fog matches the horizon so the ground fades into the sky.
+// A gradient sky dome with a soft sun glow and a few fair-weather clouds by
+// day, and a star field by night. Fog matches the horizon so the ground fades
+// into the sky. Everything is one shader on one dome, so clouds cost nothing
+// per frame beyond the fragments they cover.
 
 import {
   BackSide,
@@ -31,11 +33,43 @@ const fragmentShader = /* glsl */ `
   uniform vec3 horizon;
   uniform vec3 glow;
   uniform vec3 sunDir;
+  uniform float clouds;
   varying vec3 vDir;
+  float hash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+      v += a * noise(p);
+      p = p * 2.03 + vec2(1.7, 9.2);
+      a *= 0.5;
+    }
+    return v;
+  }
   void main() {
     vec3 dir = normalize(vDir);
     float h = max(dir.y, 0.0);
     vec3 color = mix(horizon, zenith, pow(h, 0.6));
+    if (clouds > 0.0 && dir.y > 0.0) {
+      // Clouds on a flat layer overhead, thinning towards the horizon.
+      vec2 uv = dir.xz / (dir.y + 0.25) * 2.2;
+      uv += 0.6 * vec2(fbm(uv * 0.7 + 3.1), fbm(uv * 0.7 + 7.9));
+      float n = fbm(uv + vec2(4.1, 1.7));
+      float cover = smoothstep(0.48, 0.8, n) * smoothstep(0.03, 0.3, dir.y);
+      vec3 cloud = mix(horizon, vec3(1.0), 0.75) * (0.88 + 0.12 * smoothstep(0.55, 0.85, n));
+      color = mix(color, cloud, cover * clouds);
+    }
     float sun = max(dot(dir, sunDir), 0.0);
     color += glow * (pow(sun, 48.0) * 0.55 + pow(sun, 6.0) * 0.12);
     gl_FragColor = vec4(color, 1.0);
@@ -58,6 +92,7 @@ export const skyLayer: LayerFactory = ({ scene, plan, palette, disposer }) => {
         horizon: { value: new Color(palette.sky.horizon) },
         glow: { value: new Color(palette.sky.glow) },
         sunDir: { value: new Vector3(...palette.sun.direction).normalize() },
+        clouds: { value: palette.dusk ? 0 : 0.85 },
       },
     }),
   );
