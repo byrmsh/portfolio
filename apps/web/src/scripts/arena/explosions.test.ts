@@ -1,10 +1,12 @@
 import { Color, InstancedMesh, Matrix4, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { Disposer } from '../explorer/scene/disposer';
-import { DEBRIS_LIFE_S, Explosions, rampAt } from './explosions';
+import { BOMBS } from '@portfolio/arena-core';
+import { DEBRIS_LIFE_S, Explosions, rampAt, SHAPE, SHOCK } from './explosions';
 
-const ballScale = (scene: Scene) => {
-  const mesh = scene.children.find((c) => c instanceof InstancedMesh) as InstancedMesh;
+/** The x scale of instance 0 of the scene's nth instanced mesh: 0 the fireballs, 1 the shock rings. */
+const ballScale = (scene: Scene, nth = 0) => {
+  const mesh = scene.children.filter((c) => c instanceof InstancedMesh)[nth] as InstancedMesh;
   const m = new Matrix4();
   mesh.getMatrixAt(0, m);
   return new Vector3().setFromMatrixScale(m).x;
@@ -28,6 +30,25 @@ describe('Explosions', () => {
     expect(ballScale(scene)).toBe(0);
     disposer.dispose();
     expect(scene.children.length).toBe(0);
+  });
+
+  it('sizes a frag from its damage radius: a big fireball and a ground ring out to the radius', () => {
+    const scene = new Scene();
+    const disposer = new Disposer();
+    const fx = new Explosions(scene, disposer);
+    fx.blast({ x: 0, y: 0.1, z: 0 }, 'frag');
+    fx.frame(SHAPE.frag.grow);
+    expect(ballScale(scene)).toBeGreaterThan(BOMBS.grenade.radius * 0.25);
+    fx.frame(SHOCK.grow - SHAPE.frag.grow + 0.001);
+    expect(ballScale(scene, 1)).toBeCloseTo(BOMBS.grenade.radius, 1);
+    // A flash bomb's pop is small and leaves no ring.
+    const scene2 = new Scene();
+    const fx2 = new Explosions(scene2, disposer);
+    fx2.blast({ x: 0, y: 0.1, z: 0 }, 'flash');
+    fx2.frame(0.1);
+    expect(ballScale(scene2)).toBeLessThan(SHAPE.frag.radius / 2);
+    expect(ballScale(scene2, 1)).toBe(0);
+    disposer.dispose();
   });
 
   it('ramps colour from its first stop to its last', () => {

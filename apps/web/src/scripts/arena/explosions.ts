@@ -1,11 +1,15 @@
-// Bomb blasts. A fireball: one instanced low-poly sphere per blast (a pool of
-// FIREBALL_POOL, additive, so fading its instance colour to black fades it
-// out) that swells from nothing to its full radius in a quarter second while
-// cooling from white through yellow and orange. Debris sparks: one pooled
-// Points object, DEBRIS_PER_BLAST per blast, thrown out hard, pulled down by
-// gravity and dimmed over DEBRIS_LIFE_S. A flash bomb uses the same pool with
-// a smaller, white, short fireball and pale sparks. Everything is one draw
-// call per kind, created once with the session.
+// Bomb blasts, sized from the blast itself (BOMBS.grenade.radius) so a frag
+// looks as big as it hits. A fireball: one instanced low-poly sphere per blast
+// (a pool of FIREBALL_POOL, additive, so fading its instance colour to black
+// fades it out) that swells from nothing to its full radius in a quarter second
+// while cooling from white through yellow and orange. A shock ring: one
+// instanced flat ring per frag (SHOCK_POOL) that sweeps along the ground out to
+// the blast radius, so the reach shows even from inside it. Debris sparks: one
+// pooled Points object, DEBRIS_PER_BLAST per blast, thrown out hard enough to
+// carry most of the radius, pulled down by gravity and dimmed over
+// DEBRIS_LIFE_S. A flash bomb uses the fireball pool with a smaller, white,
+// short fireball and pale sparks, and no ring. Everything is one draw call per
+// kind, created once with the session.
 
 import {
   AdditiveBlending,
@@ -18,22 +22,30 @@ import {
   MeshBasicMaterial,
   Points,
   PointsMaterial,
+  RingGeometry,
   type Scene,
 } from 'three';
-import type { Vec3 } from '@portfolio/arena-core';
+import { BOMBS, type Vec3 } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 
 export const FIREBALL_POOL = 4;
-export const DEBRIS_POOL = 128;
-export const DEBRIS_PER_BLAST = 28;
+export const SHOCK_POOL = 4;
+export const DEBRIS_POOL = 160;
+export const DEBRIS_PER_BLAST = 40;
 export const DEBRIS_LIFE_S = 0.9;
 
 export type BlastKind = 'frag' | 'flash';
 
-const SHAPE = {
-  frag: { radius: 2.2, life: 0.55, grow: 0.22, speed: 9 },
-  flash: { radius: 0.9, life: 0.18, grow: 0.05, speed: 5 },
+/** The frag's damage radius (m), which every frag visual is a share of. */
+const R = BOMBS.grenade.radius;
+/** Fireball radius (m), life and swell time (s), and the debris' launch speed (m/s), by kind. */
+export const SHAPE = {
+  frag: { radius: R * 0.3, life: 0.8, grow: 0.25, speed: R * 1.1 },
+  flash: { radius: 2.5, life: 0.25, grow: 0.06, speed: 10 },
 } as const;
+/** The frag's ground ring: out to the blast radius in `grow` s, gone by `life` s. */
+export const SHOCK = { radius: R, grow: 0.35, life: 0.6 } as const;
+const SHOCK_COLOR = new Color('#fed7aa');
 
 /** The fireball's colour over its life share (0 to 1): white, yellow, orange, then dark. */
 const RAMP = {
@@ -61,6 +73,9 @@ export class Explosions {
   private readonly balls: InstancedMesh;
   private readonly live: (Ball | null)[] = Array.from({ length: FIREBALL_POOL }, () => null);
   private nextBall = 0;
+  private readonly rings: InstancedMesh;
+  private readonly shocks: (Ball | null)[] = Array.from({ length: SHOCK_POOL }, () => null);
+  private nextShock = 0;
   private readonly points: Points;
   private readonly position: BufferAttribute;
   private readonly color: BufferAttribute;
@@ -95,6 +110,31 @@ export class Explosions {
     scene.add(this.balls);
     disposer.add(() => scene.remove(this.balls));
 
+    // A unit ring lying flat; each instance scales it to the shock front's radius.
+    const ring = disposer.track(new RingGeometry(0.82, 1, 48, 1));
+    ring.rotateX(-Math.PI / 2);
+    this.rings = disposer.track(
+      new InstancedMesh(
+        ring,
+        disposer.track(
+          new MeshBasicMaterial({
+            transparent: true,
+            blending: AdditiveBlending,
+            depthWrite: false,
+          }),
+        ),
+        SHOCK_POOL,
+      ),
+    );
+    this.rings.frustumCulled = false;
+    this.rings.visible = false;
+    for (let i = 0; i < SHOCK_POOL; i++) {
+      this.rings.setMatrixAt(i, this.m.makeScale(0, 0, 0));
+      this.rings.setColorAt(i, this.c.setRGB(0, 0, 0));
+    }
+    scene.add(this.rings);
+    disposer.add(() => scene.remove(this.rings));
+
     const g = disposer.track(new BufferGeometry());
     this.position = new BufferAttribute(new Float32Array(DEBRIS_POOL * 3), 3);
     this.color = new BufferAttribute(new Float32Array(DEBRIS_POOL * 3), 3);
@@ -104,7 +144,7 @@ export class Explosions {
       g,
       disposer.track(
         new PointsMaterial({
-          size: 0.07,
+          size: 0.14,
           vertexColors: true,
           transparent: true,
           blending: AdditiveBlending,
@@ -123,6 +163,11 @@ export class Explosions {
     this.live[this.nextBall] = { kind, x: at.x, y: at.y, z: at.z, age: 0 };
     this.nextBall = (this.nextBall + 1) % FIREBALL_POOL;
     this.balls.visible = true;
+    if (kind === 'frag') {
+      this.shocks[this.nextShock] = { kind, x: at.x, y: at.y, z: at.z, age: 0 };
+      this.nextShock = (this.nextShock + 1) % SHOCK_POOL;
+      this.rings.visible = true;
+    }
     const speed = SHAPE[kind].speed;
     for (let n = 0; n < DEBRIS_PER_BLAST; n++) {
       const i = this.nextDebris;
@@ -164,6 +209,31 @@ export class Explosions {
     this.balls.instanceMatrix.needsUpdate = true;
     if (this.balls.instanceColor) this.balls.instanceColor.needsUpdate = true;
     this.balls.visible = alive;
+
+    let rings = false;
+    for (let i = 0; i < SHOCK_POOL; i++) {
+      const b = this.shocks[i];
+      if (!b) continue;
+      b.age += dt;
+      if (b.age >= SHOCK.life) {
+        this.shocks[i] = null;
+        this.rings.setMatrixAt(i, this.m.makeScale(0, 0, 0));
+        this.rings.setColorAt(i, this.c.setRGB(0, 0, 0));
+        continue;
+      }
+      rings = true;
+      const g = Math.min(1, b.age / SHOCK.grow);
+      const radius = SHOCK.radius * (1 - (1 - g) ** 2);
+      // Just above the ground under the blast, bright while it runs out, then gone.
+      this.m.makeScale(radius, 1, radius).setPosition(b.x, Math.max(0.03, b.y - 0.03), b.z);
+      this.rings.setMatrixAt(i, this.m);
+      const k = 0.55 * (1 - b.age / SHOCK.life);
+      this.rings.setColorAt(i, this.c.copy(SHOCK_COLOR).multiplyScalar(k));
+    }
+    this.rings.instanceMatrix.needsUpdate = true;
+    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    this.rings.visible = rings;
+    alive ||= rings;
 
     let sparks = false;
     for (let i = 0; i < DEBRIS_POOL; i++) {
