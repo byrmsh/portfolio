@@ -3,6 +3,7 @@
 import { rayBox, type Aabb, type CollisionWorld } from './collision.ts';
 import { CROWBAR, FALL, IMPACT, MATCH, PICKUPS, VITALS } from './constants.ts';
 import { clamp, type Vec3 } from './math.ts';
+import type { PickupKind } from './map.ts';
 
 export type DamageKind = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shock';
 
@@ -115,10 +116,12 @@ export function crowbarTrace(
   return best;
 }
 
-/** 0 when it would add nothing. */
-export function pickupGain(kind: 'health' | 'armour', v: Vitals): number {
+/** 0 when it would add nothing. A normal battery never lowers armour the power battery took past its cap. */
+export function pickupGain(kind: PickupKind, v: Vitals): number {
   if (kind === 'health')
     return Math.max(0, Math.min(PICKUPS.health.amount, VITALS.health - v.health));
+  if (kind === 'power')
+    return Math.max(0, Math.min(PICKUPS.power.amount, VITALS.powerMax - v.armour));
   return Math.max(0, Math.min(PICKUPS.armour.amount, VITALS.armourMax - v.armour));
 }
 

@@ -277,4 +277,39 @@ describe('pickups', () => {
     await h.step(2);
     expect(player(b).health).toBe(100);
   });
+
+  it('takes armour to 200 from the power battery, gone for 1800 ticks; a battery never lowers it', async () => {
+    const map: ArenaMap = {
+      ...OPEN_MAP,
+      pickups: [
+        { id: 0, kind: 'power', x: 50, y: 0.3, z: 50 },
+        { id: 1, kind: 'armour', x: -50, y: 0.45, z: -50 },
+      ],
+    };
+    h = await Harness.start({ map });
+    const a = await h.joined();
+    const b = await h.joined();
+    place(a, 0, 0);
+    place(b, 50, 50);
+    player(b).armour = 30;
+    await h.step(1);
+    expect(player(b).armour).toBe(200);
+    expect(events(a)).toContainEqual(
+      expect.objectContaining({ kind: 'pickup', player: b.you, pickup: 0, amount: 170 }),
+    );
+    expect(h.arena.room.pickupMask & 1).toBe(0);
+
+    // A normal battery at 150 armour adds nothing and stays.
+    player(b).armour = 150;
+    place(b, -50, -50);
+    await h.step(2);
+    expect(player(b).armour).toBe(150);
+    expect(h.arena.room.pickupMask & 2).toBe(2);
+
+    place(b, 50, 50);
+    await h.step(PICKUPS.power.respawn - 4);
+    expect(h.arena.room.pickupMask & 1).toBe(0);
+    await h.step(2);
+    expect(player(b).armour).toBe(200);
+  });
 });

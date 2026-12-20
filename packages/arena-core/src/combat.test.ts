@@ -121,6 +121,25 @@ describe('pickups and spawns', () => {
     expect(pickupGain('armour', { health: 100, armour: 30 })).toBe(70);
   });
 
+  it('takes the power battery to 200 armour, which a normal battery neither adds to nor lowers', () => {
+    expect(pickupGain('power', { health: 100, armour: 0 })).toBe(200);
+    expect(pickupGain('power', { health: 100, armour: 100 })).toBe(100);
+    expect(pickupGain('power', { health: 100, armour: 200 })).toBe(0);
+    expect(pickupGain('armour', { health: 100, armour: 150 })).toBe(0);
+    expect(pickupGain('armour', { health: 100, armour: 200 })).toBe(0);
+  });
+
+  it('absorbs damage from armour above 100', () => {
+    // 50 damage: 10 to health, 40 absorbed at 0.5 armour a point.
+    const r = applyDamage({ health: 100, armour: 200 }, 50, 'crowbar');
+    expect(r.vitals).toEqual({ health: 90, armour: 180 });
+    // 400 damage drains 200 armour (absorbing 400 * 0.8 = 320 needs 160) ...
+    expect(applyDamage({ health: 100, armour: 200 }, 400, 'gauss').vitals).toEqual({
+      health: 20,
+      armour: 40,
+    });
+  });
+
   it('picks the farthest clear spawn, else the farthest one', () => {
     const spawns = [
       { x: 0, z: 0 },

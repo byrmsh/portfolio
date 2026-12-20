@@ -6,7 +6,7 @@ import { orientedBounds, type Aabb } from './collision.ts';
 import { PROPS } from './constants.ts';
 
 export type PropKind = 'bin' | 'bench' | 'crate';
-export type PickupKind = 'health' | 'armour';
+export type PickupKind = 'health' | 'armour' | 'power';
 
 export interface MapSpawn {
   x: number;
@@ -107,7 +107,8 @@ export function parseArenaMap(json: unknown): ArenaMap {
   if (!spawns.length) fail('no spawns');
   const pickups = arr(m.pickups, 'pickups').map((p, i) => {
     const o = obj(p, `pickups[${i}]`);
-    if (o.kind !== 'health' && o.kind !== 'armour') fail(`pickups[${i}].kind`);
+    if (o.kind !== 'health' && o.kind !== 'armour' && o.kind !== 'power')
+      fail(`pickups[${i}].kind`);
     return {
       id: id(o.id, `pickups[${i}].id`, 15),
       kind: o.kind as PickupKind,

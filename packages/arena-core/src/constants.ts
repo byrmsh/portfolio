@@ -61,7 +61,14 @@ export const FALL = {
   kickMaxDeg: 8,
 } as const;
 
-export const VITALS = { health: 100, armourMax: 100, armourRatio: 0.2, armourBonus: 0.5 } as const;
+/** armourMax caps the normal battery; only the power battery takes armour up to powerMax. */
+export const VITALS = {
+  health: 100,
+  armourMax: 100,
+  powerMax: 200,
+  armourRatio: 0.2,
+  armourBonus: 0.5,
+} as const;
 
 export const CROWBAR = {
   damage: 15, // tune
@@ -150,6 +157,8 @@ export const PICKUPS = {
   // Each pickup refills to full.
   health: { amount: 100, respawn: 600 },
   armour: { amount: 100, respawn: 900 },
+  // The power battery: one, in the open, armour up to VITALS.powerMax, back after 60 s.
+  power: { amount: 200, respawn: 1800 },
   half: 0.3,
 } as const;
 
