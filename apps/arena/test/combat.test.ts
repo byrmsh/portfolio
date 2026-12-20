@@ -130,15 +130,18 @@ describe('shotgun', () => {
   it('lands all 6 pellets point blank as one hit, with the shotgun event and its seed', async () => {
     const { a, b } = await duel();
     place(b, 0, -2);
+    // 120 point blank would kill; full armour keeps B alive to check the push.
+    player(b).armour = 100;
     const es = await blast(a, Buttons.Fire);
     const shot = es.find((e) => e.kind === 'shotgun');
     expect(shot).toMatchObject({ kind: 'shotgun', player: a.you, double: false });
     expect(shot && 'seed' in shot && shot.seed).toBe(a.seq & 0xff);
     const hits = es.filter((e) => e.kind === 'hit');
     expect(hits).toEqual([
-      expect.objectContaining({ attacker: a.you, victim: b.you, weapon: 'shotgun', amount: 48 }),
+      expect.objectContaining({ attacker: a.you, victim: b.you, weapon: 'shotgun', amount: 72 }),
     ]);
-    expect(player(b).health).toBe(100 - 6 * SHOTGUN.pelletDamage);
+    // 120 after armour: a fifth (24) to health, the rest costs 48 armour.
+    expect(player(b).health).toBe(100 - 0.2 * 6 * SHOTGUN.pelletDamage);
     // HL's knockback: pushed away from A, along -Z.
     expect(player(b).state.vz).toBeLessThan(0);
   });

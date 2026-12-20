@@ -154,8 +154,8 @@ export const GAUSS = {
 export const SHOTGUN = {
   pellets: 6,
   doublePellets: 12,
-  /** Per pellet (HL multiplayer: 20, single player: 5). */
-  pelletDamage: 8,
+  /** Per pellet, HL multiplayer's 20 (single player: 5): 120 point blank, 240 for the double. */
+  pelletDamage: 20,
   /** Half-widths of the cone as tangents along the view's right and up (HL's VECTOR_CONE_*). */
   spread: { x: 0.08716, y: 0.04362 },
   doubleSpread: { x: 0.17365, y: 0.04362 },

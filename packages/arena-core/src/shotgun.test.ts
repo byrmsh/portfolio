@@ -115,12 +115,12 @@ describe('shotgun damage', () => {
     const near = mean(3, 'single');
     const mid = mean(10, 'single');
     const far = mean(30, 'single');
-    expect(near).toBe(48);
+    expect(near).toBe(120);
     expect(mid).toBeLessThan(near);
     expect(mid).toBeGreaterThan(20);
     expect(far).toBeLessThan(mid / 2);
     // The double's wider cone loses more of its pellets at range.
-    expect(mean(30, 'double') / 96).toBeLessThan(far / 48 + 0.05);
+    expect(mean(30, 'double') / 240).toBeLessThan(far / 120 + 0.05);
   });
 
   it('stops pellets at walls and props, and pushes props along the shot', () => {
@@ -150,7 +150,7 @@ describe('shotgun damage', () => {
       world,
     });
     expect(p.propHits).toHaveLength(1);
-    expect(p.propHits[0].damage).toBe(48);
+    expect(p.propHits[0].damage).toBe(120);
     expect(p.propHits[0].dir.z).toBeLessThan(-0.99);
   });
 });
