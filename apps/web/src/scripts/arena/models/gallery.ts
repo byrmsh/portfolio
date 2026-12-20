@@ -525,6 +525,8 @@ if (set === 'lineup') {
       for (const b of bodies) avatars.die(b.v.id, b.push);
     }
     avatars.sync(views, logins, t * 1000);
+    // In the game a respawn leaves the body as a corpse; here each cycle starts clean.
+    if (alive) for (const r of [...avatars.ragdolls.corpses()]) avatars.ragdolls.remove(r.id);
     effects.blobs(views.filter((v) => v.alive).map((v) => ({ x: v.x, y: v.y, z: v.z })));
     effects.frame(dt);
   });

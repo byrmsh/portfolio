@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { Scene } from 'three';
+import { InstancedMesh, Scene } from 'three';
 import type { PlayerView } from '@portfolio/arena-core';
 import { Disposer } from '../explorer/scene/disposer';
 import { Avatars } from './avatars';
 import type { DeathPush } from './ragdoll';
 
 const shove: DeathPush = { dir: { x: 0, y: 0, z: 1 }, speed: 4, up: 1, kind: 'shot' };
+
+/** The pelvis mesh (the first researcher part, so the first InstancedMesh added). */
+function pelvis(avatars: Avatars): InstancedMesh {
+  return (avatars as unknown as { parts: InstancedMesh[] }).parts[0];
+}
 
 describe('Avatars ragdolls', () => {
   const view = (alive: boolean): PlayerView => ({
@@ -23,7 +28,7 @@ describe('Avatars ragdolls', () => {
     charging: false,
   });
 
-  it('starts a body on a kill and drops it at once on respawn', () => {
+  it('starts a body on a kill and leaves it as a corpse on respawn', () => {
     const disposer = new Disposer();
     const avatars = new Avatars(new Scene(), disposer, 4);
     const logins = new Map([[7, { hair: 0 }]]);
@@ -33,8 +38,12 @@ describe('Avatars ragdolls', () => {
     expect(avatars.ragdolls.get(7)).toBeDefined();
     avatars.sync([view(false)], logins, 1500);
     expect(avatars.ragdolls.get(7)).toBeDefined();
+    const body = avatars.ragdolls.get(7);
     avatars.sync([view(true)], logins, 3000);
     expect(avatars.ragdolls.get(7)).toBeUndefined();
+    expect([...avatars.ragdolls.corpses()]).toEqual([body]);
+    // The corpse is drawn beside the living player: two pelvises.
+    expect(pelvis(avatars).count).toBe(2);
     disposer.dispose();
   });
 

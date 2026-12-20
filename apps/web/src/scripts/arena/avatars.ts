@@ -2,7 +2,8 @@
 // procedural animation computed every frame from the interpolated view:
 // walk, crouch, air, crowbar swing, gauss charge and recoil, and a shimmer
 // while spawn protection lasts. A death hands the body to a ragdoll
-// (ragdoll.ts) pushed by what killed it, while the glasses fly off on their own.
+// (ragdoll.ts) pushed by what killed it, while the glasses fly off on their own;
+// on a respawn the body stays behind as a corpse and lives out its time.
 // Every player shares one InstancedMesh per part geometry (plus one per
 // weapon piece), so the whole room costs a fixed handful of draw calls; each
 // mesh draws only as many instances as are in use this frame.
@@ -43,7 +44,7 @@ import {
   soleDepth,
   type Pose,
 } from './models/researcher';
-import { NO_PUSH, poseRagdoll, Ragdolls, type DeathPush } from './ragdoll';
+import { NO_PUSH, poseRagdoll, RAGDOLL, Ragdolls, type DeathPush } from './ragdoll';
 
 const DEG = Math.PI / 180;
 
@@ -82,6 +83,8 @@ interface AvatarState {
   push: DeathPush | null;
   spawnAt: number;
   alive: boolean;
+  /** Hair colour index, which a corpse keeps after its player respawns. */
+  hair: number;
   glasses: {
     p: Vector3;
     v: Vector3;
@@ -237,6 +240,8 @@ export class Avatars {
   private readonly states = new Map<number, AvatarState>();
   /** Dead players' bodies. */
   readonly ragdolls: Ragdolls;
+  /** Hair colour index of each corpse (a body whose player respawned or left), by corpse key. */
+  private readonly corpseHair = new Map<number, number>();
   private readonly pose = restPose();
   /** The view drawn this frame: the sample with the smoothed body yaw. */
   private readonly drawn = {} as PlayerView;
@@ -283,7 +288,10 @@ export class Avatars {
       disposer.add(() => scene.remove(mesh));
       return mesh;
     };
-    researcherParts().forEach((g, i) => this.parts.push(make(g, flat, max * PART_INSTANCES[i])));
+    // Room for every player plus every corpse (the ragdoll cap counts all bodies).
+    researcherParts().forEach((g, i) =>
+      this.parts.push(make(g, flat, (max + RAGDOLL.cap) * PART_INSTANCES[i])),
+    );
     this.crowbars = make(crowbarGeometry(), satin, max);
     this.bodies = make(gaussBody(), flat, max);
     this.shotguns = make(shotgunBody(), flat, max);
@@ -306,10 +314,13 @@ export class Avatars {
     let prongs = 0;
     let drawn = 0;
     this.ragdolls.advance(dt);
+    for (const key of this.corpseHair.keys())
+      if (!this.ragdolls.get(key)) this.corpseHair.delete(key);
     for (const v of views) {
       if (drawn >= this.max) break;
       const s = this.state(v);
       s.seen = nowMs;
+      s.hair = logins.get(v.id)?.hair ?? 0;
       this.advance(s, v, dt);
       const deadT = s.deadAt ? (nowMs - s.deadAt) / 1000 : null;
       const swingT = s.swingAt ? (nowMs - s.swingAt) / 1000 : null;
@@ -352,7 +363,7 @@ export class Avatars {
       put(Part.Pelvis, p.pelvis);
       put(Part.Torso, p.torso);
       put(Part.Head, p.head);
-      put(Part.Hair, p.head, this.hair[(logins.get(v.id)?.hair ?? 0) % this.hair.length]);
+      put(Part.Hair, p.head, this.hair[s.hair % this.hair.length]);
       put(Part.Glasses, deadT !== null ? this.glassesMatrix(s, deadT, dt) : p.head);
       put(Part.UpperArmL, p.upperArmL);
       put(Part.UpperArmR, p.upperArmR);
@@ -402,11 +413,35 @@ export class Avatars {
         crowbars++;
       }
     }
-    // Forget players gone for a while (left, or out of the snapshot).
+    // Corpses: bodies whose players respawned or left, untinted and without glasses.
+    for (const r of this.ragdolls.corpses()) {
+      poseRagdoll(r, this.posed, Ragdolls.sink(r));
+      const p = this.posed;
+      const hair = this.hair[(this.corpseHair.get(r.id) ?? 0) % this.hair.length];
+      const put = (part: number, matrix: Matrix4, base: Color = this.white) => {
+        const mesh = this.parts[part];
+        const i = counts[part]++;
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, base);
+      };
+      put(Part.Pelvis, p.pelvis);
+      put(Part.Torso, p.torso);
+      put(Part.Head, p.head);
+      put(Part.Hair, p.head, hair);
+      put(Part.UpperArmL, p.upperArmL);
+      put(Part.UpperArmR, p.upperArmR);
+      put(Part.Forearm, p.forearmL);
+      put(Part.Forearm, p.forearmR);
+      put(Part.Thigh, p.thighL);
+      put(Part.Thigh, p.thighR);
+      put(Part.Shin, p.shinL);
+      put(Part.Shin, p.shinR);
+    }
+    // Forget players gone for a while (left, or out of the snapshot); their body stays as a corpse.
     for (const [id, s] of this.states)
       if (nowMs - s.seen > 5000) {
         this.states.delete(id);
-        this.ragdolls.remove(id);
+        this.detach(id, s);
       }
 
     this.parts.forEach((mesh, i) => this.finish(mesh, counts[i]));
@@ -490,6 +525,7 @@ export class Avatars {
         push: null,
         spawnAt: 0,
         alive: v.alive,
+        hair: 0,
         glasses: {
           p: new Vector3(),
           v: new Vector3(),
@@ -549,14 +585,19 @@ export class Avatars {
       s.push = NO_PUSH;
     }
     if (!s.alive && v.alive) {
-      // A respawn: the old body goes at once.
-      this.ragdolls.remove(v.id);
+      // A respawn: the old body stays where it lies as a corpse.
+      this.detach(v.id, s);
       s.deadAt = 0;
       s.push = null;
       s.spawnAt = this.now;
       s.speed = 0;
     }
     s.alive = v.alive;
+  }
+
+  private detach(id: number, s: AvatarState) {
+    const key = this.ragdolls.detach(id);
+    if (key !== null) this.corpseHair.set(key, s.hair);
   }
 
   private startDeath(s: AvatarState, at: number) {

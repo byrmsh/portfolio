@@ -259,7 +259,8 @@ export class Ragdoll {
   private still = 0;
   private acc = 0;
 
-  constructor(readonly id: number) {}
+  /** The player's id while they are dead, then a negative corpse key once they respawn (Ragdolls.detach). */
+  constructor(public id: number) {}
 
   /** Places the particles on a posed researcher, moving at velocity v (m/s), then adds `push`. */
   fromPose(posed: Posed, v: Vec3, push: DeathPush = NO_PUSH): this {
@@ -683,6 +684,8 @@ export function poseRagdoll(r: Ragdoll, out: Posed, sink = 0): Posed {
 /** Every live body: spawned on a death, stepped each frame against the world near it, capped and aged out. */
 export class Ragdolls {
   private readonly bodies = new Map<number, Ragdoll>();
+  /** The last corpse key handed out; corpse keys count down from -1 so they never meet a player id. */
+  private corpseSeq = 0;
   private readonly near: number[] = [];
   private readonly boxes: Aabb[] = [];
   private readonly region: Aabb = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
@@ -724,6 +727,24 @@ export class Ragdolls {
 
   remove(id: number): void {
     this.bodies.delete(id);
+  }
+
+  /**
+   * Player `id` respawned or left: their body stays where it lies as a corpse under a new
+   * negative key (returned, or null when they had none) and lives out its time.
+   */
+  detach(id: number): number | null {
+    const r = this.bodies.get(id);
+    if (!r) return null;
+    this.bodies.delete(id);
+    r.id = --this.corpseSeq;
+    this.bodies.set(r.id, r);
+    return r.id;
+  }
+
+  /** Bodies no longer owned by a player (detached), by their corpse key. */
+  *corpses(): IterableIterator<Ragdoll> {
+    for (const [key, r] of this.bodies) if (key < 0) yield r;
   }
 
   /** How far a body has sunk (m): 0 while it lies, up to sinkM as it goes. */

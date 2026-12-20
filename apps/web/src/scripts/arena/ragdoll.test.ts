@@ -296,6 +296,24 @@ describe('ragdoll lifetime', () => {
     expect(bodies.get(1)).toBeUndefined();
   });
 
+  it('keeps a detached body as a corpse that lives out its time', () => {
+    const bodies = new Ragdolls(null);
+    const r = bodies.spawn(1).fromPose(posedAt(0, 0, 0), { x: 0, y: 0, z: 0 });
+    run(bodies, 2);
+    const key = bodies.detach(1);
+    expect(key).toBeLessThan(0);
+    expect(bodies.get(1)).toBeUndefined();
+    expect(bodies.get(key!)).toBe(r);
+    expect([...bodies.corpses()]).toEqual([r]);
+    // A second body for the same player does not replace the corpse.
+    bodies.spawn(1).fromPose(posedAt(5, 0, 0), { x: 0, y: 0, z: 0 });
+    expect(bodies.size).toBe(2);
+    expect(bodies.detach(1)).not.toBe(key);
+    expect(bodies.detach(2)).toBeNull();
+    run(bodies, RAGDOLL.lifeS + RAGDOLL.sinkS - 2 + 0.1);
+    expect(bodies.get(key!)).toBeUndefined();
+  });
+
   it('keeps at most the cap, dropping the oldest', () => {
     const bodies = new Ragdolls(null);
     for (let id = 0; id < RAGDOLL.cap + 4; id++) {
