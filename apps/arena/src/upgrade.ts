@@ -4,6 +4,7 @@
 
 import type { IncomingMessage } from 'node:http';
 import { STATUS_CODES } from 'node:http';
+import { isIPv4, isIPv6 } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { ArenaKeys, Close, LIMITS, PROTOCOL } from '@portfolio/arena-core';
 import type { WebSocketServer } from 'ws';
@@ -47,11 +48,35 @@ function refuse(ctx: UpgradeCtx, socket: Duplex, status: number, reason: string)
   socket.destroy();
 }
 
-/** Cf-Connecting-Ip (Cloudflare overwrites it at the edge), else the peer address. */
+/**
+ * Cf-Connecting-Ip (Cloudflare overwrites it at the edge), else the peer address, as the
+ * key of the per-IP cap and the auth-failure count: an IPv6 address by its /64, since one
+ * subscriber holds the whole prefix; an IPv4-mapped one as plain IPv4.
+ */
 export function clientIp(req: IncomingMessage): string {
   const h = req.headers['cf-connecting-ip'];
   const v = (Array.isArray(h) ? h[0] : h)?.trim();
-  return v && v.length <= 64 ? v : (req.socket.remoteAddress ?? 'unknown');
+  return ipKey(v && v.length <= 64 ? v : (req.socket.remoteAddress ?? 'unknown'));
+}
+
+export function ipKey(addr: string): string {
+  const a = addr.replace(/%.*$/, '').toLowerCase();
+  if (!isIPv6(a)) return a;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+  if (mapped && isIPv4(mapped[1])) return mapped[1];
+  const [head, tail] = a.includes('::') ? a.split('::') : [a, null];
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  // An embedded IPv4 tail sits past the /64, so only its count of groups matters.
+  const groups = (g: string[]) => g.reduce((n, x) => n + (x.includes('.') ? 2 : 1), 0);
+  const full =
+    tail === null
+      ? left
+      : [...left, ...new Array(8 - groups(left) - groups(right)).fill('0'), ...right];
+  return `${full
+    .slice(0, 4)
+    .map((g) => parseInt(g, 16).toString(16))
+    .join(':')}::/64`;
 }
 
 export function releaseIp(ctx: UpgradeCtx, ip: string): void {

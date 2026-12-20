@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ADMIN, Harness, HttpRefused, OPEN_MAP, ORIGIN, until, type Bot } from './bot.ts';
 import { hashSid } from '../src/session.ts';
 import { TICK_MS } from '../src/arena.ts';
+import { ipKey } from '../src/upgrade.ts';
 
 let h: Harness;
 afterEach(async () => {
@@ -77,6 +78,24 @@ describe('abuse', () => {
     bots[0].close();
     await until(() => h.arena.room.count === 2, 'leave');
     await h.connect({ ip: '203.0.113.9' }).join();
+  });
+
+  it('IPv6 counts per /64: a fourth socket from the same prefix gets 429', async () => {
+    h = await Harness.start();
+    for (const ip of ['2001:db8:1:2::a', '2001:db8:1:2:0:0:0:b', '2001:DB8:1:2::c'])
+      await h.joined({ ip });
+    expect(await status(h.connect({ ip: '2001:db8:1:2:ffff::1' }))).toBe(429);
+    await h.joined({ ip: '2001:db8:1:3::a' });
+  });
+
+  it('keys addresses: IPv6 by /64, IPv4-mapped as IPv4', () => {
+    expect(ipKey('2001:db8:0:2::1')).toBe('2001:db8:0:2::/64');
+    expect(ipKey('2001:0db8:0000:0002:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:0:2::/64');
+    expect(ipKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(ipKey('::1')).toBe('0:0:0:0::/64');
+    expect(ipKey('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+    expect(ipKey('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(ipKey('203.0.113.9')).toBe('203.0.113.9');
   });
 
   it('upgrades ws refuses itself free their per-IP slot', async () => {
