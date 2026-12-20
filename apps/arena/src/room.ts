@@ -8,11 +8,11 @@ import {
   MATCH,
   mapHash,
   MOVE,
-  orientedBounds,
   patchSnapshot,
   pickSpawn,
-  PROPS,
+  propBounds,
   PROTOCOL_MINOR,
+  restQuat,
   roundState,
   SNAPSHOT_EVERY,
   spawnState,
@@ -24,6 +24,7 @@ import {
   type CollisionWorld,
   type GameEvent,
   type PlayerView,
+  type PropKind,
   type PropView,
   type SelfState,
   type ServerMsg,
@@ -46,7 +47,7 @@ interface Retained {
 
 interface PropState {
   id: number;
-  kind: keyof typeof PROPS & ('bin' | 'crate' | 'bench');
+  kind: PropKind;
   x: number;
   y: number;
   z: number;
@@ -86,16 +87,14 @@ export class Room {
       x: p.x,
       y: p.y,
       z: p.z,
-      q: [0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2)],
+      q: restQuat(p.yaw),
     }));
     this.refreshPropBoxes();
     this.pickupMask = map.pickups.reduce((m, p) => m | (1 << p.id), 0);
   }
 
   refreshPropBoxes(): void {
-    this.propBoxes = this.props.map((p) =>
-      orientedBounds(p.x, p.y, p.z, PROPS[p.kind].half as unknown as [number, number, number], p.q),
-    );
+    this.propBoxes = this.props.map((p) => propBounds(p.kind, p.x, p.y, p.z, p.q));
   }
 
   *each(): Generator<Player> {

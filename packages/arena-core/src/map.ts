@@ -2,7 +2,8 @@
 // reads a DOM: statics, spawns, pickups and props are all it needs. The
 // client also renders `plan` with the explorer's CityMesh.
 
-import type { Aabb } from './collision.ts';
+import { orientedBounds, type Aabb } from './collision.ts';
+import { PROPS } from './constants.ts';
 
 export type PropKind = 'bin' | 'bench' | 'crate';
 export type PickupKind = 'health' | 'armour';
@@ -193,4 +194,20 @@ export function canonicalJson(value: unknown): string {
     return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(',')}}`;
   }
   throw new Error(`canonicalJson: unsupported ${typeof value}`);
+}
+
+/** A prop's resting orientation: its yaw about +Y, as an [x, y, z, w] quaternion. */
+export function restQuat(yaw: number): [number, number, number, number] {
+  return [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+}
+
+/** The collision box of a prop of this kind centred at (x, y, z) with orientation q; the server and the predictor both use it. */
+export function propBounds(
+  kind: PropKind,
+  x: number,
+  y: number,
+  z: number,
+  q: readonly [number, number, number, number],
+): Aabb {
+  return orientedBounds(x, y, z, PROPS[kind].half, q);
 }
