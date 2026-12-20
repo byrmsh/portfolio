@@ -111,8 +111,16 @@ function featuresOf(el: Element): BlockFeatures {
   // as a whole when it sits in a link or its heading is one.
   const page = (a: Element | null | undefined) =>
     (a && internalPage(a.getAttribute('href') ?? '', location.href)) || '';
+  // A card-sized link is named by its title (a heading, or its first bold
+  // line), not by its date and summary too.
+  const title = (a: Element) =>
+    a.querySelector('h1, h2, h3, h4') ??
+    [...a.children].find(
+      (c) => Number(getComputedStyle(c).fontWeight) >= 600 && squash(c.textContent),
+    ) ??
+    a;
   const anchors = [...el.querySelectorAll('a')]
-    .map((a) => ({ text: clip(squash(a.textContent), 40), href: page(a) }))
+    .map((a) => ({ text: clip(squash(title(a).textContent), 40), href: page(a) }))
     .filter((a) => a.text);
   const href =
     page(el.closest('a[href]')) ||
