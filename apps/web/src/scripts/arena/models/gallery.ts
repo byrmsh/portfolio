@@ -7,7 +7,7 @@
 //                         (benches and bins are the street's own instances, from the props layer built
 //                         on the baked town's plan with dynamicProps, through its PropHandles)
 //   crates=40             with set=budget: every prop a crate (the worst case for this lane's own meshes)
-//   set=viewmodel         the first-person arms; weapon=1|2|3, hold=1; guides=1 outlines the
+//   set=viewmodel         the first-person arms; weapon=1|2|3|4, hold=1; guides=1 outlines the
 //                         crosshair, the touch buttons' box (touch.css) and the HUD weapons panel
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
 //   cam=close             with set=lineup: the swing and gauss-charge researchers up close
@@ -428,7 +428,7 @@ if (set === 'lineup') {
   const vmCamera = viewmodelCamera(window.innerWidth / window.innerHeight);
   const model = new Viewmodel(vm, disposer);
   const w = params.get('weapon');
-  const weapon = w === '2' ? 2 : w === '3' ? 3 : 1;
+  const weapon = w === '2' ? 2 : w === '3' ? 3 : w === '4' ? 4 : 1;
   model.setWeapon(weapon);
   model.charge(params.get('hold') === '1' ? 1 : 0);
   model.theme(mode === 'dusk' ? 1 : 0);
@@ -442,12 +442,12 @@ if (set === 'lineup') {
     };
     guide('left:calc(50% - 6px);top:calc(50% - 6px);width:8px;height:8px;border-radius:50%');
     guide('right:18px;bottom:96px;width:142px;height:142px;border-radius:12px');
-    // The HUD's weapons panel (hud.css .arena-weapons): 276 x 74 at 18 px from the
-    // corner on wider screens, 178 x 56 at 10 and 12 px at 640 px wide or less.
+    // The HUD's weapons panel (hud.css .arena-weapons): 440 x 74 at 18 px from the
+    // corner on wider screens, 294 x 56 at 10 and 12 px at 640 px wide or less.
     guide(
       window.innerWidth > 640
-        ? 'right:18px;bottom:18px;width:276px;height:74px;border-radius:12px;border-color:#f59e0b'
-        : 'right:10px;bottom:12px;width:178px;height:56px;border-radius:12px;border-color:#f59e0b',
+        ? 'right:18px;bottom:18px;width:440px;height:74px;border-radius:12px;border-color:#f59e0b'
+        : 'right:10px;bottom:12px;width:294px;height:56px;border-radius:12px;border-color:#f59e0b',
     );
   }
   let last = 0;
