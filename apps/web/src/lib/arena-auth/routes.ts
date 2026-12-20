@@ -140,7 +140,8 @@ export async function callback(
     const reason = why.reason ?? 'unknown';
     console.warn(`arena sign-in failed: ${reason}`);
     return page(
-      502,
+      // Not 502: Cloudflare replaces an origin 502 with its own "Bad gateway" page.
+      400,
       'Sign-in failed',
       `GitHub did not complete the sign-in. Please try again in a moment. (${reason})`,
       [clearOauth],

@@ -211,7 +211,7 @@ describe('GET /auth/github/callback', () => {
   it('fails cleanly when GitHub refuses the code', async () => {
     const { state } = await beginFlow();
     fetchMock.mockResolvedValue(Response.json({ error: 'bad_verification_code' }));
-    expect((await callback(callbackReq(state), cfg())).status).toBe(502);
+    expect((await callback(callbackReq(state), cfg())).status).toBe(400);
   });
 });
 
