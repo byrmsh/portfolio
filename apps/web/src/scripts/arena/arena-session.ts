@@ -240,6 +240,7 @@ export class ArenaSession {
           };
         },
         predictor: () => this.predictor.stats,
+        audio: () => this.sfx?.timing ?? null,
         net: () => ({
           open: this.net?.isOpen ?? false,
           you: this.you,

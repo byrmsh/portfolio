@@ -11,6 +11,8 @@ export interface ArenaDebugSource {
   renderer(): { calls: number; triangles: number; geometries: number; textures: number };
   predictor(): unknown;
   net(): unknown;
+  /** Sound bake timing once the play click has baked it, else null. */
+  audio(): unknown;
 }
 
 export function debugEnabled(): boolean {
@@ -35,6 +37,7 @@ export function installDebug(src: ArenaDebugSource): { frame(now: number): void;
         max: k ? d[k - 1] : 0,
         ...src.renderer(),
         predict: src.predictor(),
+        audio: src.audio(),
       };
     },
   };
