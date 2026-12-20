@@ -19,6 +19,8 @@ import { lookupSession, readCookie } from './session.ts';
 export const WS_PATH = '/arena/ws';
 /** Messages a client may send before its session read finishes (HELLO, maybe a PONG); more is a protocol error. */
 const EARLY_MAX = 4;
+/** The close code of a handshake with no HELLO within LIMITS.helloTimeoutMs. */
+export const HELLO_TIMEOUT = 1013;
 
 export interface UpgradeCtx {
   config: ArenaConfig;
@@ -119,7 +121,9 @@ export async function handleUpgrade(
 async function admit(ctx: UpgradeCtx, conn: Conn, req: IncomingMessage, t0: number): Promise<void> {
   const { config, clock, kv, room } = ctx;
   conn.cancelHello = clock.after(LIMITS.helloTimeoutMs, () => {
-    if (conn.state !== 'joined') conn.close(Close.Protocol);
+    // Try Again Later, which the client retries: a stalled handshake is most often a
+    // backgrounded tab, and a 4000 here would count towards the protocol-close ban.
+    if (conn.state !== 'joined') conn.close(HELLO_TIMEOUT);
   });
   if (config.mode === '0') return conn.close(Close.AdminOnly);
   const authFail = () => {

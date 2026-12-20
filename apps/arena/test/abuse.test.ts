@@ -91,16 +91,25 @@ describe('abuse', () => {
     await h.connect({ ip: '203.0.113.7' }).join();
   });
 
-  it('handshake stall: closed 4000 after 5 s without HELLO', async () => {
+  it('handshake stall: closed 1013 after 5 s without HELLO; three stalls ban no one', async () => {
     h = await Harness.start();
-    const bot = h.connect();
-    await bot.opened;
-    await h.flush();
-    await until(() => [...h.arena.conns].some((c) => c.state === 'admitted'), 'admission');
-    await h.advance(4900);
-    expect(bot.open).toBe(true);
-    await h.advance(1100);
-    expect(await bot.closedWith()).toBe(Close.Protocol);
+    const gid = 777001;
+    for (let i = 0; i < 3; i++) {
+      const bot = h.connect({ gid });
+      await bot.opened;
+      await h.flush();
+      await until(
+        () => [...h.arena.conns].some((c) => c.state === 'admitted' && c.session?.gid === gid),
+        'admission',
+      );
+      await h.advance(4900);
+      expect(bot.open).toBe(true);
+      await h.advance(1100);
+      expect(await bot.closedWith()).toBe(1013);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.kv.ttl(ArenaKeys.kicks(gid))).toBe(-2);
+    await h.connect({ gid }).join();
   });
 
   it('oversize message: closed 1009 by ws', async () => {
