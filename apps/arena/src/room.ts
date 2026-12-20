@@ -64,6 +64,10 @@ export class Room {
   readonly props: PropState[];
   propBoxes: Aabb[] = [];
   pickupMask: number;
+  /** Per pickup (by index in map.pickups), the tick it comes back. */
+  readonly pickupBackAt: number[];
+  /** A kill changed the scores; the tick broadcasts SCOREBOARD. */
+  scoreChanged = false;
   tick = 0;
   /** Events raised since the last snapshot. */
   pending: GameEvent[] = [];
@@ -91,6 +95,7 @@ export class Room {
     }));
     this.refreshPropBoxes();
     this.pickupMask = map.pickups.reduce((m, p) => m | (1 << p.id), 0);
+    this.pickupBackAt = map.pickups.map(() => 0);
   }
 
   refreshPropBoxes(): void {
@@ -147,6 +152,8 @@ export class Room {
     p.health = 100;
     p.armour = 0;
     p.protectUntil = this.tick + MATCH.spawnProtect;
+    p.attackReadyTick = 0;
+    p.lastHitBy = null;
     this.raise({ kind: 'spawn', tick: this.tick, player: p.id, yaw: s.yaw });
   }
 
@@ -280,7 +287,7 @@ export class Room {
       armour: p.armour,
       weapon: p.weapon,
       held: null,
-      attackReadyTick: 0,
+      attackReadyTick: p.attackReadyTick & 0xffff,
     };
   }
 

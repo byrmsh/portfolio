@@ -1,5 +1,5 @@
-// One server tick in the order of plan section 2.3. Combat, Rapier and
-// pickups join steps 2 to 5 in later slices; this one moves boxes.
+// One server tick in the order of plan section 2.3. Rapier joins steps 2
+// and 3 with the gravity gun.
 
 import {
   Buttons,
@@ -10,6 +10,7 @@ import {
   stepPlayer,
   type InputMsg,
 } from '@portfolio/arena-core';
+import { afterMoves, attack, landed, recordHistory } from './combat.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -26,6 +27,8 @@ export function simulate(room: Room, p: Player, input: InputMsg): void {
   if (!p.alive) return;
   const r = stepPlayer(p.state, moveCmdOf(input), room.world, room.propBoxes);
   p.state = roundState(r.state);
+  landed(room, p, r.landingSpeed);
+  attack(room, p, input);
 }
 
 /** Test-mode bots wander: a new random heading and stride every second. */
@@ -62,7 +65,13 @@ export function runTick(room: Room, limits: TickLimits): void {
     }
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
   }
-  // Steps 3 to 5 arrive with combat and the gravity gun.
+  // Step 3 arrives with the gravity gun. Steps 4 and 5.
+  afterMoves(room);
+  recordHistory(room);
+  if (room.scoreChanged) {
+    room.scoreChanged = false;
+    room.broadcast(room.scoreboard());
+  }
   // Step 6.
   room.sendSnapshots(limits.bufferSkip, limits.bufferKill);
 }

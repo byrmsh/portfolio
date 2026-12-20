@@ -6,6 +6,7 @@ import {
   MATCH,
   seqNewer,
   VITALS,
+  type Aabb,
   type InputMsg,
   type PlayerState,
   type WeaponSlot,
@@ -59,6 +60,15 @@ export class Player {
   diedAt = 0;
   frags = 0;
   deaths = 0;
+  /** The crowbar may swing again from this tick. */
+  attackReadyTick = 0;
+  /** Who hit this player last and when, for kill credit on a fall. */
+  lastHitBy: number | null = null;
+  lastHitTick = 0;
+  /** Lag compensation: this player's box at each of the last LIMITS.historyTicks ticks. */
+  private readonly histTick = new Int32Array(LIMITS.historyTicks).fill(-1);
+  private readonly histBox: (Aabb | null)[] = new Array(LIMITS.historyTicks).fill(null);
+  private readonly histAlive: boolean[] = new Array(LIMITS.historyTicks).fill(false);
 
   // Input.
   readonly queue: InputMsg[] = [];
@@ -174,6 +184,20 @@ export class Player {
       };
     }
     return { inputs, neutral: false };
+  }
+
+  record(tick: number, box: Aabb, alive: boolean): void {
+    const i = tick % LIMITS.historyTicks;
+    this.histTick[i] = tick;
+    this.histBox[i] = box;
+    this.histAlive[i] = alive;
+  }
+
+  /** The recorded box at `tick`, or null when the ring no longer holds it. */
+  boxAt(tick: number): { box: Aabb; alive: boolean } | null {
+    const i = tick % LIMITS.historyTicks;
+    if (tick < 0 || this.histTick[i] !== tick) return null;
+    return { box: this.histBox[i]!, alive: this.histAlive[i] };
   }
 
   canQuick(tick: number): boolean {

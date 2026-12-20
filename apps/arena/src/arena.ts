@@ -22,6 +22,7 @@ import type { Clock } from './clock.ts';
 import type { ArenaConfig } from './config.ts';
 import type { Conn, ConnHooks } from './conn.ts';
 import { HEARTBEAT_MS, writeLoad } from './heartbeat.ts';
+import { requestRespawn } from './combat.ts';
 import type { Kv } from './kv.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { Room } from './room.ts';
@@ -118,7 +119,7 @@ export function createArena(deps: ArenaDeps) {
         return;
       }
       case 'respawn':
-        return; // dead players arrive with combat
+        return requestRespawn(room, p);
       case 'quick':
         if (p.canQuick(room.tick))
           room.raise({ kind: 'quick', tick: room.tick, player: p.id, index: msg.index });
