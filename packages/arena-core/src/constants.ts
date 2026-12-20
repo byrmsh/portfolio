@@ -51,9 +51,20 @@ export const MOVE = {
 /** The closed box every map plays in: a ceiling (m above the floor) and the thickness (m) of it and of the edge walls. */
 export const WORLD = { ceiling: 40, shell: 1 } as const;
 
+/**
+ * HL's progressive fall damage (HLSDK pm_shared.c and multiplay_gamerules.cpp with
+ * mp_falldamage 1): nothing up to 580 units/s down, then linear to 100 at 1024.
+ */
 export const FALL = {
   safe: 14.7,
   fatal: 26.0,
+  /**
+   * Ticks after the landing tick a charged gauss shot still brakes a damaging landing (design).
+   * The landing tick's move runs before its shot, the shooter's view trails the predicted tick
+   * by up to one, and the server's jitter buffer can run a release a tick or two late; within
+   * this window the shot's upward push is taken off the landing speed before damage is decided.
+   */
+  graceTicks: 2,
   kickFrom: 8.9,
   kickDegPerMs: 0.51,
   kickMaxDeg: 8,

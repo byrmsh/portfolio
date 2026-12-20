@@ -237,6 +237,7 @@ export class Room {
     p.shotgun = SHOTGUN_IDLE;
     p.bombs = fullBombs();
     p.lastHitBy = null;
+    p.fall = null;
     this.raise({ kind: 'spawn', tick: this.tick, player: p.id, yaw: s.yaw });
   }
 

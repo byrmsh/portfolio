@@ -9,7 +9,7 @@ import {
   stepPlayer,
   type InputMsg,
 } from '@portfolio/arena-core';
-import { afterMoves, attack, landed, recordHistory } from './combat.ts';
+import { afterMoves, attack, landed, recordHistory, settleFall } from './combat.ts';
 import { bombStep } from './bombs.ts';
 import { propStep } from './props.ts';
 import type { Player } from './player.ts';
@@ -83,6 +83,7 @@ export function runTick(room: Room, limits: TickLimits): void {
       if (repeat) p.prevButtons = prev;
       if (!neutral) p.ackSeq = input.seq;
     }
+    settleFall(room, p);
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
   }
   // Steps 3 and 4: bombs in flight and their pops, props, the players they carry, impacts;

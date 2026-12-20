@@ -10,6 +10,7 @@ import {
   CROWBAR,
   crowbarTrace,
   eyeHeight,
+  FALL,
   fallDamage,
   GAUSS,
   gaussInput,
@@ -150,7 +151,12 @@ function gaussFire(room: Room, p: Player, input: InputMsg, amount: number, charg
   });
   // HL multiplayer: only the charged shot pushes the shooter, along the reverse of the aim.
   // The client predicts this push, so it does not set `pushed`.
-  if (charged) p.state = applyRecoil(p.state, p.yaw, p.pitch, amount);
+  if (charged) {
+    const vy = p.state.vy;
+    p.state = applyRecoil(p.state, p.yaw, p.pitch, amount);
+    // Fired down within the grace of a hard landing, the push brakes that landing.
+    if (p.fall) p.fall.speed -= Math.max(0, p.state.vy - vy);
+  }
   const centre = boxCentre(shooter.box);
   const pushFrom = { x: centre.x, y: centre.y - GAUSS.inflictorDrop, z: centre.z };
   for (const h of t.hits) {
@@ -250,11 +256,33 @@ export function hurt(
   victim.pushed = true;
 }
 
-/** Tick step 2, after the move: fall damage and the land event. */
+/**
+ * Tick step 2, after the move: a landing. One too slow to hurt raises its land event now;
+ * a damaging one waits FALL.graceTicks in p.fall, where a gauss brake can still soften it.
+ */
 export function landed(room: Room, p: Player, landingSpeed: number): void {
   if (!p.alive || landingSpeed <= 0) return;
-  const amount = fallDamage(landingSpeed);
-  if (amount > 0 || landingSpeed > LAND_EVENT_SPEED)
+  if (p.fall) settleFall(room, p, true);
+  if (fallDamage(landingSpeed) > 0) {
+    p.fall = { speed: landingSpeed, left: FALL.graceTicks };
+    return;
+  }
+  if (landingSpeed > LAND_EVENT_SPEED)
+    room.raise({ kind: 'land', tick: room.tick, player: p.id, damage: 0 });
+}
+
+/** Once a tick after the player's inputs, and early when it lands again: a pending landing whose grace is over takes its fall damage. */
+export function settleFall(room: Room, p: Player, now = false): void {
+  const f = p.fall;
+  if (!f) return;
+  if (!p.alive) {
+    p.fall = null;
+    return;
+  }
+  if (!now && f.left-- > 0) return;
+  p.fall = null;
+  const amount = fallDamage(f.speed);
+  if (amount > 0 || f.speed > LAND_EVENT_SPEED)
     room.raise({ kind: 'land', tick: room.tick, player: p.id, damage: amount });
   if (amount > 0) damage(room, p, amount, 'fall', null);
 }

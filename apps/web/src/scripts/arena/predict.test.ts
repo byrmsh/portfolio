@@ -1,6 +1,7 @@
 import {
   buildCollisionWorld,
   dequantPos,
+  GAUSS,
   GAUSS_IDLE,
   hullBox,
   MOVE,
@@ -286,5 +287,27 @@ describe('other players in prediction', () => {
     t += 10;
     pred.reconcile(self({ ...start, z: SNAP_M + 0.1 }), 1, hulls);
     expect(pred.stats.snaps).toBe(1);
+  });
+});
+
+describe('gauss brake prediction', () => {
+  it('draws a full charge fired on the landing tick as a bounce back up', () => {
+    // 0.3 m up at 27 m/s down: this tick's move lands, then the charged shot straight down
+    // throws the player up. The server must not count that landing as a hard one.
+    const pred = new Predictor(world, () => 0);
+    const start = f32({ ...spawnState(-20, 0, 0), y: 0.3, vy: -27, onGround: false });
+    pred.reset(start);
+    pred.reconcile(
+      { ...self(start), gauss: { phase: 1, charge: GAUSS.chargeFull, readyIn: 0 } },
+      0,
+      [],
+    );
+    const cmd = moveCmdOf({ buttons: 0, forward: 0, side: 0, yaw: 0 });
+    const landing = stepPlayer(start, cmd, world, []);
+    expect(landing.landingSpeed).toBeGreaterThan(26);
+    const shot = pred.apply(1, cmd, [], { buttons: 0, weapon: 2, yaw: 0, pitch: -1.5 });
+    expect(shot?.fire?.charged).toBe(true);
+    expect(pred.current!.onGround).toBe(false);
+    expect(pred.current!.vy).toBeGreaterThan(20);
   });
 });
