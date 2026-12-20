@@ -1,6 +1,6 @@
 // Remote players, drawn as researchers (models/researcher.ts) with
 // procedural animation computed every frame from the interpolated view:
-// walk, crouch, air, crowbar swing, grabber hold and recoil, a scripted death
+// walk, crouch, air, crowbar swing, gauss charge and recoil, a scripted death
 // in which the glasses fly off, and a shimmer while spawn protection lasts.
 // Every player shares one InstancedMesh per part geometry (plus one per
 // weapon piece), so the whole room costs a fixed handful of draw calls; each
@@ -21,14 +21,7 @@ import {
 import { wrapAngle, type PlayerView, type Vec3 } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
-import {
-  CORE_COLOR,
-  grabberBody,
-  grabberCore,
-  grabberProng,
-  PRONG_OPEN,
-  prongMatrix,
-} from './models/grabber';
+import { CORE_COLOR, gaussBody, gaussCore, gaussVane, VANE_SPIN, vaneMatrix } from './models/gauss';
 import { FLASH, HAIR } from './models/palette';
 import {
   newPosed,
@@ -161,7 +154,7 @@ export function animate(
   out.headPitch += (pitch * 2) / 3;
 
   if (v.weapon === 2) {
-    // Both hands forward on the grabber.
+    // Both hands forward on the gauss gun.
     const h = 1;
     out.armR.pitch = 1.05 * h + pitch / 3;
     out.armR.bend = 0.45;
@@ -218,7 +211,7 @@ export function animate(
   return out;
 }
 
-/** Where the grabber sits in the torso frame, and how its barrel tilts with the view. */
+/** Where the gauss gun sits in the torso frame, and how its barrel tilts with the view. */
 const GRABBER_IN_TORSO = new Vector3(0.12, 0.17, -0.42);
 
 export class Avatars {
@@ -272,9 +265,9 @@ export class Avatars {
     };
     researcherParts().forEach((g, i) => this.parts.push(make(g, flat, max * PART_INSTANCES[i])));
     this.crowbars = make(crowbarGeometry(), satin, max);
-    this.bodies = make(grabberBody(), flat, max);
-    this.prongs = make(grabberProng(), satin, max * 3);
-    this.cores = make(grabberCore(), glow, max);
+    this.bodies = make(gaussBody(), flat, max);
+    this.prongs = make(gaussVane(), satin, max * 3);
+    this.cores = make(gaussCore(), glow, max);
   }
 
   /** Draws `views` as they are at `nowMs`; `logins` gives each player's hair colour index. */
@@ -340,7 +333,7 @@ export class Avatars {
       if (deadT !== null) continue;
 
       if (v.weapon === 2) {
-        // The grabber rides in front of the chest, tilted with the head's share of the pitch.
+        // The gauss gun rides in front of the chest, tilted with the head's share of the pitch.
         const pitch = clamp(v.pitch, -60 * DEG, 60 * DEG);
         const recoil =
           swingT !== null && swingT < ANIM.recoil ? ANIM.recoilM * (1 - swingT / ANIM.recoil) : 0;
@@ -353,7 +346,7 @@ export class Avatars {
         this.cores.setColorAt(bodies, this.color.copy(this.coreIdle).lerp(this.coreHold, s.hold));
         bodies++;
         for (let k = 0; k < 3; k++) {
-          prongMatrix(this.m2, this.m, k, PRONG_OPEN * s.hold);
+          vaneMatrix(this.m2, this.m, k, ((VANE_SPIN * nowMs) / 1000) * s.hold);
           this.prongs.setMatrixAt(prongs, this.m2);
           this.prongs.setColorAt(prongs, tint(this.white));
           prongs++;
@@ -374,7 +367,7 @@ export class Avatars {
     this.finish(this.prongs, prongs);
   }
 
-  /** A swing (crowbar) or punt (grabber) by player `id` starts now. */
+  /** A swing (crowbar) or shot (gauss gun) by player `id` starts now. */
   swing(id: number): void {
     const s = this.states.get(id);
     if (s) s.swingAt = this.now || performance.now();

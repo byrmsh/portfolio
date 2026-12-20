@@ -12,6 +12,8 @@ import {
   CROWBAR,
   GAUSS,
   MATCH,
+  eyeHeight,
+  traceGauss,
   viewDir,
   parseArenaMap,
   propBounds,
@@ -25,6 +27,7 @@ import {
   type PropView,
   type KillWeapon,
   type SnapshotMsg,
+  type Vec3,
   type WeaponSlot,
 } from '@portfolio/arena-core';
 import townJson from '@portfolio/arena-core/map/town.json';
@@ -48,6 +51,7 @@ import { fetchStatus, type ArenaStatus } from './status';
 import { SnapshotBuffer } from './interp';
 import { Sfx } from './audio';
 import { Avatars } from './avatars';
+import { Beams } from './beams';
 import { Effects } from './effects';
 import { PickupsView } from './pickups-view';
 import { PropsView } from './props-view';
@@ -107,6 +111,7 @@ export class ArenaSession {
   private propsView!: PropsView;
   private pickupsView!: PickupsView;
   private effects!: Effects;
+  private beams!: Beams;
   private viewmodel!: Viewmodel;
   /** Made on the first play click, the gesture an AudioContext needs. */
   private sfx: Sfx | null = null;
@@ -204,6 +209,7 @@ export class ArenaSession {
     });
     this.pickupsView = new PickupsView(scene, townDisposer, this.map, this.reducedMotion);
     this.effects = new Effects(scene, townDisposer);
+    this.beams = new Beams(scene, townDisposer);
     // The view model draws over the town after a depth clear, with its own near camera.
     const overlay = new Scene();
     const vmCamera = viewmodelCamera(this.stage.camera.aspect);
@@ -538,8 +544,58 @@ export class ArenaSession {
       side: s.side,
       weapon: this.weapon,
     });
-    if (this.alive) this.predictor.apply(this.seq, s.cmd, this.solids);
+    const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
+    const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
+    if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
+    this.weaponHudUpdate();
     if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
+  }
+
+  /** A predicted gauss shot of our own: the kick, and the beam traced from the eye through the world and props. */
+  private gaussShot(charged: boolean, damage: number, yaw: number, pitch: number) {
+    this.viewmodel.shot(charged);
+    const s = this.predictor.current;
+    if (!s) return;
+    const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
+    this.drawBeam(eye, yaw, pitch, damage, charged, true);
+  }
+
+  /** Traces a beam on the client (players left out: it passes through them) and draws it. `own` starts the drawn beam at the gun, below and right of the eye. */
+  private drawBeam(
+    eye: Vec3,
+    yaw: number,
+    pitch: number,
+    damage: number,
+    charged: boolean,
+    own: boolean,
+  ) {
+    const dir = viewDir(yaw, pitch);
+    const props = this.map.props.map((p, i) => ({ id: p.id, box: this.propAabbs[i] }));
+    const t = traceGauss({
+      world: this.world,
+      props,
+      players: [],
+      shooter: null,
+      origin: eye,
+      dir,
+      damage,
+      charged,
+    });
+    const first = t.segments[0];
+    if (first) {
+      // The gun's muzzle: 0.3 m ahead, 0.12 m right and 0.1 m down in the view.
+      const rx = -Math.cos(yaw);
+      const rz = Math.sin(yaw);
+      const side = own ? 0.12 : 0;
+      const drop = own ? 0.1 : 0.25;
+      first.from = {
+        x: eye.x + dir.x * 0.3 - rx * side,
+        y: eye.y + dir.y * 0.3 - drop,
+        z: eye.z + dir.z * 0.3 - rz * side,
+      };
+    }
+    this.beams.add(t.segments, charged);
+    for (const m of t.marks) this.effects.sparks(m.at, 'metal');
   }
 
   /** Fire held for a tick: a predicted crowbar swing, or a respawn request while dead. */
@@ -607,6 +663,7 @@ export class ArenaSession {
       this.settings.bob && !this.reducedMotion,
     );
     this.effects.frame(dt);
+    this.beams.frame(dt);
     this.town.env.update(dt, this.stage.camera);
     if (this.sfx) {
       const cam = this.stage.camera.position;
@@ -645,11 +702,13 @@ export class ArenaSession {
     this.weaponHudUpdate();
   }
 
-  /** The gauss gun's charge ring: the charge so far as a share of a full one. */
+  /** The gauss gun's charge ring and the view model's spin: the predicted charge as a share of a full one. */
   private weaponHudUpdate() {
-    const g = this.latest?.self.gauss;
-    const charge =
-      this.weapon === 2 && g && g.phase !== 0 ? Math.min(1, g.charge / GAUSS.chargeFull) : 1;
+    const g = this.alive ? this.predictor.gauss : null;
+    const charging = this.weapon === 2 && g !== null && g.phase !== 0;
+    const share = charging ? Math.min(1, g.charge / GAUSS.chargeFull) : 0;
+    this.viewmodel.charge(share);
+    const charge = charging ? share : 1;
     const key = `${this.weapon}:${charge.toFixed(2)}`;
     if (key === this.weaponHud) return;
     this.weaponHud = key;
@@ -751,6 +810,11 @@ export class ArenaSession {
           else if (e.damage > 0) sfx?.play('land', this.posOf(e.player));
           break;
         case 'beam':
+          // Our own beams are drawn when predicted.
+          if (e.player === me) break;
+          this.avatars.swing(e.player);
+          this.drawBeam({ x: e.x, y: e.y, z: e.z }, e.yaw, e.pitch, e.damage, e.charged, false);
+          break;
         case 'overcharge':
           break;
         case 'impact': {

@@ -4,15 +4,22 @@
 // state at ackSeq and replays the inputs the server has not consumed yet.
 // Because the server stores state with roundState and the snapshot carries it
 // as float32, a clean replay lands on the same bits and the error is zero.
+// The gauss gun's timers replay too, so a charged shot's recoil (the gauss
+// jump) is predicted on the tick it fires, as the server applies it.
 
 import {
+  applyRecoil,
   dequantPos,
+  GAUSS_IDLE,
+  gaussInput,
   hullBox,
   roundState,
   seqNewer,
   stepPlayer,
   type Aabb,
   type CollisionWorld,
+  type GaussState,
+  type GaussStep,
   type MoveCmd,
   type PlayerState,
   type PlayerView,
@@ -68,9 +75,18 @@ export interface PredictStats {
   errors: number[];
 }
 
+/** What the gun reads from an input: the raw buttons, the slot and the aim. */
+export interface GunInput {
+  buttons: number;
+  weapon: 1 | 2;
+  yaw: number;
+  pitch: number;
+}
+
 interface Pending {
   seq: number;
   cmd: MoveCmd;
+  gun: GunInput | null;
   touched: boolean;
 }
 
@@ -78,6 +94,7 @@ export class Predictor {
   private state: PlayerState | null = null;
   private prev: PlayerState | null = null;
   private pending: Pending[] = [];
+  private gun: GaussState = GAUSS_IDLE;
   private offX = 0;
   private offY = 0;
   private offZ = 0;
@@ -99,32 +116,59 @@ export class Predictor {
     return this.state;
   }
 
+  /** The predicted gauss gun: phase, charge and lockout after the newest input. */
+  get gauss(): GaussState {
+    return this.gun;
+  }
+
+  /** The server's order for one input: the move, then the gun's timers and a charged shot's recoil. */
+  private step(s: PlayerState, cmd: MoveCmd, gun: GunInput | null, dynamic: readonly Aabb[]) {
+    const r = stepPlayer(s, cmd, this.world, dynamic);
+    let state = roundState(r.state);
+    let shot: GaussStep | null = null;
+    if (gun) {
+      shot = gaussInput(this.gun, gun.buttons, gun.weapon);
+      this.gun = shot.next;
+      if (shot.fire?.charged) state = applyRecoil(state, gun.yaw, gun.pitch, shot.fire.damage);
+    }
+    return { state, touched: r.touchedDynamic, shot };
+  }
+
   /** Starts over from a server state (join, respawn, death). */
   reset(s: PlayerState): void {
     this.state = this.prev = roundState(s);
     this.pending = [];
+    this.gun = GAUSS_IDLE;
     this.offX = this.offY = this.offZ = 0;
   }
 
-  /** One predicted tick for the input with this seq. */
-  apply(seq: number, cmd: MoveCmd, dynamic: readonly Aabb[]): void {
-    if (!this.state) return;
-    const r = stepPlayer(this.state, cmd, this.world, dynamic);
+  /** One predicted tick for the input with this seq; returns the gun's step when `gun` is given. */
+  apply(
+    seq: number,
+    cmd: MoveCmd,
+    dynamic: readonly Aabb[],
+    gun: GunInput | null = null,
+  ): GaussStep | null {
+    if (!this.state) return null;
+    const r = this.step(this.state, cmd, gun, dynamic);
     this.prev = this.state;
-    this.state = roundState(r.state);
-    this.pending.push({ seq, cmd, touched: r.touchedDynamic });
+    this.state = r.state;
+    this.pending.push({ seq, cmd, gun, touched: r.touched });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
+    return r.shot;
   }
 
   /** Resets to self.state at ackSeq and replays the rest; errors under 0.25 m are smoothed over 100 ms, larger ones snap. Ticks whose step touched a prop or another player, and synth snapshots, are left out of the stats (a synth correction snaps). */
   reconcile(self: SelfState, ackSeq: number, dynamic: readonly Aabb[]): void {
     this.pending = this.pending.filter((p) => seqNewer(p.seq, ackSeq));
     let s = roundState(self.state);
-    let touched = false;
+    this.gun = self.gauss;
+    // A beam, a blast or a prop the server applied is not predicted: left out of the stats.
+    let touched = self.pushed;
     for (const p of this.pending) {
-      const r = stepPlayer(s, p.cmd, this.world, dynamic);
-      s = roundState(r.state);
-      touched ||= r.touchedDynamic || p.touched;
+      const r = this.step(s, p.cmd, p.gun, dynamic);
+      s = r.state;
+      touched ||= r.touched || p.touched;
     }
     const was = this.state;
     if (!was) {

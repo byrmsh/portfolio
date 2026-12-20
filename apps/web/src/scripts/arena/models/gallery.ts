@@ -10,7 +10,7 @@
 //   set=viewmodel         the first-person arms; weapon=1|2, hold=1; guides=1 outlines the
 //                         crosshair, the touch buttons' box (touch.css) and the HUD weapons panel
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
-//   cam=close             with set=lineup: the swing and grabber-hold researchers up close
+//   cam=close             with set=lineup: the swing and gauss-charge researchers up close
 //   motion=reduce         PickupsView with reduced motion (no spin or bob)
 // window.__gallery exposes { ready, stats(), dispose(), memory() } for scripted checks.
 
@@ -49,14 +49,7 @@ import { PropsView } from '../props-view';
 import { Viewmodel, viewmodelCamera } from '../viewmodel';
 import { crowbarGeometry } from './crowbar';
 import { spawnDecals } from './decals';
-import {
-  CORE_COLOR,
-  grabberBody,
-  grabberCore,
-  grabberProng,
-  PRONG_OPEN,
-  prongMatrix,
-} from './grabber';
+import { CORE_COLOR, gaussBody, gaussCore, gaussVane, vaneMatrix } from './gauss';
 import { hairIndex } from './palette';
 
 const params = new URLSearchParams(location.search);
@@ -193,9 +186,9 @@ if (set === 'lineup') {
   names.forEach((n, i) => logins.set(i, { hair: hairIndex(n) }));
   const gap = 1.45;
   const x0 = -gap * 3 - 1;
-  const poses = ['walk', 'crouch', 'air', 'swing', 'grabber hold', 'death', 'spawn shimmer'];
+  const poses = ['walk', 'crouch', 'air', 'swing', 'gauss charge', 'death', 'spawn shimmer'];
   poses.forEach((p, i) => label(p, x0 + i * gap, 2.15, 0));
-  // A crate held by the grabber, the street props it can move, and the pickups and decal in front.
+  // A crate, the street props a crowbar or a beam can knock, and the pickups and decal in front.
   const holdX = x0 + 4 * gap;
   const items = mapWith(
     [
@@ -244,14 +237,14 @@ if (set === 'lineup') {
   const crowbar = new Mesh(disposer.track(crowbarGeometry()), satin);
   const grabber = new Group();
   grabber.add(
-    new Mesh(disposer.track(grabberBody()), satin),
-    new Mesh(disposer.track(grabberCore()), glow),
+    new Mesh(disposer.track(gaussBody()), satin),
+    new Mesh(disposer.track(gaussCore()), glow),
   );
-  const prongGeometry = disposer.track(grabberProng());
+  const prongGeometry = disposer.track(gaussVane());
   for (let i = 0; i < 3; i++) {
     const prong = new Mesh(prongGeometry, satin);
     prong.matrixAutoUpdate = false;
-    prongMatrix(prong.matrix, new Matrix4(), i, PRONG_OPEN);
+    vaneMatrix(prong.matrix, new Matrix4(), i, 0);
     grabber.add(prong);
   }
   crowbar.scale.setScalar(2);
@@ -261,7 +254,7 @@ if (set === 'lineup') {
   arena.add(crowbar, grabber);
   disposer.add(() => arena.remove(crowbar, grabber));
   label('crowbar', 4.9, 2.0, 0);
-  label('gravity grabber', 4.9, 1.05, 0.2);
+  label('gauss gun', 4.9, 1.05, 0.2);
 
   let lastSwing = -10;
   let deathCycle = -1;
@@ -307,7 +300,7 @@ if (set === 'lineup') {
     grabber.rotation.set(0, -0.8 + t * 0.6, 0);
   });
   if (params.get('cam') === 'close') {
-    // The swing and grabber-hold researchers from 3.5 m, at eye height.
+    // The swing and gauss-charge researchers from 3.5 m, at eye height.
     camera.position.set(x0 + 3.5 * gap + 1.6, 1.8, 3.4);
     camera.lookAt(x0 + 3.6 * gap, 1.05, 0);
   } else {
@@ -407,7 +400,7 @@ if (set === 'lineup') {
   const model = new Viewmodel(vm, disposer);
   const weapon = params.get('weapon') === '2' ? 2 : 1;
   model.setWeapon(weapon);
-  model.holding(params.get('hold') === '1');
+  model.charge(params.get('hold') === '1' ? 1 : 0);
   model.theme(mode === 'dusk' ? 1 : 0);
   overlay = { scene: vm, camera: vmCamera };
   if (params.get('guides') === '1') {
@@ -433,7 +426,7 @@ if (set === 'lineup') {
     if (t > 0.6 && t - last > 1.2) {
       last = t;
       if (weapon === 1) model.swing();
-      else model.punt();
+      else model.shot(true);
     }
     model.frame(dt, params.get('walk') === '0' ? 0 : 8, true);
   });

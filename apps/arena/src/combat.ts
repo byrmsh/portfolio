@@ -139,10 +139,8 @@ function gaussFire(room: Room, p: Player, input: InputMsg, amount: number, charg
     pitch: p.pitch,
   });
   // HL multiplayer: only the charged shot pushes the shooter, along the reverse of the aim.
-  if (charged) {
-    p.state = applyRecoil(p.state, p.yaw, p.pitch, amount);
-    p.pushed = true;
-  }
+  // The client predicts this push, so it does not set `pushed`.
+  if (charged) p.state = applyRecoil(p.state, p.yaw, p.pitch, amount);
   const centre = boxCentre(shooter.box);
   const pushFrom = { x: centre.x, y: centre.y - GAUSS.inflictorDrop, z: centre.z };
   for (const h of t.hits) {

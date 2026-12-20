@@ -33,7 +33,7 @@ export const SCENES = [
   'paused',
   'settings',
   'playing',
-  'playing-grabber',
+  'playing-gauss',
   'playing-low',
   'scoreboard',
   'dead',
@@ -111,12 +111,12 @@ function run() {
       feed();
       hud.crosshair('protected', 0.6);
       return;
-    case 'playing-grabber':
+    case 'playing-gauss':
       play();
       feed();
       hud.setVitals(64, 15);
-      hud.setWeapon(2, { charge: 0.55, holdingKg: 25 });
-      hud.crosshair('grab');
+      hud.setWeapon(2, { charge: 0.55, holdingKg: null });
+      hud.crosshair('idle');
       hud.pickup(LABELS.pickup_armour.replace('{n}', '15'));
       return;
     case 'playing-low':

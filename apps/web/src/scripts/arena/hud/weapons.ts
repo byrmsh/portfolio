@@ -1,10 +1,10 @@
-// Bottom right: the two weapon slots (1 crowbar, 2 grabber; the active one
-// lit) and the readout beside them. The crowbar has no ammo, so it reads ∞;
-// the grabber reads a charge ring that empties on a punt and refills over the
-// cooldown, and "HOLD" with the prop's mass while carrying one.
+// Bottom right: the two weapon slots (1 crowbar, 2 gauss gun; the active one
+// lit) and the readout beside them. Neither uses ammo, so the crowbar reads ∞;
+// the gauss gun reads a charge ring, full when ready, that empties as a charge
+// starts and fills to a full charge.
 
 import type { WeaponSlot } from '@portfolio/arena-core';
-import { crowbarIcon, grabberIcon, iconEl } from './icons';
+import { crowbarIcon, gaussIcon, iconEl } from './icons';
 import { format, type ArenaLabels } from './labels';
 
 const RING_R = 19;
@@ -30,7 +30,7 @@ export class Weapons {
     strip.className = 'arena-weapons__strip';
     this.slots = {
       1: this.slot(1, crowbarIcon(52, 26), labels.weapon_crowbar),
-      2: this.slot(2, grabberIcon(52, 26), labels.weapon_grabber),
+      2: this.slot(2, gaussIcon(52, 26), labels.weapon_gauss),
     };
     strip.append(this.slots[1], this.slots[2]);
 

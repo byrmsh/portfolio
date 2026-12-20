@@ -258,7 +258,7 @@ const enTranslations = {
     tap_respawn: 'Tap to respawn',
     you_fragged: 'You fragged {login} with the {weapon}',
     weapon_crowbar: 'crowbar',
-    weapon_grabber: 'gravity grabber',
+    weapon_gauss: 'gauss gun',
     weapon_prop: 'a flying prop',
     weapon_fall: 'a fall',
     scoreboard: 'Scoreboard',

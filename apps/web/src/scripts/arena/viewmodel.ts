@@ -4,8 +4,8 @@
 // (`viewmodelCamera`); everything here is placed in that camera's space.
 // Animations: an idle sway and a walk bob (both off when the bob setting is
 // off), lowering and raising on a weapon switch, the crowbar swing, the
-// grabber punt with its recoil and prong snap, and the prongs opening and the
-// core brightening while a prop is held.
+// gauss gun's kick on a shot (harder for a charged one), and its coil drum
+// spinning up and its core heating while it charges.
 
 import {
   BoxGeometry,
@@ -28,12 +28,13 @@ import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
 import {
   CORE_COLOR,
-  grabberBody,
-  grabberCore,
-  grabberProng,
-  PRONG_OPEN,
-  prongMatrix,
-} from './models/grabber';
+  CORE_HOT,
+  gaussBody,
+  gaussCore,
+  gaussVane,
+  VANE_SPIN,
+  vaneMatrix,
+} from './models/gauss';
 import { model, piece } from './models/kit';
 import { EMERALD, GLOVE, SUIT, SUIT_SHADOW } from './models/palette';
 
@@ -127,22 +128,26 @@ export class Viewmodel {
   private readonly right = new Group();
   private readonly left = new Group();
   private readonly crowbar: Mesh;
-  private readonly grabber = new Group();
-  private readonly prongs: InstancedMesh;
+  private readonly gun = new Group();
+  private readonly vanes: InstancedMesh;
   private readonly coreMaterial: MeshBasicMaterial;
   private readonly hemi: HemisphereLight;
   private readonly sun: DirectionalLight;
-  private readonly prongM = new Matrix4();
+  private readonly vaneM = new Matrix4();
   private readonly identity = new Matrix4();
   private readonly coreBase = new Color(CORE_COLOR);
+  private readonly coreHot = new Color(CORE_HOT);
 
   private weapon: WeaponSlot = 1;
   private pending: WeaponSlot | null = null;
   private switchT = Infinity;
   private swingT = Infinity;
-  private puntT = Infinity;
+  private shotT = Infinity;
+  /** The last shot's kick: 1 for a full charge, less for a primary. */
+  private kick = 0.4;
   private hold = 0;
   private holdTarget = 0;
+  private spin = 0;
   private phase = 0;
   private time = 0;
   private bobAmp = 0;
@@ -184,13 +189,13 @@ export class Viewmodel {
     this.crowbar.rotation.set(1.25, 0, -Math.PI / 2);
     this.right.add(this.crowbar);
 
-    this.grabber.add(mesh(grabberBody(), flat));
-    this.grabber.add(mesh(grabberCore(), this.coreMaterial));
-    this.prongs = disposer.track(new InstancedMesh(disposer.track(grabberProng()), satin, 3));
-    this.prongs.frustumCulled = false;
-    this.grabber.add(this.prongs);
-    this.grabber.position.set(0, -0.01, 0);
-    this.right.add(this.grabber);
+    this.gun.add(mesh(gaussBody(), flat));
+    this.gun.add(mesh(gaussCore(), this.coreMaterial));
+    this.vanes = disposer.track(new InstancedMesh(disposer.track(gaussVane()), satin, 3));
+    this.vanes.frustumCulled = false;
+    this.gun.add(this.vanes);
+    this.gun.position.set(0, -0.01, 0);
+    this.right.add(this.gun);
 
     this.sway.add(this.right, this.left);
     this.place.add(this.sway);
@@ -218,12 +223,16 @@ export class Viewmodel {
     if (this.weapon === 1) this.swingT = 0;
   }
 
-  punt(): void {
-    if (this.weapon === 2) this.puntT = 0;
+  /** A gauss shot: `charged` kicks the full amount, a primary less. */
+  shot(charged: boolean): void {
+    if (this.weapon !== 2) return;
+    this.shotT = 0;
+    this.kick = charged ? 1 : 0.35;
   }
 
-  holding(on: boolean): void {
-    this.holdTarget = on ? 1 : 0;
+  /** The gun's charge, 0 idle to 1 full: spins the drum and heats the core. */
+  charge(k: number): void {
+    this.holdTarget = clamp(k, 0, 1);
   }
 
   /** Dims the overlay's lights with the street's dusk (0 day, 1 dusk). */
@@ -236,8 +245,9 @@ export class Viewmodel {
   frame(dt: number, speed: number, bob: boolean): void {
     this.time += dt;
     this.swingT += dt;
-    this.puntT += dt;
+    this.shotT += dt;
     this.hold += (this.holdTarget - this.hold) * Math.min(1, dt * 12);
+    this.spin = (this.spin + dt * VANE_SPIN * this.hold) % (Math.PI * 2);
 
     // Weapon switch: lower, swap, raise.
     let drop = 0;
@@ -269,7 +279,7 @@ export class Viewmodel {
     this.right.position.set(r.x, r.y, r.z);
     this.right.rotation.set(r.rx, r.ry, r.rz);
     if (this.weapon === 1) this.animateSwing();
-    else this.animatePunt();
+    else this.animateGun();
     const l = HANDS[this.weapon].left;
     if (l) {
       this.left.position.set(l.x, l.y, l.z);
@@ -305,7 +315,7 @@ export class Viewmodel {
   private show(slot: WeaponSlot) {
     this.weapon = slot;
     this.crowbar.visible = slot === 1;
-    this.grabber.visible = slot === 2;
+    this.gun.visible = slot === 2;
     this.left.visible = HANDS[slot].left !== null;
   }
 
@@ -329,26 +339,28 @@ export class Viewmodel {
   }
 
   private recoil(): number {
-    const t = this.puntT;
+    const t = this.shotT;
     if (t >= VIEW_ANIM.recoil) return 0;
-    // A sharp kick that eases back.
-    return t < 0.04
-      ? t / 0.04
-      : Math.exp(-(t - 0.04) * 14) * (1 - (t - 0.04) / (VIEW_ANIM.recoil - 0.04));
+    // A sharp kick that eases back, scaled by the shot.
+    const k =
+      t < 0.04
+        ? t / 0.04
+        : Math.exp(-(t - 0.04) * 14) * (1 - (t - 0.04) / (VIEW_ANIM.recoil - 0.04));
+    return k * this.kick;
   }
 
-  private animatePunt() {
+  private animateGun() {
     const k = this.recoil();
+    // A charge shivers the gun a little; a shot kicks it back and up.
+    const shiver = this.hold > 0.05 ? Math.sin(this.time * 90) * 0.0025 * this.hold : 0;
+    this.right.position.x += shiver;
     this.right.position.z += k * 0.07;
     this.right.position.y += k * 0.015;
     this.right.rotation.x += k * 0.2;
-    // The prongs snap shut on a punt, then open again if a prop is still held.
-    const snap = this.puntT < VIEW_ANIM.recoil ? clamp(this.puntT / VIEW_ANIM.recoil, 0, 1) : 1;
-    const open = PRONG_OPEN * this.hold * snap + 0.04 * (1 - snap) * -1;
     for (let i = 0; i < 3; i++)
-      this.prongs.setMatrixAt(i, prongMatrix(this.prongM, this.identity, i, open));
-    this.prongs.instanceMatrix.needsUpdate = true;
-    const glow = 1 + 1.3 * this.hold + 1.5 * k;
-    this.coreMaterial.color.copy(this.coreBase).multiplyScalar(glow);
+      this.vanes.setMatrixAt(i, vaneMatrix(this.vaneM, this.identity, i, this.spin));
+    this.vanes.instanceMatrix.needsUpdate = true;
+    const glow = 1 + 0.8 * this.hold + 1.5 * k;
+    this.coreMaterial.color.copy(this.coreBase).lerp(this.coreHot, this.hold).multiplyScalar(glow);
   }
 }

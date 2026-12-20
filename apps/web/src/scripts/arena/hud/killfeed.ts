@@ -22,14 +22,23 @@ const FADE_MS = 400;
 
 const ICON: Record<KillWeapon, KillIconKind> = {
   crowbar: 'crowbar',
-  prop: 'grabber',
-  gauss: 'grabber',
+  prop: 'crate',
+  gauss: 'gauss',
   fall: 'fall',
   world: 'skull',
 };
 
 export function weaponName(labels: ArenaLabels, weapon: KillWeapon): string {
-  return weapon === 'crowbar' ? labels.weapon_crowbar : labels.weapon_grabber;
+  switch (weapon) {
+    case 'crowbar':
+      return labels.weapon_crowbar;
+    case 'gauss':
+      return labels.weapon_gauss;
+    case 'prop':
+      return labels.weapon_prop;
+    default:
+      return labels.weapon_fall;
+  }
 }
 
 export class KillFeed {

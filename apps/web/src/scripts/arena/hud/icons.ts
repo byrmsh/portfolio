@@ -19,16 +19,28 @@ export function crowbarIcon(w = 48, h = 24): string {
   );
 }
 
-/** The gravity grabber: a boxy body, a rear grip and three claws round the emitter. 48 by 24. */
-export function grabberIcon(w = 48, h = 24): string {
+/** The gauss gun: a grip and receiver, a ribbed coil drum, and a long barrel to the right. 48 by 24. */
+export function gaussIcon(w = 48, h = 24): string {
   return svg(
     '0 0 48 24',
     w,
     h,
-    '<path d="M6 9.5a2.5 2.5 0 0 1 2.5-2.5H29l3 2v6l-3 2H19.5l-2.2 4.6a1.2 1.2 0 0 1-1.1.7h-3.4a.8.8 0 0 1-.7-1.1L13.8 17H8.5A2.5 2.5 0 0 1 6 14.5Z" fill="currentColor"/>' +
-      '<path d="M9 10h14" stroke="var(--arena-icon-ink, #fff)" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>' +
-      '<circle cx="34" cy="12" r="2.6" fill="currentColor"/>' +
-      '<path d="M33 8.2C36 5.8 39.5 4.6 44 4.6M35.5 12H45M33 15.8C36 18.2 39.5 19.4 44 19.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+    '<path d="M4 9.5A2.5 2.5 0 0 1 6.5 7H18v9h-5.5l-2 5a1.2 1.2 0 0 1-1.1.7H6.6a.8.8 0 0 1-.7-1.1L7.8 16H6.5A2.5 2.5 0 0 1 4 13.5Z" fill="currentColor"/>' +
+      '<rect x="18" y="4" width="11" height="15" rx="3" fill="currentColor"/>' +
+      '<path d="M21.5 6.5v10M25.5 6.5v10" stroke="var(--arena-icon-ink, #fff)" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>' +
+      '<path d="M29 11.5h16" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>' +
+      '<path d="M34 8.5v6M39 8.5v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  );
+}
+
+/** A crate, for kills by a flying prop. 24 by 24. */
+export function crateIcon(size = 24): string {
+  return svg(
+    '0 0 24 24',
+    size,
+    size,
+    '<rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor"/>' +
+      '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="var(--arena-icon-ink, #fff)" stroke-width="1.8" stroke-linecap="round" opacity=".7"/>',
   );
 }
 
@@ -114,14 +126,16 @@ export function githubIcon(size = 18): string {
   );
 }
 
-export type KillIconKind = 'crowbar' | 'grabber' | 'fall' | 'skull';
+export type KillIconKind = 'crowbar' | 'gauss' | 'crate' | 'fall' | 'skull';
 
 export function killIcon(kind: KillIconKind): string {
   switch (kind) {
     case 'crowbar':
       return crowbarIcon(36, 18);
-    case 'grabber':
-      return grabberIcon(36, 18);
+    case 'gauss':
+      return gaussIcon(36, 18);
+    case 'crate':
+      return crateIcon(18);
     case 'fall':
       return fallIcon(18);
     case 'skull':

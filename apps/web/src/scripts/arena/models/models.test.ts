@@ -14,7 +14,7 @@ import { animate } from '../avatars';
 import { PickupsView } from '../pickups-view';
 import { crateGeometry } from './crate';
 import { crowbarGeometry } from './crowbar';
-import { grabberBody, grabberCore, grabberProng } from './grabber';
+import { gaussBody, gaussCore, gaussVane } from './gauss';
 import { triangles } from './kit';
 import { AID_GREEN, HAIR, hairIndex } from './palette';
 import { batteryGeometry, batteryGlowGeometry, healthPackGeometry } from './pickups';
@@ -39,7 +39,7 @@ describe('triangle budgets', () => {
   it('keeps the weapons, crate and pickups small', () => {
     expect(triangles(crowbarGeometry())).toBeLessThanOrEqual(160);
     expect(
-      triangles(grabberBody()) + 3 * triangles(grabberProng()) + triangles(grabberCore()),
+      triangles(gaussBody()) + 3 * triangles(gaussVane()) + triangles(gaussCore()),
     ).toBeLessThanOrEqual(320);
     expect(triangles(crateGeometry())).toBeLessThanOrEqual(120);
     expect(triangles(healthPackGeometry())).toBeLessThanOrEqual(160);
