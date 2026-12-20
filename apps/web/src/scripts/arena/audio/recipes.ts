@@ -1248,7 +1248,7 @@ function blast(v: Voice, t0: number, gain: number, tail: number): void {
     ]),
     v.out,
   );
-  // The boom: a sine falling from 140 to 48 Hz, clipped for punch.
+  // The boom: a sine falling from 140 to 48 Hz, clipped for punch, loud enough to be felt.
   const s = osc(v, 'sine', 140 * k, at(0), at(0.3));
   s.frequency.exponentialRampToValueAtTime(48 * k, at(0.14));
   chain(
@@ -1256,8 +1256,8 @@ function blast(v: Voice, t0: number, gain: number, tail: number): void {
     shaper(v, 2.5),
     env(v, [
       [at(0), 0],
-      [at(0.003), 0.3 * gain],
-      [at(0.09), 0.15 * gain],
+      [at(0.003), 0.55 * gain],
+      [at(0.09), 0.25 * gain],
       [at(0.28), 0],
     ]),
     v.out,
@@ -1303,7 +1303,8 @@ function blast(v: Voice, t0: number, gain: number, tail: number): void {
 const shotgunFire: Recipe = {
   len: 0.7,
   variants: 3,
-  level: 0.7,
+  // Above the gauss gun's primary in the mix: the loudest gun after a charged beam.
+  level: 1,
   build(v) {
     blast(v, 0, 1, 1);
   },
@@ -1316,7 +1317,7 @@ const shotgunFire: Recipe = {
 const shotgunDouble: Recipe = {
   len: 1.05,
   variants: 2,
-  level: 0.85,
+  level: 1,
   build(v) {
     blast(v, 0, 1, 1.25);
     blast(v, 0.15, 0.7, 1.35);
