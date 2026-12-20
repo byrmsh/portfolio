@@ -12,6 +12,9 @@ export interface ArenaRedis {
   del(...keys: string[]): Promise<number>;
   hgetall(key: string): Promise<Record<string, string>>;
   smembers(key: string): Promise<string[]>;
+  incr(key: string): Promise<number>;
+  expire(key: string, seconds: number): Promise<number>;
+  lrange(key: string, start: number, stop: number): Promise<string[]>;
   multi(): ArenaMulti;
 }
 
@@ -22,6 +25,8 @@ export interface ArenaMulti {
   srem(key: string, member: string): ArenaMulti;
   set(key: string, value: string, mode: 'EX', seconds: number): ArenaMulti;
   del(...keys: string[]): ArenaMulti;
+  lpush(key: string, ...values: string[]): ArenaMulti;
+  ltrim(key: string, start: number, stop: number): ArenaMulti;
   exec(): Promise<unknown>;
 }
 

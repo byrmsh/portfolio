@@ -2,7 +2,7 @@
 
 import type { ArenaMulti, ArenaRedis } from './redis';
 
-type Value = string | Record<string, string> | Set<string>;
+type Value = string | Record<string, string> | Set<string> | string[];
 
 export class FakeRedis implements ArenaRedis {
   data = new Map<string, Value>();
@@ -44,12 +44,32 @@ export class FakeRedis implements ArenaRedis {
   async hgetall(key: string) {
     this.calls.push(`hgetall ${key}`);
     const v = this.data.get(key);
-    return v && typeof v === 'object' && !(v instanceof Set) ? { ...v } : {};
+    return v && typeof v === 'object' && !(v instanceof Set) && !Array.isArray(v) ? { ...v } : {};
   }
 
   async smembers(key: string) {
     const v = this.data.get(key);
     return v instanceof Set ? [...v] : [];
+  }
+
+  async incr(key: string) {
+    this.calls.push(`incr ${key}`);
+    const n = Number(this.str(key) ?? '0') + 1;
+    this.data.set(key, String(n));
+    return n;
+  }
+
+  async expire(key: string, seconds: number) {
+    if (!this.data.has(key)) return 0;
+    this.ttl.set(key, seconds);
+    return 1;
+  }
+
+  async lrange(key: string, start: number, stop: number) {
+    this.calls.push(`lrange ${key}`);
+    const v = this.data.get(key);
+    if (!Array.isArray(v)) return [];
+    return v.slice(start, stop < 0 ? v.length + stop + 1 : stop + 1);
   }
 
   multi(): ArenaMulti {
@@ -58,7 +78,10 @@ export class FakeRedis implements ArenaRedis {
       hset: (key, fields) => {
         ops.push(() => {
           const cur = this.data.get(key);
-          const base = cur && typeof cur === 'object' && !(cur instanceof Set) ? cur : {};
+          const base =
+            cur && typeof cur === 'object' && !(cur instanceof Set) && !Array.isArray(cur)
+              ? cur
+              : {};
           this.data.set(key, { ...base, ...fields });
         });
         return m;
@@ -87,6 +110,23 @@ export class FakeRedis implements ArenaRedis {
         ops.push(() => (this.data.set(key, value), this.ttl.set(key, seconds))),
         m
       ),
+      lpush: (key, ...values) => {
+        ops.push(() => {
+          const cur = this.data.get(key);
+          const list = Array.isArray(cur) ? cur : [];
+          for (const v of values) list.unshift(v);
+          this.data.set(key, list);
+        });
+        return m;
+      },
+      ltrim: (key, start, stop) => {
+        ops.push(() => {
+          const cur = this.data.get(key);
+          if (Array.isArray(cur))
+            this.data.set(key, cur.slice(start, stop < 0 ? cur.length + stop + 1 : stop + 1));
+        });
+        return m;
+      },
       del: (...keys) => (ops.push(() => keys.forEach((k) => this.data.delete(k))), m),
       exec: async () => {
         ops.forEach((op) => op());
