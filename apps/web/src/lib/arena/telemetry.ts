@@ -59,6 +59,15 @@ export const RECORD_FIELDS = {
     lookSettle: 'n',
     lookSpikes: 'n',
     lookMax: 'n',
+    /** Spikes held for one move and confirmed by it, so they turned the view. */
+    lookKept: 'n',
+    /** Dropped spikes pointing against the last accepted move. */
+    lookOpp: 'n',
+    /** For the largest dropped spike: ms since the mousemove before it, and since the last lock change (-1: none). */
+    lookMaxGap: 'n',
+    lookMaxLock: 'n',
+    /** The look sensitivity setting. */
+    sens: 'n',
     corrections: 'n',
     corrMaxM: 'n',
     snaps: 'n',
@@ -73,6 +82,8 @@ export const RECORD_FIELDS = {
     unlocks: 'n',
     lockErrors: 'n',
     unadj: 'b',
+    /** Whether requestPointerLock returned a Promise (Firefox returns none, so `unadj` is then absent). */
+    lockP: 'b',
     hidden: 'n',
   },
   /** An uncaught error or unhandled rejection; `n` counts repeats of the same message. */

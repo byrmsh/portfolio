@@ -269,6 +269,8 @@ export class ArenaSession {
       interp: () => this.buffer.stats,
       look: () => this.ctrl.lookDrops,
       unadjusted: () => this.ctrl.unadjusted,
+      lockPromise: () => this.ctrl.lockPromise,
+      sensitivity: () => this.settings.sensitivity,
       net: () => this.net?.arrivalStats() ?? null,
       players: () => this.sampled.players,
     });

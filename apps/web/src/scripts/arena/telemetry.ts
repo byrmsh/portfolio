@@ -15,6 +15,7 @@ import {
   trimStack,
   type TelemetryRecord,
 } from '../../lib/arena/telemetry';
+import type { LookDrops } from '../../lib/arena/look';
 
 const URL_PATH = '/api/arena/telemetry';
 /** Distinct error messages kept per session; repeats only bump a count. */
@@ -30,10 +31,14 @@ export interface TelemetrySource {
   /** Cumulative counters; telemetry reports the change per window. */
   predict(): { corrections: number; snaps: number; errors: readonly number[] };
   interp(): { interp: number; extrap: number; hold: number };
-  /** The LookFilter's drop counters; telemetry zeroes `max` after each window. */
-  look(): { settle: number; spikes: number; max: number };
-  /** Whether the last pointer lock was taken with unadjustedMovement, or null before one. */
+  /** The LookFilter's counters; telemetry zeroes the `max*` fields after each window. */
+  look(): LookDrops;
+  /** Whether the last pointer lock was taken with unadjustedMovement, or null when unknown. */
   unadjusted(): boolean | null;
+  /** Whether the last requestPointerLock returned a Promise, or null before one. */
+  lockPromise(): boolean | null;
+  /** The look sensitivity setting, so counts convert to degrees. */
+  sensitivity(): number;
   /** The snapshot spread and the largest gap between snapshots since the last call (ms), or null with no socket. */
   net(): { jitterMs: number; gapMaxMs: number } | null;
   /** Remote players as drawn this frame. */
@@ -48,6 +53,8 @@ type Counters = {
   hold: number;
   settle: number;
   spikes: number;
+  kept: number;
+  opp: number;
 };
 
 export class Telemetry {
@@ -210,6 +217,8 @@ export class Telemetry {
       hold: i.hold,
       settle: l.settle,
       spikes: l.spikes,
+      kept: l.kept,
+      opp: l.opp,
     };
   }
 
@@ -219,8 +228,8 @@ export class Telemetry {
     const prev = this.prev;
     this.prev = now;
     const look = this.s.look();
-    const lookMax = look.max;
-    look.max = 0;
+    const { max: lookMax, maxGap, maxLock } = look;
+    look.max = look.maxGap = look.maxLock = 0;
     if (!w) return;
     const d = (k: keyof Counters) => Math.max(0, now[k] - prev[k]);
     const corrections = d('corrections');
@@ -239,6 +248,11 @@ export class Telemetry {
       lookSettle: d('settle'),
       lookSpikes: d('spikes'),
       lookMax: Math.round(lookMax),
+      lookKept: d('kept'),
+      lookOpp: d('opp'),
+      lookMaxGap: lookMax > 0 ? round(Math.min(maxGap, 600_000)) : undefined,
+      lookMaxLock: lookMax > 0 ? Math.round(Math.min(maxLock, 3_600_000)) : undefined,
+      sens: round(this.s.sensitivity(), 2),
       corrections,
       corrMaxM: round(corrMax, 3),
       snaps: d('snaps'),
@@ -253,6 +267,7 @@ export class Telemetry {
       unlocks: this.unlocks,
       lockErrors: this.lockErrors,
       unadj: this.s.unadjusted() ?? undefined,
+      lockP: this.s.lockPromise() ?? undefined,
       hidden: Math.round(hidden),
     });
     this.locks = this.unlocks = this.lockErrors = 0;
