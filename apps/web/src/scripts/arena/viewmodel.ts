@@ -47,11 +47,29 @@ export const VIEW_ANIM = {
 } as const;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+const FOV = 54;
+/** Half the visible height at 1 m in front of the overlay camera. */
+const TAN = Math.tan((FOV / 2) * (Math.PI / 180));
+
+/**
+ * Where the crowbar's grip lands on screen, in normalised device coordinates
+ * (-1 left or bottom, +1 right or top), and how much the arms are shrunk about
+ * it. Wide screens keep the weapon low in the bottom-right quarter; a portrait
+ * phone keeps it left of the touch buttons (bottom right, about 160 px wide)
+ * and below the crosshair. Aspects in between blend the two.
+ */
+const LAYOUT = {
+  wide: { aspect: 16 / 9, x: 0.72, y: -1.02, scale: 0.64 },
+  tall: { aspect: 9 / 19.5, x: 0.07, y: -1.04, scale: 0.42 },
+} as const;
+/** The weapon-1 right hand's rest, which LAYOUT places. */
+const ANCHOR = { x: 0.3, y: -0.29, z: -0.6 } as const;
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** The overlay camera the view model is placed for: at the origin, looking down -Z. */
 export function viewmodelCamera(aspect = 1): PerspectiveCamera {
-  return new PerspectiveCamera(54, aspect, 0.01, 10);
+  return new PerspectiveCamera(FOV, aspect, 0.01, 10);
 }
 
 /** A forearm in the hand's frame: the glove at the origin, the sleeve reaching back along +Z. */
@@ -89,6 +107,8 @@ const HANDS: Record<WeaponSlot, { right: Rest; left: Rest | null }> = {
 export class Viewmodel {
   /** The whole view model; L1 may hide it (death, pause). */
   readonly root = new Group();
+  /** Shrinks the arms about the grip and puts the grip at LAYOUT's spot for the screen's aspect. */
+  private readonly place = new Group();
   private readonly sway = new Group();
   private readonly right = new Group();
   private readonly left = new Group();
@@ -112,6 +132,7 @@ export class Viewmodel {
   private phase = 0;
   private time = 0;
   private bobAmp = 0;
+  private aspect = 0;
 
   constructor(overlay: Scene, disposer: Disposer) {
     const flat = disposer.track(
@@ -129,7 +150,15 @@ export class Viewmodel {
     const mesh = (g: BufferGeometry, m: MeshStandardMaterial | MeshBasicMaterial) =>
       new Mesh(disposer.track(g), m);
 
-    this.right.add(mesh(armGeometry(false), flat));
+    const rightArm = mesh(armGeometry(false), flat);
+    // The overlay camera's aspect, read as the arm is drawn: the layout follows
+    // a resize from the next frame, with no call needed from the session.
+    rightArm.frustumCulled = false;
+    rightArm.onBeforeRender = (_r, _s, camera) => {
+      const aspect = (camera as PerspectiveCamera).aspect;
+      if (aspect && aspect !== this.aspect) this.layout(aspect);
+    };
+    this.right.add(rightArm);
     this.left.add(mesh(armGeometry(true), flat));
 
     // The bar rises out of the top of the fist, the hook curling to the left.
@@ -146,7 +175,9 @@ export class Viewmodel {
     this.right.add(this.grabber);
 
     this.sway.add(this.right, this.left);
-    this.root.add(this.sway);
+    this.place.add(this.sway);
+    this.root.add(this.place);
+    this.layout(LAYOUT.wide.aspect);
     // The overlay has no light of its own: a soft sky fill and a key from above right.
     this.hemi = new HemisphereLight('#ffffff', '#78716c', 2.2);
     this.sun = new DirectionalLight('#fff1dc', 2.0);
@@ -227,6 +258,22 @@ export class Viewmodel {
       this.left.rotation.set(l.rx, l.ry, l.rz);
       if (this.weapon === 2) this.left.position.z += this.recoil() * 0.6;
     }
+  }
+
+  private layout(aspect: number) {
+    this.aspect = aspect;
+    const { wide, tall } = LAYOUT;
+    // Blend on the log of the aspect, so a square screen sits halfway.
+    const k = clamp(Math.log(wide.aspect / aspect) / Math.log(wide.aspect / tall.aspect), 0, 1);
+    const mix = (a: number, b: number) => a + (b - a) * k;
+    const scale = mix(wide.scale, tall.scale);
+    // Shrinking about the camera would change nothing on screen, so the arms
+    // shrink about the grip, which stays at its depth and moves to its spot.
+    const depth = -ANCHOR.z;
+    const gx = mix(wide.x, tall.x) * TAN * depth * aspect;
+    const gy = mix(wide.y, tall.y) * TAN * depth;
+    this.place.scale.setScalar(scale);
+    this.place.position.set(gx - ANCHOR.x * scale, gy - ANCHOR.y * scale, ANCHOR.z * (1 - scale));
   }
 
   private show(slot: WeaponSlot) {
