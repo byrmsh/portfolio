@@ -544,7 +544,6 @@ export class ArenaSession {
     );
     this.effects.frame(dt);
     this.town.env.update(dt, this.stage.camera);
-    this.town.env.props.commit();
     if (this.sfx) {
       const cam = this.stage.camera.position;
       this.sfx.listener(cam, this.ctrl.view.yaw, this.ctrl.view.pitch);
