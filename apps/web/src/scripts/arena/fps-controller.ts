@@ -15,7 +15,13 @@ import {
   type PlayerState,
   type WeaponSlot,
 } from '@portfolio/arena-core';
-import { applyKeyLook, applyLook, LookFilter, type View } from '../../lib/arena/look';
+import {
+  applyKeyLook,
+  applyLook,
+  LookFilter,
+  type LookDrops,
+  type View,
+} from '../../lib/arena/look';
 import type { Stage } from '../explorer/scene/stage';
 import type { ArenaSettings } from './settings';
 import { TouchControls } from './touch';
@@ -84,8 +90,14 @@ export class FpsController {
   paused = true;
   private locking = false;
   private readonly look = new LookFilter();
-  /** Whether the last lock took unadjustedMovement (null before one), for telemetry. */
+  /**
+   * Whether the last lock took unadjustedMovement, for telemetry: null before
+   * one, and when requestPointerLock returned no Promise (Firefox takes the
+   * option from 152 but still returns undefined, so success is unknown).
+   */
   unadjusted: boolean | null = null;
+  /** Whether the last requestPointerLock returned a Promise (null before one), for telemetry. */
+  lockPromise: boolean | null = null;
 
   constructor(private readonly o: FpsOptions) {
     this.settings = o.settings;
@@ -97,8 +109,9 @@ export class FpsController {
     document.addEventListener(
       'mousemove',
       (e) => {
-        if (!this.locked || !this.look.accept(e.movementX, e.movementY, e.timeStamp)) return;
-        this.view = applyLook(this.view, e.movementX, e.movementY, this.settings);
+        if (!this.locked) return;
+        const d = this.look.take(e.movementX, e.movementY, e.timeStamp);
+        if (d) this.view = applyLook(this.view, d[0], d[1], this.settings);
       },
       { signal },
     );
@@ -139,7 +152,7 @@ export class FpsController {
   }
 
   /** The look filter's drop counters, for telemetry. */
-  get lookDrops(): LookFilter['dropped'] {
+  get lookDrops(): LookDrops {
     return this.look.dropped;
   }
 
@@ -166,7 +179,8 @@ export class FpsController {
     try {
       try {
         const r = canvas.requestPointerLock({ unadjustedMovement: true });
-        this.unadjusted = r instanceof Promise;
+        this.lockPromise = r instanceof Promise;
+        this.unadjusted = this.lockPromise ? true : null;
         await r;
       } catch {
         this.unadjusted = false;
