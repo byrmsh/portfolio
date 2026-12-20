@@ -8,7 +8,7 @@
 //                         on the baked town's plan with dynamicProps, through its PropHandles)
 //   crates=40             with set=budget: every prop a crate (the worst case for this lane's own meshes)
 //   set=viewmodel         the first-person arms; weapon=1|2, hold=1; guides=1 outlines the
-//                         crosshair and the touch buttons' box (touch.css) to check clearance
+//                         crosshair, the touch buttons' box (touch.css) and the HUD weapons panel
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
 //   cam=close             with set=lineup: the swing and grabber-hold researchers up close
 //   motion=reduce         PickupsView with reduced motion (no spin or bob)
@@ -419,6 +419,13 @@ if (set === 'lineup') {
     };
     guide('left:calc(50% - 6px);top:calc(50% - 6px);width:8px;height:8px;border-radius:50%');
     guide('right:18px;bottom:96px;width:142px;height:142px;border-radius:12px');
+    // The HUD's weapons panel (hud.css .arena-weapons): 276 x 74 at 18 px from the
+    // corner on wider screens, 178 x 56 at 10 and 12 px at 640 px wide or less.
+    guide(
+      window.innerWidth > 640
+        ? 'right:18px;bottom:18px;width:276px;height:74px;border-radius:12px;border-color:#f59e0b'
+        : 'right:10px;bottom:12px;width:178px;height:56px;border-radius:12px;border-color:#f59e0b',
+    );
   }
   let last = 0;
   steps.push((t, dt) => {
