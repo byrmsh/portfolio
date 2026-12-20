@@ -19,6 +19,14 @@ export const sha256Hex = (value: string) => createHash('sha256').update(value).d
 export const randomToken = () => randomBytes(32).toString('base64url');
 export const avatarUrl = (gid: number) => `https://avatars.githubusercontent.com/u/${gid}?s=48`;
 
+/**
+ * The signed-in hint (plan Revision 2): readable by the footer, never trusted. The arena
+ * still authenticates with the session cookie. `on` false clears it.
+ */
+export const HINT_COOKIE = 'arena_in';
+export const hintCookie = (cfg: ArenaConfig, on: boolean) =>
+  cookie(cfg, HINT_COOKIE, on ? '1' : '', on ? SESSION_TTL_S : 0, false);
+
 /** The value of cookie `name` in the request, or null. */
 export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get('cookie');

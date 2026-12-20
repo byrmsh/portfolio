@@ -409,3 +409,76 @@ describe('safeReturn', () => {
     expect(safeReturn(null, ORIGIN)).toBe('/');
   });
 });
+
+describe('the arena_in hint cookie', () => {
+  const hintOf = (res: Response) => cookiesOf(res).find((c) => c.startsWith('arena_in='));
+
+  it('is set beside the session by the callback: not HttpOnly, Lax, session max-age, Secure for __Host-', async () => {
+    for (const [c, secure] of [
+      [cfg(), true],
+      [localCfg(), false],
+    ] as const) {
+      const { state } = await beginFlow(c);
+      githubReplies({ id: 31, login: 'hinted', created_at: iso(400 * DAY) });
+      const res = await callback(callbackReq(state, c), c);
+      expect(res.status).toBe(302);
+      const hint = hintOf(res)!;
+      expect(hint.split('; ')).toEqual(
+        expect.arrayContaining(['arena_in=1', 'Path=/', 'Max-Age=604800', 'SameSite=Lax']),
+      );
+      expect(hint).not.toContain('HttpOnly');
+      expect(hint.includes('Secure')).toBe(secure);
+    }
+  });
+
+  it('is not set when the sign-in is refused', async () => {
+    const { state } = await beginFlow();
+    githubReplies({ id: 32, login: 'young', created_at: iso(2 * DAY) });
+    const res = await callback(callbackReq(state), cfg());
+    expect(res.status).toBe(403);
+    expect(hintOf(res)).toBeUndefined();
+  });
+
+  it('is set by the test login', async () => {
+    const res = await testLogin(
+      new Request('http://127.0.0.1:4321/auth/test-login?id=78&login=bot-2'),
+      '127.0.0.1',
+      localCfg({ testLogin: true }),
+    );
+    expect(hintOf(res)).toMatch(/^arena_in=1; Path=\/; Max-Age=604800; SameSite=Lax$/);
+  });
+
+  it('is cleared on logout', async () => {
+    const sid = await signedIn();
+    const res = await logout(
+      new Request(`${ORIGIN}/auth/logout`, {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: `__Host-arena_sid=${sid}; arena_in=1` },
+      }),
+      cfg(),
+    );
+    expect(res.status).toBe(204);
+    expect(hintOf(res)).toMatch(/^arena_in=; Path=\/; Max-Age=0; SameSite=Lax; Secure$/);
+  });
+
+  it('is cleared when /api/arena/me answers 401, and left alone on 200', async () => {
+    const stale = await me(
+      new Request(`${ORIGIN}/api/arena/me`, {
+        headers: { cookie: '__Host-arena_sid=gone; arena_in=1' },
+      }),
+      cfg(),
+    );
+    expect(stale.status).toBe(401);
+    expect(hintOf(stale)).toMatch(/^arena_in=; .*Max-Age=0/);
+    const noCookie = await me(new Request(`${ORIGIN}/api/arena/me`), cfg());
+    expect(hintOf(noCookie)).toMatch(/Max-Age=0/);
+
+    const sid = await signedIn();
+    const ok = await me(
+      new Request(`${ORIGIN}/api/arena/me`, { headers: { cookie: `__Host-arena_sid=${sid}` } }),
+      cfg(),
+    );
+    expect(ok.status).toBe(200);
+    expect(hintOf(ok)).toBeUndefined();
+  });
+});

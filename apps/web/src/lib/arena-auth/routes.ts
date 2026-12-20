@@ -11,6 +11,7 @@ import {
   banKey,
   cookie,
   createSession,
+  hintCookie,
   deleteSession,
   loadSession,
   oauthKey,
@@ -157,7 +158,11 @@ export async function callback(
     return page(403, 'Sign-in refused', 'This account cannot join the arena.', [clearOauth]);
   }
   const session = await createSession(cfg, redis, user, now);
-  return redirect(safeReturn(flow.return, cfg.publicOrigin), [session, clearOauth]);
+  return redirect(safeReturn(flow.return, cfg.publicOrigin), [
+    session,
+    hintCookie(cfg, true),
+    clearOauth,
+  ]);
 }
 
 // POST /auth/logout
@@ -172,6 +177,7 @@ export async function logout(
   if (session) await deleteSession(redis, session);
   const res = empty(204);
   res.headers.append('set-cookie', cookie(cfg, cfg.sessionCookie, '', 0));
+  res.headers.append('set-cookie', hintCookie(cfg, false));
   return res;
 }
 
@@ -179,7 +185,12 @@ export async function logout(
 export async function me(request: Request, cfg: ArenaConfig = arenaConfig()): Promise<Response> {
   if (cfg.mode === '0') return notFound();
   const session = await loadSession(cfg, arenaRedis(cfg.redisUrl), request);
-  if (!session) return json(401, { error: 'signed_out' });
+  if (!session) {
+    // A stale hint (expired or deleted session) fixes itself here.
+    const res = json(401, { error: 'signed_out' });
+    res.headers.append('set-cookie', hintCookie(cfg, false));
+    return res;
+  }
   const { login, avatar, gid } = session.record;
   return json(200, { login, avatar, admin: cfg.adminIds.has(gid) });
 }
@@ -259,5 +270,8 @@ export async function testLogin(
     { gid, login, createdAt },
     now,
   );
-  return redirect(safeReturn(url.searchParams.get('return'), cfg.publicOrigin), [session]);
+  return redirect(safeReturn(url.searchParams.get('return'), cfg.publicOrigin), [
+    session,
+    hintCookie(cfg, true),
+  ]);
 }
