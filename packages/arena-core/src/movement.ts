@@ -353,3 +353,19 @@ export function stepPlayer(
     touchedDynamic: out.touchedDynamic,
   };
 }
+
+/** The MoveCmd for one INPUT, identical on the server and in the client's predictor: wire axes over 127, Paused presses nothing. yaw must already be quantised (dequantYaw(quantYaw(v))). */
+export function moveCmdOf(
+  input: { buttons: number; forward: number; side: number; yaw: number },
+  speedFactor = 1,
+): MoveCmd {
+  if (input.buttons & Buttons.Paused)
+    return { forward: 0, side: 0, yaw: input.yaw, buttons: 0, speedFactor };
+  return {
+    forward: input.forward / 127,
+    side: input.side / 127,
+    yaw: input.yaw,
+    buttons: input.buttons,
+    speedFactor,
+  };
+}

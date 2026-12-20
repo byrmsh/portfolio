@@ -3,13 +3,13 @@
 
 import {
   Buttons,
+  Close,
   LIMITS,
+  moveCmdOf,
   roundState,
   stepPlayer,
   type InputMsg,
-  type MoveCmd,
 } from '@portfolio/arena-core';
-import { Close } from '@portfolio/arena-core';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -18,26 +18,13 @@ export interface TickLimits {
   bufferKill: number;
 }
 
-function commandOf(input: InputMsg): MoveCmd {
-  if (input.buttons & Buttons.Paused) {
-    return { forward: 0, side: 0, yaw: input.yaw, buttons: 0, speedFactor: 1 };
-  }
-  return {
-    forward: input.forward / 127,
-    side: input.side / 127,
-    yaw: input.yaw,
-    buttons: input.buttons,
-    speedFactor: 1,
-  };
-}
-
 /** Tick step 2 for one input: view, weapon and movement against statics and prop boxes. */
 export function simulate(room: Room, p: Player, input: InputMsg): void {
   p.yaw = input.yaw;
   p.pitch = input.pitch;
   p.weapon = input.weapon;
   if (!p.alive) return;
-  const r = stepPlayer(p.state, commandOf(input), room.world, room.propBoxes);
+  const r = stepPlayer(p.state, moveCmdOf(input), room.world, room.propBoxes);
   p.state = roundState(r.state);
 }
 
