@@ -8,6 +8,7 @@ import {
   buildCollisionWorld,
   Close,
   mapHash,
+  MATCH,
   parseArenaMap,
   propBounds,
   PROTOCOL_MINOR,
@@ -22,7 +23,7 @@ import {
   type WeaponSlot,
 } from '@portfolio/arena-core';
 import townJson from '@portfolio/arena-core/map/town.json';
-import { Vector3 } from 'three';
+import { Scene, Vector3 } from 'three';
 import { Disposer } from '../explorer/scene/disposer';
 import { detectQuality } from '../explorer/scene/quality';
 import { PageShell } from '../explorer/scene/shell';
@@ -40,7 +41,12 @@ import { loadSettings, saveSettings, type ArenaSettings } from './settings';
 import { fetchMe, startSignIn } from './signin';
 import { fetchStatus, type ArenaStatus } from './status';
 import { SnapshotBuffer } from './interp';
-import { buildArenaTown, PlayerBoxes, PropBoxes, type ArenaTown } from './town';
+import { Avatars } from './avatars';
+import { Effects } from './effects';
+import { PickupsView } from './pickups-view';
+import { PropsView } from './props-view';
+import { buildArenaTown, type ArenaTown } from './town';
+import { Viewmodel, viewmodelCamera } from './viewmodel';
 
 export interface ArenaContext {
   figure: HTMLElement | null;
@@ -83,10 +89,13 @@ export class ArenaSession {
   private hud!: ArenaHud;
   private ctrl!: FpsController;
   private predictor!: Predictor;
-  private players!: PlayerBoxes;
-  private propsView!: PropBoxes;
-  private readonly buffer = new SnapshotBuffer();
+  private avatars!: Avatars;
+  private propsView!: PropsView;
+  private pickupsView!: PickupsView;
+  private effects!: Effects;
+  private viewmodel!: Viewmodel;
   private lastSpawnTick = -1;
+  private readonly buffer = new SnapshotBuffer();
   private readonly sampled = { players: [] as PlayerView[], props: [] as PropView[] };
   private net: Net | null = null;
   private status: ArenaStatus | null = null;
@@ -158,13 +167,36 @@ export class ArenaSession {
     const townDisposer = new Disposer();
     this.disposer.add(() => townDisposer.dispose());
     this.town = buildArenaTown(this.stage, this.map, townDisposer, quality);
-    this.players = new PlayerBoxes(this.stage.scene, townDisposer);
-    this.propsView = new PropBoxes(this.stage.scene, townDisposer, this.map);
+    const scene = this.stage.scene;
+    this.avatars = new Avatars(scene, townDisposer, MATCH.maxPlayers);
+    this.propsView = new PropsView({
+      scene,
+      disposer: townDisposer,
+      handles: this.town.env.props,
+      map: this.map,
+    });
+    this.pickupsView = new PickupsView(scene, townDisposer, this.map, this.reducedMotion);
+    this.effects = new Effects(scene, townDisposer);
+    // The view model draws over the town after a depth clear, with its own near camera.
+    const overlay = new Scene();
+    const vmCamera = viewmodelCamera(this.stage.camera.aspect);
+    this.viewmodel = new Viewmodel(overlay, this.disposer);
+    this.viewmodel.root.visible = false;
+    this.viewmodel.theme(document.documentElement.dataset.theme === 'dark' ? 1 : 0);
+    this.stage.overlay = { scene: overlay, camera: vmCamera };
+    this.stage.onResize = () => {
+      vmCamera.aspect = this.stage.camera.aspect;
+      vmCamera.updateProjectionMatrix();
+    };
+    this.disposer.add(() => {
+      this.stage.overlay = null;
+      this.stage.onResize = null;
+    });
     new ThemeFade({
       stage: this.stage,
       town: () => this.town,
       reducedMotion: this.reducedMotion,
-      onChange: () => {},
+      onChange: (dark) => this.viewmodel.theme(dark ? 1 : 0),
       signal,
     });
     this.predictor = new Predictor(this.world);
@@ -178,6 +210,7 @@ export class ArenaSession {
       onWeapon: (slot) => {
         this.weapon = slot === 0 ? (this.weapon === 1 ? 2 : 1) : slot;
         this.hud.setWeapon(this.weapon, { charge: 1, holdingKg: null });
+        this.viewmodel.setWeapon(this.weapon);
       },
     });
     const spawn = this.map.spawns[0];
@@ -469,8 +502,9 @@ export class ArenaSession {
       if (this.acc >= TICK_MS) this.acc = 0;
       this.reconcile(now);
       this.buffer.sample(this.net.renderTick(now), this.sampled);
-      this.players.sync(this.sampled.players, (id) => this.roster.get(id)?.hair ?? 0);
-      this.propsView.sync(this.sampled.props);
+      this.avatars.sync(this.sampled.players, this.roster, now);
+      this.propsView.sync(this.sampled.props, null);
+      this.pickupsView.sync(this.latest.pickups, now / 1000);
     }
     const state = this.predictor.current
       ? this.predictor.render(Math.min(1, this.acc / TICK_MS))
@@ -489,6 +523,14 @@ export class ArenaSession {
       kick: 0,
       deadT: this.alive ? null : (now - this.diedAt) / 1000,
     });
+    const playing = this.ui === 'playing' && this.alive;
+    this.viewmodel.root.visible = playing;
+    this.viewmodel.frame(
+      dt,
+      Math.hypot(state.vx, state.vz),
+      this.settings.bob && !this.reducedMotion,
+    );
+    this.effects.frame(dt);
     this.town.env.update(dt, this.stage.camera);
     this.town.env.props.commit();
     this.tags();
@@ -523,7 +565,7 @@ export class ArenaSession {
   }
 
   private tags() {
-    this.players.heads(this.heads);
+    this.avatars.heads(this.heads);
     const cam = this.stage.camera;
     const w = window.innerWidth;
     const h = window.innerHeight;
