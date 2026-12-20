@@ -75,9 +75,9 @@ describe('input jitter buffer', () => {
     const r = rig();
     r.send();
     r.tick();
-    r.send({ buttons: Buttons.Fire | Buttons.Jump });
+    r.send({ buttons: Buttons.Alt | Buttons.Jump });
     r.tick();
-    // Its next input is late: the tick repeats the last one, Fire cleared.
+    // Its next input is late: the tick repeats the last one, Alt cleared.
     const rep = r.tick();
     expect(rep.repeat).toBe(true);
     expect(rep.inputs[0].buttons).toBe(Buttons.Jump);
@@ -92,6 +92,39 @@ describe('input jitter buffer', () => {
     expect(next.inputs.map((i) => [i.seq, i.buttons])).toEqual([[4, Buttons.Fire]]);
     // The dry tick deepened the buffer by one.
     expect(r.p.depth).toBe(1);
+  });
+
+  it('carries no held Alt into the input that releases it', () => {
+    // A gauss charge held through a dry tick: the late seq 3 still holds Alt and is dropped,
+    // and seq 4 lets go. The release must fire on seq 4, as the client predicted it.
+    const r = rig();
+    r.send({ buttons: Buttons.Alt });
+    r.tick();
+    r.send({ buttons: Buttons.Alt });
+    r.tick();
+    expect(r.tick().repeat).toBe(true);
+    r.send({ buttons: Buttons.Alt });
+    r.send();
+    r.send();
+    const next = r.tick();
+    expect(next.inputs.map((i) => [i.seq, i.buttons])).toEqual([[4, 0]]);
+  });
+
+  it('still carries a click made entirely inside dropped inputs', () => {
+    const r = rig();
+    for (let t = 0; t < 10; t++) {
+      r.send();
+      r.tick();
+    }
+    // A burst: the oldest inputs are dropped, and the one click among them rides on.
+    r.send();
+    r.send({ buttons: Buttons.Alt });
+    r.send();
+    r.send();
+    r.send();
+    const next = r.tick();
+    expect(next.inputs).toHaveLength(1);
+    expect(next.inputs[0].buttons & Buttons.Alt).toBe(Buttons.Alt);
   });
 
   it('repeats at most twice, and never a command that stands still', () => {

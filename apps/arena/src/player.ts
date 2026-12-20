@@ -99,6 +99,8 @@ export class Player {
   pushed = false;
   /** Index of the prop under the feet after the last move, or -1. */
   support = -1;
+  /** A damaging landing waiting out FALL.graceTicks for a gauss brake: its speed so far and ticks left. */
+  fall: { speed: number; left: number } | null = null;
   /** Who hit this player last and when, for kill credit on a fall. */
   lastHitBy: number | null = null;
   lastHitTick = 0;
@@ -119,8 +121,10 @@ export class Player {
   private lastInput: InputMsg | null = null;
   /** Repeats stood in for seqs up to this one; their real inputs are dropped. */
   private coveredSeq = -1;
-  /** Fire and Alt of dropped inputs, pressed with the next consumed one. */
+  /** Fire and Alt pressed in dropped inputs, pressed with the next consumed one. */
   private carry = 0;
+  /** Buttons of the last input taken off the queue, consumed or dropped (what a press is new against). */
+  private takenButtons = 0;
   private calmTicks = 0;
   private deepTicks = 0;
   /** Consecutive ticks the queue was empty. */
@@ -220,7 +224,7 @@ export class Player {
    * On a dry tick a moving player's last command repeats for at most
    * MAX_REPEATS ticks, Fire and Alt cleared, standing in for the next seqs: it
    * is acked as them, so the client's reconciliation lines up, and the real
-   * inputs for those seqs are dropped when they come (their Fire and Alt
+   * inputs for those seqs are dropped when they come (Fire and Alt they newly press
    * carried to the next input). A gap past COVER_GAP means the client had
    * stopped, so later inputs are no longer dropped. Each tick simulates at most
    * one input or one repeat, so nothing outruns 30 inputs a second; a burst
@@ -240,17 +244,20 @@ export class Player {
       this.dry = 0;
     }
     while (q.length && this.coveredSeq >= 0 && !seqNewer(q[0].seq, this.coveredSeq))
-      this.carry |= q.shift()!.buttons & EDGE;
-    while (q.length > this.depth + 2) this.carry |= q.shift()!.buttons & EDGE;
+      this.drop(q.shift()!);
+    while (q.length > this.depth + 2) this.drop(q.shift()!);
     if (!this.primed && q.length > this.depth) this.primed = true;
     const inputs: InputMsg[] = [];
     if (this.primed && q.length) {
       const first = q.shift()!;
+      this.takenButtons = first.buttons;
       inputs.push(this.carry ? { ...first, buttons: first.buttons | this.carry } : first);
       this.carry = 0;
       if (q.length > this.depth) {
         if (++this.deepTicks >= DEEP_TICKS) {
-          inputs.push(q.shift()!);
+          const extra = q.shift()!;
+          this.takenButtons = extra.buttons;
+          inputs.push(extra);
           this.deepTicks = 0;
         }
       } else this.deepTicks = 0;
@@ -292,6 +299,16 @@ export class Player {
       };
     }
     return { inputs, neutral: false, repeat: false };
+  }
+
+  /**
+   * Drops an input unsimulated. Only Fire and Alt it newly pressed are carried: a button
+   * already held before it stays as the next input has it, so a gauss charge held through
+   * the drop releases on the input that lets go, not one input later.
+   */
+  private drop(input: InputMsg): void {
+    this.carry |= input.buttons & ~this.takenButtons & EDGE;
+    this.takenButtons = input.buttons;
   }
 
   record(tick: number, box: Aabb, alive: boolean): void {
