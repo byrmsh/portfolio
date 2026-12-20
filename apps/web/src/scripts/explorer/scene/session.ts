@@ -227,10 +227,11 @@ class Session {
       this.exit('lost');
     };
 
-    // The first frame is drawn (and its shaders compiled) before anything shows.
+    // The first frame is drawn (its shaders compiled first) before anything shows.
     this.rig.apply(this.stage.camera);
-    this.stage.renderNow();
+    await this.stage.prepare();
     if (this.state !== 'loading') throw new Error('aborted');
+    this.stage.renderNow();
 
     // A dark frame over the page, then the street sharpens in over it.
     this.veil = document.createElement('div');
@@ -442,6 +443,9 @@ class Session {
     this.rig.pose = eyePose(nodes[start], at?.yaw ?? arrivalYaw(plan, start), this.rig.pose.fov);
     this.town = this.buildTown(path, plan, reading.elements, start);
     this.rig.apply(this.stage.camera);
+    await this.stage.prepare();
+    // Left, or another page was asked for, while the shaders compiled: that path takes over.
+    if (this.state !== 'active' || token !== this.switches) return false;
     this.stage.shadowsDirty = true;
     this.stage.renderNow();
     canvas.classList.remove('is-switching');

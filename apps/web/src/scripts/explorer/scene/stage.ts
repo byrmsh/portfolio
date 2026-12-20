@@ -132,6 +132,14 @@ export class Stage {
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
+  /**
+   * Compiles the shaders the scene needs, in the background where the browser
+   * can (KHR_parallel_shader_compile), so the next renderNow() does not stall on them.
+   */
+  async prepare() {
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
   /** Draws synchronously (used for the first frame before the canvas shows). */
   renderNow() {
     this.renderer.shadowMap.needsUpdate = this.shadowsDirty;
