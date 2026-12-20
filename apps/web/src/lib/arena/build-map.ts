@@ -324,7 +324,42 @@ function pickupsOf(plan: CityPlan, f: Furniture, solids: Aabb[], props: MapProp[
     throw new Error(`buildArenaMap: room for ${picked.length} pickups, need ${total}`);
   }
   // Alternate the kinds along the sampling order, so both spread over the whole town.
-  return picked.map((p, id) => ({ id, kind: id % 2 ? 'armour' : 'health', x: p.x, y, z: p.z }));
+  const out: MapPickup[] = picked.map((p, id) => ({
+    id,
+    kind: id % 2 ? 'armour' : 'health',
+    x: p.x,
+    y,
+    z: p.z,
+  }));
+  return [...out, powerPickup(plan, solids, propBoxes, out.length)];
+}
+
+/**
+ * The one power battery: on the road, on an avenue's centre line at the point
+ * nearest the middle of the town, where it is open to every sight line along
+ * the avenue and from both sidewalks, so taking it is a risk.
+ */
+function powerPickup(plan: CityPlan, solids: Aabb[], propBoxes: Aabb[], id: number): MapPickup {
+  const e = edge(plan);
+  const cx = (e.x0 + e.x1) / 2;
+  const cz = (e.z0 + e.z1) / 2;
+  const y = PICKUPS.half;
+  let best: { x: number; z: number; d: number } | undefined;
+  for (const s of plan.segments) {
+    if (s.kind !== 'avenue') continue;
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    for (let k = 0; k <= len; k += 0.5) {
+      const x = s.ax + ((s.bx - s.ax) * k) / len;
+      const z = s.az + ((s.bz - s.az) * k) / len;
+      const d = Math.hypot(x - cx, z - cz);
+      if (best && d >= best.d) continue;
+      const b = pickupBox({ x, y, z });
+      const room = { ...b, minX: b.minX - 1, maxX: b.maxX + 1, minZ: b.minZ - 1, maxZ: b.maxZ + 1 };
+      if (clear(room, solids) && clear(room, propBoxes)) best = { x, z, d };
+    }
+  }
+  if (!best) throw new Error('buildArenaMap: no clear avenue spot for the power battery');
+  return { id, kind: 'power', x: best.x, y, z: best.z };
 }
 
 /** Stacks of two or three crates on 6 to 10 lawn spots, until the props reach the dynamic limit. */

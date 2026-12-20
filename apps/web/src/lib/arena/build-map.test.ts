@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MATCH, PROPS, canonicalJson, parseArenaMap } from '@portfolio/arena-core';
+import { MATCH, PICKUPS, PROPS, canonicalJson, parseArenaMap } from '@portfolio/arena-core';
 import { SLAB_H } from '../explorer/constants';
 import { furnish } from '../explorer/furniture';
 import { planCity } from '../explorer/city';
 import { cityBlocks, outskirtLots, outskirtsStrip } from '../explorer/townscape';
-import type { BlockSpec } from '../explorer/types';
+import type { BlockSpec, CityPlan } from '../explorer/types';
 import {
   buildBuilding,
   buildingSpecOf,
@@ -220,14 +220,24 @@ describe('buildArenaMap', () => {
     }
   });
 
-  it('places 6 health and 6 armour, none inside a static or a prop', () => {
+  it('places 6 health, 6 armour and one power battery, none inside a static or a prop', () => {
     expect(map.pickups.filter((p) => p.kind === 'health')).toHaveLength(6);
     expect(map.pickups.filter((p) => p.kind === 'armour')).toHaveLength(6);
+    expect(map.pickups.filter((p) => p.kind === 'power')).toHaveLength(1);
+    expect(map.pickups.map((p) => p.id)).toEqual(map.pickups.map((_, i) => i));
     const props = map.props.map(propBox);
     for (const p of map.pickups) {
       expect(solids.some((s) => overlaps(pickupBox(p), s))).toBe(false);
       expect(props.some((s) => overlaps(pickupBox(p), s))).toBe(false);
     }
+  });
+
+  it('puts the power battery on the road in the middle of the town', () => {
+    const power = map.pickups.find((p) => p.kind === 'power')!;
+    expect(power.y).toBeCloseTo(PICKUPS.half);
+    const b = (map.plan as CityPlan).bounds;
+    const dist = Math.hypot(power.x - (b.minX + b.maxX) / 2, power.z - (b.minZ + b.maxZ) / 2);
+    expect(dist).toBeLessThan(12);
   });
 
   it('puts every prop on the ground, a slab or another prop, overlapping nothing', () => {
