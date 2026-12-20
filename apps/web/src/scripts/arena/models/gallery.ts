@@ -7,7 +7,7 @@
 //                         (benches and bins are the street's own instances, from the props layer built
 //                         on the baked town's plan with dynamicProps, through its PropHandles)
 //   crates=40             with set=budget: every prop a crate (the worst case for this lane's own meshes)
-//   set=viewmodel         the first-person arms; weapon=1|2|3|4, hold=1; guides=1 outlines the
+//   set=viewmodel         the first-person arms; weapon=1|2|3|4, hold=1, double=1 (the shotgun's double blast); guides=1 outlines the
 //                         crosshair, the touch buttons' box (touch.css) and the HUD weapons panel
 //   at=<seconds>          run the animation to this time and hold it there (for screenshots)
 //   cam=close             with set=lineup: the swing and gauss-charge researchers up close
@@ -456,6 +456,7 @@ if (set === 'lineup') {
     if (t > 0.6 && t - last > 1.2) {
       last = t;
       if (weapon === 1) model.swing();
+      else if (weapon === 3) model.shotgunShot(params.get('double') === '1');
       else model.shot(true);
     }
     model.frame(dt, params.get('walk') === '0' ? 0 : 8, true);
