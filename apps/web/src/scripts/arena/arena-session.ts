@@ -554,6 +554,7 @@ export class ArenaSession {
   /** A predicted gauss shot of our own: the kick, and the beam traced from the eye through the world and props. */
   private gaussShot(charged: boolean, damage: number, yaw: number, pitch: number) {
     this.viewmodel.shot(charged);
+    this.gaussSound(charged ? 'charged' : 'fire');
     const s = this.predictor.current;
     if (!s) return;
     const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
@@ -708,6 +709,7 @@ export class ArenaSession {
     const charging = this.weapon === 2 && g !== null && g.phase !== 0;
     const share = charging ? Math.min(1, g.charge / GAUSS.chargeFull) : 0;
     this.viewmodel.charge(share);
+    this.gaussSpin(charging ? g.charge : null);
     const charge = charging ? share : 1;
     const key = `${this.weapon}:${charge.toFixed(2)}`;
     if (key === this.weaponHud) return;
@@ -719,6 +721,25 @@ export class ArenaSession {
   private hum() {
     if (this.weapon !== 2 || !this.alive) this.sfx?.hum('off');
     else this.sfx?.hum('idle');
+  }
+
+  /**
+   * Sound hook for the audio slice: a gauss one-shot, heard at `at` (none for our own gun).
+   * 'fire' is a primary shot, 'charged' a charged one, 'overcharge' the shock at 10 s.
+   * A stub until the gauss recipes exist; wire it to `this.sfx?.play(...)` then.
+   */
+  private gaussSound(kind: 'fire' | 'charged' | 'overcharge', at?: Vec3) {
+    void kind;
+    void at;
+  }
+
+  /**
+   * Sound hook for the audio slice: called every tick with our own gun's charge in inputs
+   * (null when not charging). The spin-up loop's pitch follows it: 1.10 at the start, 1.50 at
+   * GAUSS.chargeMin (15), then linear to 2.50 at GAUSS.chargeFull (45). A stub until the loop exists.
+   */
+  private gaussSpin(charge: number | null) {
+    void charge;
   }
 
   private propAt(id: number): { x: number; y: number; z: number } | undefined {
@@ -814,8 +835,10 @@ export class ArenaSession {
           if (e.player === me) break;
           this.avatars.swing(e.player);
           this.drawBeam({ x: e.x, y: e.y, z: e.z }, e.yaw, e.pitch, e.damage, e.charged, false);
+          this.gaussSound(e.charged ? 'charged' : 'fire', this.posOf(e.player));
           break;
         case 'overcharge':
+          this.gaussSound('overcharge', e.player === me ? undefined : this.posOf(e.player));
           break;
         case 'impact': {
           // Flesh is heard through the hit event (the victim's pain, the thrower's marker).
