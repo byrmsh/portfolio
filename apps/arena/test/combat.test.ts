@@ -8,6 +8,7 @@ import {
   MATCH,
   PICKUPS,
   roundState,
+  SHOTGUN,
   type ArenaMap,
   type GameEvent,
   type ScoreboardMsg,
@@ -115,6 +116,61 @@ describe('crowbar', () => {
     const es = await swing(a);
     expect(es).toContainEqual(expect.objectContaining({ kind: 'swing', result: 'miss' }));
     expect(player(a).attackReadyTick).toBe(h.arena.room.tick + CROWBAR.missCooldown);
+  });
+});
+
+describe('shotgun', () => {
+  /** One shotgun blast from A on a single input. */
+  async function blast(a: Bot, buttons: number): Promise<GameEvent[]> {
+    a.input({ buttons, weapon: 3, viewTick: h.arena.room.tick + 1 });
+    await h.step(1);
+    return events(a);
+  }
+
+  it('lands all 6 pellets point blank as one hit, with the shotgun event and its seed', async () => {
+    const { a, b } = await duel();
+    place(b, 0, -2);
+    const es = await blast(a, Buttons.Fire);
+    const shot = es.find((e) => e.kind === 'shotgun');
+    expect(shot).toMatchObject({ kind: 'shotgun', player: a.you, double: false });
+    expect(shot && 'seed' in shot && shot.seed).toBe(a.seq & 0xff);
+    const hits = es.filter((e) => e.kind === 'hit');
+    expect(hits).toEqual([
+      expect.objectContaining({ attacker: a.you, victim: b.you, weapon: 'shotgun', amount: 48 }),
+    ]);
+    expect(player(b).health).toBe(100 - 6 * SHOTGUN.pelletDamage);
+    // HL's knockback: pushed away from A, along -Z.
+    expect(player(b).state.vz).toBeLessThan(0);
+  });
+
+  it('fires the double on Alt, then waits out its cycle before the next shot', async () => {
+    const { a, b } = await duel();
+    place(b, 0, -2);
+    player(b).armour = 100;
+    const es = await blast(a, Buttons.Alt);
+    expect(es).toContainEqual(expect.objectContaining({ kind: 'shotgun', double: true }));
+    expect(player(b).health).toBeLessThan(100);
+    // The cycle counts consumed inputs, so A keeps sending idle ones.
+    a.hold({ weapon: 3 });
+    await h.step(SHOTGUN.doubleCycle - 5);
+    a.hold(null);
+    events(a);
+    expect(kinds(await blast(a, Buttons.Fire))).not.toContain('shotgun');
+    a.hold({ weapon: 3 });
+    await h.step(4);
+    a.hold(null);
+    events(a);
+    expect(kinds(await blast(a, Buttons.Fire))).toContain('shotgun');
+  });
+
+  it('kills with the shotgun as the kill weapon', async () => {
+    const { a, b } = await duel();
+    place(b, 0, -2);
+    player(b).health = 10;
+    const es = await blast(a, Buttons.Fire);
+    expect(es).toContainEqual(
+      expect.objectContaining({ kind: 'kill', killer: a.you, victim: b.you, weapon: 'shotgun' }),
+    );
   });
 });
 

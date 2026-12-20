@@ -4,12 +4,14 @@
 import {
   Buttons,
   GAUSS_IDLE,
+  SHOTGUN_IDLE,
   LIMITS,
   MATCH,
   seqNewer,
   VITALS,
   type Aabb,
   type GaussState,
+  type ShotgunState,
   type InputMsg,
   type PlayerState,
   type WeaponSlot,
@@ -82,6 +84,8 @@ export class Player {
   prevButtons = 0;
   /** The gauss gun's charge state (timed in consumed inputs). */
   gauss: GaussState = GAUSS_IDLE;
+  /** The shotgun's pump cycle (timed in consumed inputs). */
+  shotgun: ShotgunState = SHOTGUN_IDLE;
   /** Velocity changed from outside this player's inputs since the last snapshot. */
   pushed = false;
   /** Index of the prop under the feet after the last move, or -1. */

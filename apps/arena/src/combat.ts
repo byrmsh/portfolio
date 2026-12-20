@@ -1,5 +1,5 @@
-// Combat on the server (plan section 2.3, steps 2, 4 and 5): the crowbar and the
-// gauss gun with lag compensation, damage and armour, falls, deaths and frags, respawns,
+// Combat on the server (plan section 2.3, steps 2, 4 and 5): the crowbar, the
+// gauss gun and the shotgun with lag compensation, damage and armour, falls, deaths and frags, respawns,
 // spawn protection and pickups.
 
 import {
@@ -20,6 +20,9 @@ import {
   PROPS,
   playerBox,
   pushPlayer,
+  SHOTGUN,
+  shotgunInput,
+  traceShotgun,
   traceGauss,
   victimPush,
   viewDir,
@@ -27,6 +30,7 @@ import {
   type DamageKind,
   type InputMsg,
   type KillWeapon,
+  type ShotgunFire,
   type Target,
   type Vec3,
 } from '@portfolio/arena-core';
@@ -62,7 +66,7 @@ export function rewindTick(room: Room, viewTick: number): number {
   return Math.min(room.tick, Math.max(room.tick - LIMITS.lagCompTicks, viewTick));
 }
 
-/** Tick step 2, attacks: the gauss gun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
+/** Tick step 2, attacks: the gauss gun's and the shotgun's timers every input, then a crowbar swing when Fire is held and the cooldown has run out. */
 export function attack(room: Room, p: Player, input: InputMsg, neutral = false): void {
   if (!p.alive) return;
   // The gun's timers count inputs; a holstered gun still runs down its lockout.
@@ -73,7 +77,10 @@ export function attack(room: Room, p: Player, input: InputMsg, neutral = false):
     damage(room, p, GAUSS.overchargeDamage, 'shock', null);
   }
   if (step.fire) gaussFire(room, p, input, step.fire.damage, step.fire.charged);
-  if (p.weapon === 2) return;
+  const pump = shotgunInput(p.shotgun, input.buttons, input.weapon, neutral);
+  p.shotgun = pump.next;
+  if (pump.fire) shotgunFire(room, p, input, pump.fire);
+  if (p.weapon !== 1) return;
   // Firing gives up spawn protection.
   if (input.buttons & Buttons.Fire) p.protectUntil = 0;
   if (!(input.buttons & Buttons.Fire) || room.tick < p.attackReadyTick) return;
@@ -171,6 +178,55 @@ function gaussFire(room: Room, p: Player, input: InputMsg, amount: number, charg
   }
 }
 
+/** One shotgun blast: every pellet through rewound players, props and the world; each victim takes its pellets' sum as one hit with HL's knockback from the eye, and each struck prop one push. */
+function shotgunFire(room: Room, p: Player, input: InputMsg, fire: ShotgunFire): void {
+  p.protectUntil = 0;
+  const s = p.state;
+  const eye = { x: s.x, y: s.y + eyeHeight(s), z: s.z };
+  const props: Target[] = room.props.map((q, i) => ({ id: q.id, box: room.propBoxes[i] }));
+  const seed = input.seq & 0xff;
+  const t = traceShotgun({
+    eye,
+    yaw: p.yaw,
+    pitch: p.pitch,
+    fire,
+    seed,
+    players: rewound(room, rewindTick(room, input.viewTick), p),
+    props,
+    world: room.world,
+  });
+  room.raise({
+    kind: 'shotgun',
+    tick: room.tick,
+    player: p.id,
+    double: fire === 'double',
+    seed,
+    x: eye.x,
+    y: eye.y,
+    z: eye.z,
+    yaw: p.yaw,
+    pitch: p.pitch,
+  });
+  for (const h of t.hits) {
+    const victim = room.players[h.id];
+    if (victim) hurt(room, victim, h.damage, 'shotgun', p, eye);
+  }
+  for (const h of t.propHits) {
+    const i = room.props.findIndex((q) => q.id === h.id);
+    const prop = room.props[i];
+    if (!prop) continue;
+    const k = (h.damage * SHOTGUN.propPush * PROPS.bin.mass) / PROPS[prop.kind].mass;
+    const v = room.physics.velocity(i);
+    room.physics.setVelocity(i, {
+      x: v.x + h.dir.x * k,
+      y: v.y + h.dir.y * k,
+      z: v.z + h.dir.z * k,
+    });
+    prop.thrower = p.id;
+    prop.thrownTick = room.tick;
+  }
+}
+
 function boxCentre(b: Aabb): Vec3 {
   return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, z: (b.minZ + b.maxZ) / 2 };
 }
@@ -210,6 +266,7 @@ const WEAPON_OF: Record<DamageKind, KillWeapon> = {
   world: 'world',
   gauss: 'gauss',
   shock: 'world',
+  shotgun: 'shotgun',
 };
 
 /** Applies damage unless the victim is protected; kills at 0 health. Returns the damage that reached health, before the clamp at 0. */

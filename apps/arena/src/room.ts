@@ -5,6 +5,7 @@ import {
   boxFree,
   buildCollisionWorld,
   GAUSS_IDLE,
+  SHOTGUN_IDLE,
   encodeServer,
   encodeSnapshotShared,
   MATCH,
@@ -228,6 +229,7 @@ export class Room {
     p.protectUntil = this.tick + MATCH.spawnProtect;
     p.attackReadyTick = 0;
     p.gauss = GAUSS_IDLE;
+    p.shotgun = SHOTGUN_IDLE;
     p.lastHitBy = null;
     this.raise({ kind: 'spawn', tick: this.tick, player: p.id, yaw: s.yaw });
   }
