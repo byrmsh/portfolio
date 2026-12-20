@@ -12,8 +12,18 @@ export function safeReturn(ret: string | null, publicOrigin: string): string {
   } catch {
     return '/';
   }
-  if (u.origin !== new URL(publicOrigin).origin) return '/';
-  return u.pathname + u.search;
+  const origin = new URL(publicOrigin).origin;
+  if (u.origin !== origin) return '/';
+  const out = u.pathname + u.search;
+  // Dot segments can collapse into a scheme-relative path (`/.//evil.example` becomes
+  // `//evil.example`), which a browser reads as another host.
+  if (!out.startsWith('/') || out.startsWith('//') || out.startsWith('/\\')) return '/';
+  try {
+    if (new URL(out, origin).origin !== origin) return '/';
+  } catch {
+    return '/';
+  }
+  return out;
 }
 
 /** True when the request's Origin header is exactly `publicOrigin`; a missing Origin fails. */

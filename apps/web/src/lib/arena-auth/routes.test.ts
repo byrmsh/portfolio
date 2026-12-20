@@ -397,6 +397,9 @@ describe('safeReturn', () => {
     '/\n/evil.example',
     'https://evil.example/',
     'javascript:alert(1)',
+    '/.//evil.example/x',
+    '/a/..//evil.example',
+    '/./\\evil.example',
   ])('keeps %j on bayram.sh', (ret) => {
     const out = safeReturn(ret, ORIGIN);
     expect(out.startsWith('/')).toBe(true);
