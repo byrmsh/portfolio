@@ -37,6 +37,14 @@ spec:
         - name: dragonfly
           image: '{{ .Values.db.image.repository }}:{{ .Values.db.image.tag }}'
           imagePullPolicy: {{ .Values.db.image.pullPolicy }}
+          # Dragonfly reads every flag from a DFLY_<flag> variable and aborts on unknown ones.
+          env:
+            - name: DFLY_maxmemory
+              value: {{ .Values.db.maxMemory | quote }}
+            - name: DFLY_cache_mode
+              value: 'false'
+            - name: DFLY_proactor_threads
+              value: {{ .Values.db.proactorThreads | quote }}
           ports:
             - name: redis
               containerPort: 6379

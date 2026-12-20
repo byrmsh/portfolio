@@ -26,6 +26,12 @@ db:
     limits:
       memory: 512Mi
       cpu: 500m
+  # Dragonfly's data cap (DFLY_maxmemory), kept under limits.memory so its own overhead
+  # fits. cache_mode stays off, so a write past the cap fails with an OOM error instead of
+  # evicting keys (sessions, bans, stats). Dragonfly refuses to start with less than
+  # 256MiB per proactor thread, so the thread count is pinned with it.
+  maxMemory: 384mb
+  proactorThreads: 1
 
 api:
   replicas: 1
