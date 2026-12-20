@@ -47,6 +47,24 @@ describe('Avatars ragdolls', () => {
     disposer.dispose();
   });
 
+  it('hides the local player while alive and draws their ragdoll once dead', () => {
+    const disposer = new Disposer();
+    const avatars = new Avatars(new Scene(), disposer, 4);
+    const logins = new Map([[7, { hair: 0 }]]);
+    const heads = new Map();
+    avatars.sync([view(true)], logins, 1000, 7);
+    expect(pelvis(avatars).count).toBe(0);
+    avatars.heads(heads);
+    expect(heads.has(7)).toBe(false);
+    avatars.die(7, shove);
+    avatars.sync([view(false)], logins, 1016, 7);
+    expect(pelvis(avatars).count).toBe(1);
+    expect(avatars.bodyCentre(7, { x: 0, y: 0, z: 0 })).not.toBeNull();
+    avatars.heads(heads);
+    expect(heads.has(7)).toBe(false);
+    disposer.dispose();
+  });
+
   it('starts a body when the view goes dead without a kill event', () => {
     const disposer = new Disposer();
     const avatars = new Avatars(new Scene(), disposer, 4);

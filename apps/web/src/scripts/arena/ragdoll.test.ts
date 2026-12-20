@@ -26,15 +26,7 @@ const dist = (r: Ragdoll, a: number, b: number) =>
     r.pos[a * 3 + 2] - r.pos[b * 3 + 2],
   );
 
-const centre = (r: Ragdoll) => {
-  const c = { x: 0, y: 0, z: 0 };
-  for (let i = 0; i < PARTICLES; i++) {
-    c.x += r.pos[i * 3] / PARTICLES;
-    c.y += r.pos[i * 3 + 1] / PARTICLES;
-    c.z += r.pos[i * 3 + 2] / PARTICLES;
-  }
-  return c;
-};
+const centre = (r: Ragdoll) => r.centre({ x: 0, y: 0, z: 0 });
 
 const run = (bodies: Ragdolls, seconds: number, dt = 1 / 60) => {
   for (let t = 0; t < seconds; t += dt) bodies.advance(dt);

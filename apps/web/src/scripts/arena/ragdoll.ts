@@ -356,6 +356,20 @@ export class Ragdoll {
     if (this.acc >= RAGDOLL.step) this.acc = 0;
   }
 
+  /** The mean of the particles: roughly the belly. */
+  centre(out: Vec3): Vec3 {
+    out.x = out.y = out.z = 0;
+    for (let i = 0; i < PARTICLES * 3; i += 3) {
+      out.x += this.pos[i];
+      out.y += this.pos[i + 1];
+      out.z += this.pos[i + 2];
+    }
+    out.x /= PARTICLES;
+    out.y /= PARTICLES;
+    out.z /= PARTICLES;
+    return out;
+  }
+
   /** The bounding box of every particle, grown by `margin`. */
   bounds(margin: number, out: Aabb): Aabb {
     out.minX = out.minY = out.minZ = Infinity;

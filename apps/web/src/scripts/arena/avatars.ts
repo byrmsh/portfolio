@@ -242,6 +242,8 @@ export class Avatars {
   readonly ragdolls: Ragdolls;
   /** Hair colour index of each corpse (a body whose player respawned or left), by corpse key. */
   private readonly corpseHair = new Map<number, number>();
+  /** The player tracked but not drawn while alive (the local player); -1 for none. */
+  private hidden = -1;
   private readonly pose = restPose();
   /** The view drawn this frame: the sample with the smoothed body yaw. */
   private readonly drawn = {} as PlayerView;
@@ -299,12 +301,17 @@ export class Avatars {
     this.cores = make(gaussCore(), glow, max);
   }
 
-  /** Draws `views` as they are at `nowMs`; `logins` gives each player's hair colour index. */
+  /**
+   * Draws `views` as they are at `nowMs`; `logins` gives each player's hair colour index.
+   * The `hidden` player (the local one) is tracked but only drawn once dead, as a ragdoll.
+   */
   sync(
     views: readonly PlayerView[],
     logins: ReadonlyMap<number, { hair: number }>,
     nowMs: number,
+    hidden = -1,
   ): void {
+    this.hidden = hidden;
     const dt = this.now ? clamp((nowMs - this.now) / 1000, 0, 0.1) : 0;
     this.now = nowMs;
     const counts = new Array<number>(PART_COUNT).fill(0);
@@ -337,6 +344,11 @@ export class Avatars {
         s.push = null;
         if (!body) continue;
         poseRagdoll(body, this.posed, Ragdolls.sink(body));
+      }
+      if (deadT === null && v.id === hidden) {
+        // Not drawn, but the head frame is where the glasses start on a death.
+        s.headM.copy(this.posed.head);
+        continue;
       }
       drawn++;
 
@@ -483,11 +495,17 @@ export class Avatars {
     this.ragdolls.beam(from, to, speed);
   }
 
+  /** The centre of player `id`'s ragdoll while they lie dead, or null. */
+  bodyCentre(id: number, out: Vec3): Vec3 | null {
+    const r = this.ragdolls.get(id);
+    return r ? r.centre(out) : null;
+  }
+
   /** The head centre of every drawn player, for name tags. */
   heads(out: Map<number, Vec3>): void {
     for (const id of out.keys()) if (!this.states.has(id)) out.delete(id);
     for (const [id, s] of this.states) {
-      if (s.deadAt) {
+      if (s.deadAt || id === this.hidden) {
         out.delete(id);
         continue;
       }

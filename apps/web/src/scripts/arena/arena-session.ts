@@ -39,6 +39,7 @@ import {
   type BombView,
   type DeployState,
   type CollisionWorld,
+  type PlayerState,
   type PlayerView,
   type PropView,
   type KillWeapon,
@@ -50,7 +51,7 @@ import {
   type WeaponSlot,
 } from '@portfolio/arena-core';
 import townJson from '@portfolio/arena-core/map/town.json';
-import { Scene, Vector3 } from 'three';
+import { Matrix4, Quaternion, Scene, Vector3 } from 'three';
 import { Disposer } from '../explorer/scene/disposer';
 import { mountArenaStyles } from './styles';
 import { detectQuality } from '../explorer/scene/quality';
@@ -72,6 +73,7 @@ import { SnapshotBuffer } from './interp';
 import { Sfx, type SfxName } from './audio';
 import { Avatars } from './avatars';
 import { Beams } from './beams';
+import { deathCamera } from './death-cam';
 import { BombsView } from './bombs-view';
 import { Explosions } from './explosions';
 import { Effects } from './effects';
@@ -160,6 +162,14 @@ export class ArenaSession {
     props: [] as PropView[],
     bombs: [] as BombView[],
   };
+  /** The sampled players plus ourselves, whose body Avatars draws once we die. */
+  private readonly drawViews: PlayerView[] = [];
+  private readonly selfView = {} as PlayerView;
+  private readonly bodyAt: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly camM = new Matrix4();
+  private readonly camQ = new Quaternion();
+  private readonly camUp = new Vector3(0, 1, 0);
+  private readonly camAt = new Vector3();
   private bombsView!: BombsView;
   private explosions!: Explosions;
   /** The bomb kind slot 4 throws; pressing 4 again cycles it. */
@@ -887,7 +897,6 @@ export class ArenaSession {
       this.reconcile(now);
       this.lastRenderTick = this.net.renderTick(now);
       this.buffer.sample(this.lastRenderTick, this.sampled);
-      this.avatars.sync(this.sampled.players, this.roster, now);
       this.pickupsView.sync(this.latest.pickups, now / 1000);
     }
     const state = this.predictor.current
@@ -903,12 +912,15 @@ export class ArenaSession {
           crouchTicks: 0,
           jumpHeld: false,
         };
+    if (this.latest && this.net)
+      this.avatars.sync(this.withSelf(state), this.roster, now, this.you);
     this.punchDeg = Math.max(0, this.punchDeg - (10 + this.punchDeg * 0.5) * dt);
     this.ctrl.frame(dt, state, {
       punch: (this.punchDeg * Math.PI) / 180,
       kick: 0,
       deadT: this.alive ? null : (now - this.diedAt) / 1000,
     });
+    if (!this.alive) this.watchOwnBody(now);
     if (this.latest && this.net) this.propsView.sync(this.sampled.props, null);
     const playing = this.ui === 'playing' && this.alive;
     this.telemetry?.frame(
@@ -938,6 +950,48 @@ export class ArenaSession {
     }
     this.tags();
     return true;
+  }
+
+  /** The sampled players and ourselves at the predicted state, for Avatars (which hides us while alive). */
+  private withSelf(state: PlayerState): PlayerView[] {
+    const v = this.selfView;
+    v.id = this.you;
+    v.x = state.x;
+    v.y = state.y;
+    v.z = state.z;
+    v.yaw = this.ctrl.view.yaw;
+    v.pitch = this.ctrl.view.pitch;
+    v.duck = state.ducked ? 1 : Math.min(1, state.duckTicks / MOVE.duckTicks);
+    v.alive = this.alive;
+    v.protected = false;
+    v.onGround = state.onGround;
+    v.weapon = this.weapon;
+    v.charging = false;
+    const out = this.drawViews;
+    out.length = 0;
+    for (const p of this.sampled.players) if (p.id !== this.you) out.push(p);
+    if (this.you >= 0) out.push(v);
+    return out;
+  }
+
+  /** Dead: the camera leaves the eye and watches our own ragdoll (death-cam.ts). */
+  private watchOwnBody(now: number) {
+    const body = this.avatars.bodyCentre(this.you, this.bodyAt);
+    if (!body) return;
+    const cam = this.stage.camera;
+    const c = deathCamera(
+      cam.position,
+      body,
+      this.ctrl.view.yaw,
+      this.ctrl.view.pitch,
+      (now - this.diedAt) / 1000,
+      this.world,
+    );
+    cam.position.set(c.pos.x, c.pos.y, c.pos.z);
+    // A camera looks down its -Z axis, which Matrix4.lookAt(eye, target) gives.
+    this.camM.lookAt(cam.position, this.camAt.set(c.look.x, c.look.y, c.look.z), this.camUp);
+    this.camQ.setFromRotationMatrix(this.camM);
+    cam.quaternion.slerp(this.camQ, c.k);
   }
 
   private reconcile(now: number) {
@@ -1082,6 +1136,9 @@ export class ArenaSession {
           if (e.victim === me) {
             this.death = { by: killer, weapon: e.weapon };
             sfx?.play('flatline');
+            // Our own body falls as a ragdoll too, which the death camera watches.
+            const at = m.self.state;
+            this.avatars.die(me, deathPush(m.events, me, { x: at.x, y: at.y, z: at.z }));
           } else {
             const at = this.posOf(e.victim);
             this.avatars.die(e.victim, at ? deathPush(m.events, e.victim, at) : undefined);
