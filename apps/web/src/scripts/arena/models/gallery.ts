@@ -2,7 +2,7 @@
 // src/pages/arena-models.astro in `astro dev`; never imported by the site).
 // Query parameters:
 //   theme=day|dusk        scene theme (default day; dusk also sets the page's dark theme)
-//   set=lineup            the researcher in every pose, both weapons, the bombs, crate, pickups, decal, sparks (default)
+//   set=lineup            the researcher in every pose, both weapons, the bombs and a blast, crate, pickups, decal, sparks (default)
 //   set=budget            16 players, 40 props (24 street benches and bins and 16 crates), 12 pickups
 //                         (benches and bins are the street's own instances, from the props layer built
 //                         on the baked town's plan with dynamicProps, through its PropHandles)
@@ -44,6 +44,7 @@ import { asphaltTexture, lawnTexture } from '../../explorer/scene/textures';
 import { readPalette, readThemes } from '../../explorer/scene/theme';
 import { Avatars } from '../avatars';
 import { Effects } from '../effects';
+import { Explosions } from '../explosions';
 import { PickupsView } from '../pickups-view';
 import { PropsView } from '../props-view';
 import { Viewmodel, viewmodelCamera } from '../viewmodel';
@@ -266,6 +267,11 @@ if (set === 'lineup') {
   arena.add(...bombs);
   disposer.add(() => arena.remove(...bombs));
   label('grenade, smoke, flash', 6.0, 1.95, 0.2);
+  // A frag blast then a flash pop, one every 2.5 s.
+  const explosions = new Explosions(arena, disposer);
+  let lastBlast = -10;
+  let blasts = 0;
+  label('blast', 7.4, 2.9, -2);
 
   let lastSwing = -10;
   let deathCycle = -1;
@@ -310,6 +316,11 @@ if (set === 'lineup') {
     crowbar.rotation.set(Math.PI / 2 - 0.3, t * 0.6, 0);
     grabber.rotation.set(0, -0.8 + t * 0.6, 0);
     bombs.forEach((b, i) => b.rotation.set(0.25, t * 0.6 + i, 0));
+    if (t - lastBlast > 2.5) {
+      lastBlast = t;
+      explosions.blast({ x: 7.4, y: 0.1, z: -2 }, blasts++ % 2 ? 'flash' : 'frag');
+    }
+    explosions.frame(dt);
   });
   if (params.get('cam') === 'close') {
     // The swing and gauss-charge researchers from 3.5 m, at eye height.
