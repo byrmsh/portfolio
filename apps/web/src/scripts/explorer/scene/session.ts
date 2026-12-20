@@ -85,6 +85,8 @@ interface StreetState {
   explorerPage?: string;
   explorerNode?: number;
   explorerYaw?: number;
+  /** How many entries the street has pushed up to and including this one. */
+  explorerDepth?: number;
 }
 
 let current: Session | null = null;
@@ -343,7 +345,9 @@ class Session {
     // Remember where the visitor stands, for coming back here with the back button.
     history.replaceState(this.streetState(this.town.path), '');
     const ok = await this.showPage(link.href, link.label);
-    if (ok) history.pushState(this.streetState(link.href), '', link.href);
+    if (!ok) return;
+    const depth = (history.state as Partial<StreetState> | null)?.explorerDepth ?? 1;
+    history.pushState({ ...this.streetState(link.href), explorerDepth: depth + 1 }, '', link.href);
   }
 
   private streetState(page: string): StreetState {
@@ -447,7 +451,9 @@ class Session {
   /**
    * Leaves the street on a page other than the one it was opened on: that
    * page is loaded for real (its own scripts run), scrolled to the block
-   * last looked at; bootstrap.ts applies the scroll after the load.
+   * last looked at; bootstrap.ts applies the scroll after the load. History
+   * first goes back over the street's entries, so the landed page sits
+   * straight after the one the street was opened on and back returns there.
    */
   private land() {
     const path = this.town.path;
@@ -456,10 +462,23 @@ class Session {
     } catch {
       // Storage off: the page opens at its top.
     }
-    const { explorer: _street, ...rest } = (history.state ?? {}) as Record<string, unknown>;
-    history.replaceState(Object.keys(rest).length ? rest : null, '', path);
     this.ownsHistory = false;
-    location.reload();
+    const depth = (history.state as Partial<StreetState> | null)?.explorerDepth ?? 0;
+    if (depth < 1) {
+      const { explorer: _street, ...rest } = (history.state ?? {}) as Record<string, unknown>;
+      history.replaceState(Object.keys(rest).length ? rest : null, '', path);
+      location.reload();
+      return;
+    }
+    let gone = false;
+    const go = () => {
+      if (gone) return;
+      gone = true;
+      location.assign(path);
+    };
+    window.addEventListener('popstate', go, { once: true });
+    window.setTimeout(go, 800);
+    history.go(-depth);
   }
 
   /** Label of the building the camera is looking at. */
@@ -470,7 +489,7 @@ class Session {
   /** Covers the page: history entry, scroll lock, gravity pause, an inert page behind the dialog. */
   private takeOverPage() {
     history.scrollRestoration = 'manual';
-    history.pushState({ ...(history.state ?? {}), explorer: 1 }, '');
+    history.pushState({ ...(history.state ?? {}), explorer: 1, explorerDepth: 1 }, '');
     this.ownsHistory = true;
     document.documentElement.classList.add('explorer-active');
     pauseGravity();
