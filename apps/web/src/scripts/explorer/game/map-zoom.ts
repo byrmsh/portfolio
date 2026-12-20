@@ -27,6 +27,8 @@ const DRAG_TOUCH = 9;
 const STEP = 1.8;
 const PAN_STEP = 60;
 const ANIMATE_MS = 200;
+/** A wheel event counts as part of a burst (the map moving) for this long (ms). */
+const WHEEL_MS = 150;
 
 export interface MapZoomLabels {
   zoomIn: string;
@@ -45,6 +47,7 @@ export class MapZoom {
   private dragging = false;
   private swallowClick = false;
   private raf = 0;
+  private wheelAt = -Infinity;
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(
@@ -120,6 +123,11 @@ export class MapZoom {
     return [c.left - m.left - 4, c.top - m.top - 4, c.right - m.left + 4, c.bottom - m.top + 4];
   }
 
+  /** Whether a gesture, a wheel burst or an animated step is moving the map. */
+  get moving(): boolean {
+    return this.dragging || this.raf !== 0 || performance.now() - this.wheelAt < WHEEL_MS;
+  }
+
   get zoomed(): boolean {
     return this.zoom.z > MIN_ZOOM + 1e-3;
   }
@@ -174,8 +182,8 @@ export class MapZoom {
     const t0 = performance.now();
     const frame = (now: number) => {
       const t = Math.min(1, (now - t0) / ANIMATE_MS);
-      this.set(mixZoom(from, target, 1 - (1 - t) ** 3));
       this.raf = t < 1 ? requestAnimationFrame(frame) : 0;
+      this.set(mixZoom(from, target, 1 - (1 - t) ** 3));
     };
     this.raf = requestAnimationFrame(frame);
   }
@@ -204,6 +212,7 @@ export class MapZoom {
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.map.root.clientHeight : 1;
     // A trackpad pinch arrives as a wheel with ctrlKey and small deltas.
     const factor = Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.002));
+    this.wheelAt = performance.now();
     const [w, h, content] = this.box();
     const p = this.local(e);
     cancelAnimationFrame(this.raf);

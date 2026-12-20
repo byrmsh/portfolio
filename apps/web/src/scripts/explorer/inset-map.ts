@@ -56,6 +56,8 @@ export class InsetMap {
   private readonly view: InsetMapView = { expanded: false, hover: null };
   private raf = 0;
   private readonly resizes: ResizeObserver;
+  private sizing = 0;
+  private toggledAt = -Infinity;
 
   constructor(
     parent: HTMLElement,
@@ -168,9 +170,28 @@ export class InsetMap {
       },
       { signal, capture: true },
     );
+    // The grow and shrink transitions: the map is resizing while one runs.
+    const size = (e: TransitionEvent) => e.target === root && /width|height/.test(e.propertyName);
+    root.addEventListener('transitionrun', (e) => size(e) && this.sizing++, { signal });
+    for (const type of ['transitionend', 'transitioncancel'] as const)
+      root.addEventListener(
+        type,
+        (e) => {
+          if (!size(e)) return;
+          this.sizing = Math.max(0, this.sizing - 1);
+          this.redraw();
+        },
+        { signal },
+      );
     this.resizes = new ResizeObserver(() => this.redraw());
     this.resizes.observe(root);
     signal.addEventListener('abort', () => cancelAnimationFrame(this.raf));
+  }
+
+  /** Whether the map is growing or shrinking. */
+  get resizing(): boolean {
+    // Also just after a toggle: the transition's first event comes a frame late.
+    return this.sizing > 0 || performance.now() - this.toggledAt < 100;
   }
 
   get expanded(): boolean {
@@ -180,6 +201,9 @@ export class InsetMap {
   setExpanded(on: boolean) {
     if (this.view.expanded === on) return;
     this.view.expanded = on;
+    // Only when it animates (reduced motion turns the transition off).
+    if (parseFloat(getComputedStyle(this.root).transitionDuration) > 0)
+      this.toggledAt = performance.now();
     this.root.classList.toggle('is-expanded', on);
     this.root.setAttribute('aria-expanded', String(on));
     this.o.onToggle?.(on);

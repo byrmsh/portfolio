@@ -1,27 +1,36 @@
-// The guess game's world map (plan 3.3): world-atlas countries-50m (a
-// self-hosted, hashed asset fetched when the game loads), projected once
-// with Equal Earth into a base frame of BASE_W x BASE_H px, each country
-// cached as a Path2D there, then drawn into any canvas through a view
-// transform (screen = base * k + offset). Small countries get a dot at their
-// centre that is drawn and hit-tested larger, so they can always be picked.
+// The guess game's world map (plan 3.3): the world atlas, projected once
+// with Equal Earth into a base frame of BASE_W x BASE_H px (atlas.ts, in a
+// worker), each country kept as Path2D objects there at a few levels of
+// detail, then drawn into any canvas through a view transform (screen =
+// base * k + offset). Small countries get a dot at their centre that is
+// drawn and hit-tested larger, so they can always be picked.
 
-import { geoCentroid, geoEqualEarth, geoGraticule10, geoPath, type ExtendedFeature } from 'd3';
-import { feature, mesh } from 'topojson-client';
 import atlasUrl from 'world-atlas/countries-50m.json?url';
-import { codeOfFeature } from '../../../lib/geo/countries';
+import { BASE_H, BASE_W, projectAtlas, type Atlas, type Rings } from './atlas';
 
-export const BASE_W = 1000;
-export const BASE_H = 520;
+export { BASE_H, BASE_W };
+
 /** Countries smaller than this on screen (px^2) get a dot. */
 const DOT_AREA = 24;
 const DOT_R = 3;
 const DOT_HIT_R = 9;
-const LAND_TONES = 4;
+/**
+ * A view at scale k draws the coarsest level of detail (atlas.ts LEVEL_EPS)
+ * whose dropped detail stays under a screen pixel or so: above LEVEL_K[i]
+ * it uses level i. Fewer points are much cheaper to fill, stroke and hit-test.
+ */
+const LEVEL_K = [1.6, 0.55, 0];
+
+/** A shape at each level of detail, finest first. */
+export type Detail = Path2D[];
+
+/** The level of detail a view at scale `k` draws with (an index into Detail). */
+export const levelAt = (k: number) => LEVEL_K.findIndex((min) => k > min);
 
 export interface Country {
   code: string;
-  /** All of the country's shapes, in base px. */
-  path: Path2D;
+  /** All of the country's shapes, in base px, at each level of detail. */
+  paths: Detail;
   /** Bounds in base px: [x0, y0, x1, y1]. */
   box: [number, number, number, number];
   /** Centre in base px (of its largest piece of land). */
@@ -40,9 +49,9 @@ export interface World {
   countries: Country[];
   byCode: Map<string, Country>;
   /** Shared borders and coasts, drawn once over the fills. */
-  borders: Path2D;
+  borders: Detail;
   /** Coastlines alone, for the light shallows drawn around the land. */
-  coasts: Path2D;
+  coasts: Detail;
   /** Meridians and parallels every 10 degrees. */
   graticule: Path2D;
   sphere: Path2D;
@@ -57,14 +66,16 @@ export interface View {
 
 let loading: Promise<World> | null = null;
 
-/** The world, fetched and projected once per page. */
+/** The world, fetched and projected once per page (in a worker where there is one). */
 export function loadWorld(): Promise<World> {
-  loading ??= fetch(atlasUrl)
-    .then((r) => {
-      if (!r.ok) throw new Error(`atlas ${r.status}`);
-      return r.json() as Promise<Topology>;
+  loading ??= projected()
+    .then((atlas) => {
+      const t = performance.now();
+      const world = toWorld(atlas);
+      // For the performance panel: the paths built on the main thread.
+      performance.measure('explorer:atlas-paths', { start: t });
+      return world;
     })
-    .then(build)
     .catch((error: unknown) => {
       loading = null;
       throw error;
@@ -72,89 +83,62 @@ export function loadWorld(): Promise<World> {
   return loading;
 }
 
-type Topology = Parameters<typeof feature>[0];
-type CountryFeature = ExtendedFeature<GeoJSON.Geometry, { name: string }>;
-
-function build(topo: Topology): World {
-  const object = topo.objects.countries as Parameters<typeof mesh>[1];
-  const fc = (feature as (t: Topology, o: unknown) => unknown)(topo, object) as {
-    features: CountryFeature[];
-  };
-  const sphere = { type: 'Sphere' } as const;
-  const projection = geoEqualEarth().fitSize([BASE_W, BASE_H], sphere);
-  const path = geoPath(projection);
-  const groups = new Map<string, CountryFeature[]>();
-  for (const f of fc.features) {
-    const code = codeOfFeature(f.id as string | undefined, f.properties?.name);
-    if (!code) continue;
-    const list = groups.get(code) ?? [];
-    list.push(f);
-    groups.set(code, list);
+async function projected(): Promise<Atlas> {
+  const t0 = performance.now();
+  const url = new URL(atlasUrl, location.href).href;
+  let worker: Worker | null = null;
+  try {
+    worker = new Worker(new URL('./atlas-worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    worker = null;
   }
-  const countries: Country[] = [];
-  for (const [code, features] of groups) {
-    const shape = new Path2D();
-    let box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-    let area = 0;
-    let main: GeoJSON.Geometry | null = null;
-    let mainArea = -1;
-    for (const f of features) {
-      const d = path(f);
-      if (!d) continue;
-      shape.addPath(new Path2D(d));
-      const [[x0, y0], [x1, y1]] = path.bounds(f);
-      box = [
-        Math.min(box[0], x0),
-        Math.min(box[1], y0),
-        Math.max(box[2], x1),
-        Math.max(box[3], y1),
-      ];
-      area += path.area(f);
-      // The largest single polygon: France's mainland, not France with
-      // French Guiana, whose joint centre falls in the Atlantic.
-      const g = f.geometry;
-      const pieces: GeoJSON.Geometry[] =
-        g?.type === 'MultiPolygon'
-          ? g.coordinates.map((coordinates) => ({ type: 'Polygon', coordinates }))
-          : g
-            ? [g]
-            : [];
-      for (const piece of pieces) {
-        const a = path.area(piece);
-        if (a > mainArea) [main, mainArea] = [piece, a];
-      }
+  if (worker) {
+    const w = worker;
+    const atlas = await new Promise<Atlas | null>((resolve) => {
+      w.onmessage = (e: MessageEvent<{ atlas?: Atlas; error?: string }>) =>
+        resolve(e.data.atlas ?? null);
+      // No worker after all (blocked, or no module workers): the page does it.
+      w.onerror = () => resolve(null);
+      w.postMessage({ url });
+    }).finally(() => w.terminate());
+    if (atlas) {
+      performance.measure('explorer:atlas-worker', { start: t0 });
+      return atlas;
     }
-    if (!Number.isFinite(box[0]) || !main) continue;
-    // A country spanning the antimeridian (Russia, Fiji) centres on its main body.
-    const [cx, cy] = projection(geoCentroid(main)) ?? [
-      (box[0] + box[2]) / 2,
-      (box[1] + box[3]) / 2,
-    ];
-    const [[b0, b1], [b2, b3]] = path.bounds(main);
-    const tone = [...code].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % LAND_TONES;
-    countries.push({
-      code,
-      path: shape,
-      box,
-      cx,
-      cy,
-      body: [b0, b1, b2, b3],
-      bodyArea: mainArea,
-      area,
-      tone,
-    });
   }
-  // Large countries first, so small ones and their dots draw on top.
-  countries.sort((a, b) => b.area - a.area);
-  const borders = new Path2D(path(mesh(topo, object)) ?? '');
-  const coasts = new Path2D(path(mesh(topo, object, (a, b) => a === b)) ?? '');
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`atlas ${response.status}`);
+  const atlas = projectAtlas(await response.json());
+  performance.measure('explorer:atlas-main', { start: t0 });
+  return atlas;
+}
+
+/** Rings (see atlas.ts) as a Path2D. */
+function pathOf(r: Rings): Path2D {
+  const p = new Path2D();
+  const { xy, starts, closed } = r;
+  for (let i = 0; i < starts.length; i++) {
+    const end = i + 1 < starts.length ? starts[i + 1] : xy.length / 2;
+    let j = starts[i];
+    p.moveTo(xy[2 * j], xy[2 * j + 1]);
+    for (j++; j < end; j++) p.lineTo(xy[2 * j], xy[2 * j + 1]);
+    if (closed[i]) p.closePath();
+  }
+  return p;
+}
+
+function toWorld(atlas: Atlas): World {
+  const countries: Country[] = atlas.countries.map(({ levels, ...c }) => ({
+    ...c,
+    paths: levels.map(pathOf),
+  }));
   return {
     countries,
     byCode: new Map(countries.map((c) => [c.code, c])),
-    borders,
-    coasts,
-    graticule: new Path2D(path(geoGraticule10()) ?? ''),
-    sphere: new Path2D(path(sphere) ?? ''),
+    borders: atlas.borders.map(pathOf),
+    coasts: atlas.coasts.map(pathOf),
+    graticule: pathOf(atlas.graticule[0]),
+    sphere: pathOf(atlas.sphere[0]),
   };
 }
 
@@ -219,7 +203,8 @@ let probe: CanvasRenderingContext2D | null = null;
 
 /** A CSS colour as [r, g, b] (via a canvas, which resolves any syntax the browser knows). */
 function rgbOf(color: string): [number, number, number] {
-  probe ??= document.createElement('canvas').getContext('2d')!;
+  // Read back often: kept on the CPU, so a read is not a wait on the GPU.
+  probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
   probe.fillStyle = '#000';
   probe.fillStyle = color;
   probe.clearRect(0, 0, 1, 1);
@@ -236,10 +221,23 @@ function blend(a: string, b: string, t: number): string {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 }
 
-/** Colours from the site's theme variables (light or dark, whichever is on). */
+let painted: { key: string; paint: Paint } | null = null;
+
+/**
+ * Colours from the site's theme variables (light or dark, whichever is on),
+ * worked out again only when those variables change.
+ */
 export function readPaint(): Paint {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  const key = ['--surface', '--color-accent', '--surface-2', '--text-primary', '--border-strong']
+    .map((name) => v(name, ''))
+    .join('|');
+  if (painted?.key !== key) painted = { key, paint: makePaint(v) };
+  return painted.paint;
+}
+
+function makePaint(v: (name: string, fallback: string) => string): Paint {
   const surface = v('--surface', '#ffffff');
   const accent = v('--color-accent', '#10b981');
   const sea = v('--surface-2', '#eef2f6');
@@ -288,27 +286,73 @@ export interface MapMarks {
 
 const isDot = (c: Country, k: number) => c.area * k * k < DOT_AREA;
 
+const hatchTiles = new Map<string, HTMLCanvasElement>();
+const hatchPatterns = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern | null>>();
+
 /** Hatching for eliminated countries: thin red diagonals, the same on screen at any zoom. */
 function hatch(ctx: CanvasRenderingContext2D, color: string, k: number): CanvasPattern | null {
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 12;
-  const t = tile.getContext('2d')!;
-  t.strokeStyle = color;
-  t.globalAlpha = 0.55;
-  t.lineWidth = 1.5;
-  t.beginPath();
-  for (const o of [-12, 0, 12]) {
-    t.moveTo(o, 12);
-    t.lineTo(o + 12, 0);
+  let tile = hatchTiles.get(color);
+  if (!tile) {
+    tile = document.createElement('canvas');
+    tile.width = tile.height = 12;
+    const t = tile.getContext('2d')!;
+    t.strokeStyle = color;
+    t.globalAlpha = 0.55;
+    t.lineWidth = 1.5;
+    t.beginPath();
+    for (const o of [-12, 0, 12]) {
+      t.moveTo(o, 12);
+      t.lineTo(o + 12, 0);
+    }
+    t.stroke();
+    hatchTiles.set(color, tile);
   }
-  t.stroke();
-  const pattern = ctx.createPattern(tile, 'repeat');
+  let patterns = hatchPatterns.get(ctx);
+  if (!patterns) hatchPatterns.set(ctx, (patterns = new Map()));
+  let pattern = patterns.get(color);
+  if (pattern === undefined) patterns.set(color, (pattern = ctx.createPattern(tile, 'repeat')));
   pattern?.setTransform(new DOMMatrix().scale(1 / k));
   return pattern;
 }
 
-/** Draws the world through `view` into a context already scaled to CSS px. */
-export function drawWorld(
+/** The fill a mark gives a country (or null for its land tone); the hover is drawn apart. */
+function markFill(
+  code: string,
+  paint: Paint,
+  marks: MapMarks,
+  wrong: Set<string>,
+  out: Set<string>,
+) {
+  return code === marks.answer
+    ? paint.accent
+    : wrong.has(code)
+      ? paint.wrongFill
+      : out.has(code)
+        ? paint.eliminated
+        : code === marks.selected
+          ? paint.accent
+          : null;
+}
+
+/** The countries whose bounds meet the w x h screen through `view`. */
+function onScreen(world: World, view: View, w: number, h: number): Country[] {
+  const { k } = view;
+  const x0 = -view.x / k;
+  const y0 = -view.y / k;
+  const x1 = (w - view.x) / k;
+  const y1 = (h - view.y) / k;
+  return world.countries.filter(
+    (c) => c.box[2] >= x0 && c.box[0] <= x1 && c.box[3] >= y0 && c.box[1] <= y1,
+  );
+}
+
+/**
+ * The map without the hover, the names, the dots or the pins: ocean,
+ * graticule, land, the marks' fills and outlines, and the borders. This is
+ * the costly part (thousands of points), so the panel's map keeps it in a
+ * bitmap and draws the rest over it.
+ */
+export function drawBase(
   ctx: CanvasRenderingContext2D,
   world: World,
   view: View,
@@ -320,15 +364,13 @@ export function drawWorld(
   const wrong = new Set(marks.wrong ?? []);
   const eliminated = new Set(marks.eliminated ?? []);
   const { k } = view;
-  // Only the countries on screen (the map may be zoomed far in).
-  const x0 = -view.x / k;
-  const y0 = -view.y / k;
-  const x1 = (w - view.x) / k;
-  const y1 = (h - view.y) / k;
-  const shown = world.countries.filter(
-    (c) => c.box[2] >= x0 && c.box[0] <= x1 && c.box[3] >= y0 && c.box[1] <= y1,
-  );
+  const level = levelAt(k);
+  const shape = (c: Country) => c.paths[level];
+  const shown = onScreen(world, view, w, h);
 
+  // Thin lines at most one device pixel wide: those take the rasteriser's
+  // fast path for hairlines, where wider ones are stroked as outlines.
+  const thin = Math.min(0.6, 1 / (ctx.getTransform().a || 1)) / k;
   ctx.save();
   ctx.fillStyle = paint.frame;
   ctx.fillRect(0, 0, w, h);
@@ -346,75 +388,126 @@ export function drawWorld(
   sea.addColorStop(1, paint.oceanDeep);
   ctx.fillStyle = sea;
   ctx.fill(world.sphere);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
+  // Bevelled joins and plain ends: round ones on thousands of short
+  // segments cost far more to rasterise, and do not show at this width.
+  ctx.lineJoin = 'bevel';
+  ctx.lineCap = 'butt';
   ctx.strokeStyle = paint.graticule;
-  ctx.lineWidth = 0.6 / k;
+  ctx.lineWidth = thin;
   ctx.stroke(world.graticule);
   // Light shallows along the coasts, under the land.
   ctx.strokeStyle = paint.shallows;
   ctx.lineWidth = 3.5 / k;
-  ctx.stroke(world.coasts);
+  // Wide and soft, so a level coarser than the rest loses nothing that shows.
+  ctx.stroke(world.coasts[level + 1]);
 
-  const fillOf = (code: string) =>
-    code === marks.answer
-      ? paint.accent
-      : wrong.has(code)
-        ? paint.wrongFill
-        : eliminated.has(code)
-          ? paint.eliminated
-          : code === marks.selected
-            ? paint.accent
-            : code === marks.hover
-              ? paint.hover
-              : null;
   paint.landTones.forEach((tone, i) => {
     ctx.fillStyle = tone;
-    for (const c of shown) if (c.tone === i) ctx.fill(c.path);
+    for (const c of shown) if (c.tone === i) ctx.fill(shape(c));
   });
   for (const c of shown) {
-    const fill = fillOf(c.code);
+    const fill = markFill(c.code, paint, marks, wrong, eliminated);
     if (!fill) continue;
     ctx.fillStyle = fill;
-    ctx.fill(c.path);
+    ctx.fill(shape(c));
   }
   if (eliminated.size) {
     const pattern = hatch(ctx, paint.wrong, k);
     if (pattern) {
       ctx.fillStyle = pattern;
-      for (const c of shown) if (eliminated.has(c.code)) ctx.fill(c.path);
+      for (const c of shown) if (eliminated.has(c.code)) ctx.fill(shape(c));
     }
   }
   ctx.strokeStyle = paint.border;
-  ctx.lineWidth = 0.6 / k;
-  ctx.stroke(world.borders);
+  ctx.lineWidth = thin;
+  ctx.stroke(world.borders[level]);
   ctx.lineWidth = 0.8 / k;
   ctx.stroke(world.sphere);
-  // The hover, the selection and the answer get a heavier outline.
-  const outline = (code: string | null | undefined, color: string, width: number) => {
-    const c = code ? world.byCode.get(code) : null;
-    if (!c) return;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width / k;
-    ctx.stroke(c.path);
-  };
-  if (marks.hover && !eliminated.has(marks.hover) && marks.hover !== marks.selected)
-    outline(marks.hover, paint.text, 1.2);
-  outline(marks.selected, paint.accentEdge, 1.8);
-  outline(marks.answer, paint.accent, 1.8);
+  // The selection and the answer get a heavier outline.
+  outline(ctx, world, k, marks.selected, paint.accentEdge, 1.8);
+  outline(ctx, world, k, marks.answer, paint.accent, 1.8);
   ctx.restore();
+}
 
-  const at = (c: Country) => [c.cx * k + view.x, c.cy * k + view.y] as const;
+/** A heavier outline round one country, in a context already in base px. */
+function outline(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  k: number,
+  code: string | null | undefined,
+  color: string,
+  width: number,
+) {
+  const c = code ? world.byCode.get(code) : null;
+  if (!c) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width / k;
+  ctx.stroke(c.paths[levelAt(k)]);
+}
+
+/** The country under the pointer, filled and outlined over the base; marked ones keep their look. */
+export function drawHover(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  view: View,
+  paint: Paint,
+  code: string | null | undefined,
+  marks: MapMarks = {},
+) {
+  const c = code ? world.byCode.get(code) : null;
+  if (!c || code === marks.selected) return;
+  const { k } = view;
+  const marked =
+    markFill(c.code, paint, marks, new Set(marks.wrong ?? []), new Set(marks.eliminated ?? [])) !==
+    null;
+  if (marked) return;
+  ctx.save();
+  ctx.setTransform(ctx.getTransform().multiply(new DOMMatrix([k, 0, 0, k, view.x, view.y])));
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = paint.hover;
+  ctx.fill(c.paths[levelAt(k)]);
+  outline(ctx, world, k, code, paint.text, 1.2);
+  ctx.restore();
+}
+
+/** Names for the grown map, through `view` (see drawLabels). */
+export function drawNames(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  view: View,
+  w: number,
+  h: number,
+  paint: Paint,
+  marks: MapMarks,
+) {
+  if (!marks.label) return;
+  const shown = onScreen(world, view, w, h);
   // The selection is named by its pin and the search box, so its name stays off.
   const named = marks.selected ? shown.filter((c) => c.code !== marks.selected) : shown;
-  if (marks.label) drawLabels(ctx, named, view, w, h, paint, marks.label, marks.labelAvoid);
+  drawLabels(ctx, named, view, w, h, paint, marks.label, marks.labelAvoid);
+}
 
-  // Dots for countries too small to see, then pins: screen-sized.
-  for (const c of shown) {
+/** What sits on top, screen-sized: dots for countries too small to see, then pins. */
+export function drawTop(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  view: View,
+  w: number,
+  h: number,
+  paint: Paint,
+  marks: MapMarks = {},
+) {
+  const wrong = new Set(marks.wrong ?? []);
+  const eliminated = new Set(marks.eliminated ?? []);
+  const { k } = view;
+  const at = (c: Country) => [c.cx * k + view.x, c.cy * k + view.y] as const;
+  for (const c of world.countries) {
     if (!isDot(c, k)) continue;
     const [x, y] = at(c);
     if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
-    const fill = fillOf(c.code);
+    const fill =
+      markFill(c.code, paint, marks, wrong, eliminated) ??
+      (c.code === marks.hover ? paint.hover : null);
     ctx.beginPath();
     ctx.arc(x, y, fill ? DOT_R + 1.5 : DOT_R, 0, Math.PI * 2);
     ctx.fillStyle = fill ?? paint.land;
@@ -423,10 +516,8 @@ export function drawWorld(
     ctx.fill();
     ctx.stroke();
   }
-  for (const code of [marks.selected]) {
-    const c = code ? world.byCode.get(code) : null;
-    if (c) drawPin(ctx, ...at(c), paint.accent, '');
-  }
+  const selected = marks.selected ? world.byCode.get(marks.selected) : null;
+  if (selected) drawPin(ctx, ...at(selected), paint.accent, '');
   (marks.pins ?? []).forEach((code, i) => {
     const c = world.byCode.get(code);
     if (c && code !== marks.answer) drawPin(ctx, ...at(c), paint.wrong, String(i + 1));
@@ -560,6 +651,7 @@ export function countryAt(
     if (d <= DOT_HIT_R && (!best || d < best[1])) best = [c.code, d];
   }
   if (best) return best[0];
+  const level = levelAt(view.k);
   const bx = (x - view.x) / view.k;
   const by = (y - view.y) / view.k;
   ctx.save();
@@ -569,7 +661,7 @@ export function countryAt(
     for (let i = world.countries.length - 1; i >= 0; i--) {
       const c = world.countries[i];
       if (bx < c.box[0] || bx > c.box[2] || by < c.box[1] || by > c.box[3]) continue;
-      if (ctx.isPointInPath(c.path, bx, by)) return c.code;
+      if (ctx.isPointInPath(c.paths[level], bx, by)) return c.code;
     }
   } finally {
     ctx.restore();

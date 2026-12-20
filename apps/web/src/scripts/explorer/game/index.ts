@@ -22,7 +22,8 @@ import { GameError, guess, startRound, type Played } from './api';
 import { flagImage } from './flags';
 import { MapZoom } from './map-zoom';
 import { showResult } from './result';
-import { countryAt, drawWorld, loadWorld, readPaint, type World } from './world';
+import { MapLayers } from './map-layers';
+import { countryAt, loadWorld, readPaint, type World } from './world';
 
 export interface GameOptions {
   slot: HTMLElement;
@@ -48,6 +49,7 @@ class GuessGame implements Game {
   private readonly search: HTMLInputElement;
   private readonly submit: HTMLButtonElement;
   private readonly zoom: MapZoom;
+  private readonly layers = new MapLayers(() => this.map.redraw());
   private readonly toast: HTMLDivElement;
   private readonly live: HTMLDivElement;
   private toastTimer = 0;
@@ -176,6 +178,7 @@ class GuessGame implements Game {
     loadWorld().then(
       (world) => {
         this.world = world;
+        this.root.dataset.world = 'ready';
         this.map.redraw();
       },
       () => this.say(L.guess_offline),
@@ -334,13 +337,23 @@ class GuessGame implements Game {
     const view = this.zoom.view(w, h);
     if (pointer) this.hover = countryAt(ctx, this.world, view, pointer.x, pointer.y);
     else this.hover = null;
-    drawWorld(ctx, this.world, view, w, h, readPaint(), {
-      hover: this.map.expanded ? this.hover : null,
-      selected: this.selected,
-      eliminated: this.wrong(),
-      label: this.map.expanded ? (code) => this.name(code) : undefined,
-      labelAvoid: this.map.expanded ? [this.zoom.controlsBox()] : [],
-    });
+    this.layers.draw(
+      ctx,
+      this.world,
+      view,
+      w,
+      h,
+      readPaint(),
+      {
+        hover: this.map.expanded ? this.hover : null,
+        selected: this.selected,
+        eliminated: this.wrong(),
+        label: this.map.expanded ? (code) => this.name(code) : undefined,
+        labelAvoid: this.map.expanded ? [this.zoom.controlsBox()] : [],
+      },
+      this.map.expanded,
+      this.zoom.moving || this.map.resizing,
+    );
     this.map.root.title = this.hover && this.map.expanded ? this.name(this.hover) : '';
   }
 
@@ -463,6 +476,7 @@ class GuessGame implements Game {
 
   dispose() {
     this.controller.abort();
+    this.layers.clear();
     this.closeResult?.();
     this.map.dispose();
     this.root.remove();

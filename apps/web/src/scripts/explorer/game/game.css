@@ -346,11 +346,22 @@
   min-height: 0;
 }
 
+.guess-result__map {
+  overflow: hidden;
+}
+
+/* Two canvases: the whole world under the answer's region; result.ts zooms
+   them with transforms about their top left. */
 .guess-result__map canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  transform-origin: 0 0;
+}
+
+.guess-result__map canvas[hidden] {
+  display: none;
 }
 
 .guess-result__panel {

@@ -8,7 +8,8 @@
 import type { PublicRound } from '../../../lib/geo/round';
 import { format, type ExplorerLabels } from '../labels';
 import { flagImage } from './flags';
-import { drawWorld, fitView, readPaint, unionBox, type View, type World } from './world';
+import { baseBitmap } from './map-layers';
+import { drawTop, fitView, readPaint, unionBox, type View, type World } from './world';
 
 /** The zoom towards the answer (ms), starting from the whole world at 0.92. */
 const ZOOM_MS = 900;
@@ -28,7 +29,8 @@ export interface ResultOptions {
   onLeave(): void;
 }
 
-const easeCubicOut = (t: number) => 1 - (1 - t) ** 3;
+/** The CSS curve of 1 - (1 - t)^3. */
+const EASE_OUT_CUBIC = 'cubic-bezier(0.33, 1, 0.68, 1)';
 
 function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -105,39 +107,42 @@ export function showResult(o: ResultOptions): () => void {
   o.parent.append(root);
 
   // The map: whole world (slightly small) to the answer and guesses, eased.
-  const ctx = canvas.getContext('2d')!;
+  // It is drawn once at each end, into two canvases: the answer's region with
+  // its pins over the whole world (drawn at 1x, as it is only seen scaled).
+  // The zoom is then a transform on each, run by the compositor, so no frame
+  // of it draws anything: the near one grows from where the region sits on
+  // the world to the full box, and the wide one grows with it underneath.
   let paint = readPaint();
   const marks = {
     answer,
     wrong: round.guesses.filter((g) => !g.correct).map((g) => g.country),
     pins: round.guesses.map((g) => g.country),
   };
+  const wide = document.createElement('canvas');
+  wide.setAttribute('aria-hidden', 'true');
+  mapBox.prepend(wide);
   let from: View = { k: 0, x: 0, y: 0 };
   let to: View = from;
-  let startAt = 0;
-  let raf = 0;
-  const frame = () => {
-    const w = mapBox.clientWidth;
-    const h = mapBox.clientHeight;
-    if (!w || !h) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
-    if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
-    const t = reduced ? 1 : Math.min(1, (performance.now() - startAt) / ZOOM_MS);
-    const e = easeCubicOut(t);
-    const view = {
-      k: from.k + (to.k - from.k) * e,
-      x: from.x + (to.x - from.x) * e,
-      y: from.y + (to.y - from.y) * e,
-    };
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawWorld(ctx, world, view, w, h, paint, marks);
-    root.dataset.zoom = t >= 1 ? 'done' : 'running';
-    if (t < 1) raf = requestAnimationFrame(frame);
+  let size = { w: 0, h: 0, dpr: 1 };
+  let zooms: Animation[] = [];
+  const drawNear = () => {
+    const { w, h, dpr } = size;
+    baseBitmap(world, to, w, h, dpr, paint, marks, canvas);
+    const c = canvas.getContext('2d')!;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawTop(c, world, to, w, h, paint, marks);
   };
-  const layout = () => {
+  const drawWide = () => baseBitmap(world, from, size.w, size.h, 1, paint, marks, wide);
+  const matrix = (a: View, b: View) => {
+    // Where view b puts the base px that view a drew: scaled by b.k / a.k about the top left.
+    const s = b.k / a.k;
+    return `matrix(${s}, 0, 0, ${s}, ${b.x - a.x * s}, ${b.y - a.y * s})`;
+  };
+  const layout = (animate: boolean) => {
     const w = mapBox.clientWidth;
     const h = mapBox.clientHeight;
+    size = { w, h, dpr: Math.min(2, window.devicePixelRatio || 1) };
+    if (!w || !h) return;
     const whole = fitView(w, h);
     from = {
       k: whole.k * START_SCALE,
@@ -148,31 +153,52 @@ export function showResult(o: ResultOptions): () => void {
       .map((c) => world.byCode.get(c)?.box)
       .filter((b): b is [number, number, number, number] => !!b);
     to = fitView(w, h, unionBox(boxes), PAD, MAX_K);
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(frame);
-  };
-  startAt = performance.now();
-  requestAnimationFrame(layout);
-  const resizes = new ResizeObserver(() => {
-    if (root.dataset.zoom === 'done') {
-      startAt = -Infinity;
-      layout();
+    for (const z of zooms) z.cancel();
+    zooms = [];
+    drawNear();
+    if (!animate || reduced) {
+      wide.hidden = true;
+      root.dataset.zoom = 'done';
+      return;
     }
+    drawWide();
+    wide.hidden = false;
+    root.dataset.zoom = 'running';
+    const timing: KeyframeAnimationOptions = { duration: ZOOM_MS, easing: EASE_OUT_CUBIC };
+    zooms = [
+      canvas.animate({ transform: [matrix(to, from), 'none'] }, timing),
+      wide.animate({ transform: ['none', matrix(from, to)] }, { ...timing, fill: 'forwards' }),
+    ];
+    zooms[0].finished.then(
+      () => {
+        wide.hidden = true;
+        root.dataset.zoom = 'done';
+      },
+      () => {
+        // Cancelled: a new layout took over.
+      },
+    );
+  };
+  requestAnimationFrame(() => layout(true));
+  const resizes = new ResizeObserver(() => {
+    if (root.dataset.zoom === 'done') layout(false);
   });
   resizes.observe(mapBox);
   // The site's theme changing repaints the map in the new colours.
   const themes = new MutationObserver(() => {
     paint = readPaint();
-    if (root.dataset.zoom === 'done') raf = requestAnimationFrame(frame);
+    if (!size.w) return;
+    drawNear();
+    if (!wide.hidden) drawWide();
   });
   themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const close = () => {
     controller.abort();
-    cancelAnimationFrame(raf);
+    for (const z of zooms) z.cancel();
     resizes.disconnect();
     themes.disconnect();
-    canvas.width = canvas.height = 0;
+    for (const c of [canvas, wide]) c.width = c.height = 0;
     root.remove();
   };
   const proceed = () => {
