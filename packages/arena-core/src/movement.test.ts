@@ -386,10 +386,12 @@ describe('props and determinism', () => {
         gauss: { phase: 0, charge: 0, readyIn: 0 },
         pushed: false,
         attackReadyTick: 0,
+        bombs: { ammo: [3, 2, 2], hold: 0, pinned: 0 },
       },
       pickups: 0,
       players: [],
       props: [],
+      bombs: [],
       events: [],
     });
     for (const k of [0, 37, 150, 299]) {

@@ -5,7 +5,7 @@
 
 export const PROTOCOL = 'arena.v1';
 /** Bump on any wire or gameplay change the other side must match. */
-export const PROTOCOL_MINOR = 3;
+export const PROTOCOL_MINOR = 4;
 export const TICK_HZ = 30;
 export const TICK_DT = 1 / 30;
 export const SNAPSHOT_EVERY = 1;
@@ -160,6 +160,85 @@ export const SHOTGUN = {
   range: 52.02,
   /** A prop a pellet hits gains this many m/s per point of damage, times 15 kg / its mass (design, as the gauss gun's). */
   propPush: 0.05,
+} as const;
+
+/**
+ * Thrown bombs on slot 4 (after HL1's hand grenade, HLSDK dlls/handgrenade.cpp and
+ * ggrenade.cpp). Ammo is finite and refills on respawn. Timers count ticks.
+ */
+export const BOMBS = {
+  /** Carried at spawn: grenades, smoke, flash. */
+  ammo: [3, 2, 2] as readonly [number, number, number],
+  /** Ticks from the throw to the pop (3 s, HL's fuse). */
+  fuse: 90,
+  /** Inputs after a throw before the next pin (0.5 s). */
+  refire: 15,
+  /** Inputs of holding Fire for the farthest throw (1 s). */
+  holdFull: 30,
+  /** A tap throws at this (m/s; HL's level throw is 400 units/s, 10.2 m/s). */
+  throwMin: 9,
+  /** A full hold throws at this (m/s; HL's cap is 500 units/s, 12.7 m/s; tune). */
+  throwMax: 15,
+  /** Alt lobs underhand at this; looking down, that rolls it along the floor (tune). */
+  lobSpeed: 5,
+  /** The throw leaves this far above the view. */
+  throwUpDeg: 10,
+  /** Half gravity, as HL's grenades (m/s²). */
+  gravity: 10.16,
+  /** Half the bomb's box (m). */
+  half: 0.06,
+  /** Share of the speed into a surface a bounce keeps (tune). */
+  restitution: 0.45,
+  /** Share of the speed along a surface a bounce keeps (HL's 0.8 friction on a bounce, tune). */
+  bounceFriction: 0.75,
+  /** Below this speed into a surface (m/s) there is no bounce, it stays in contact. */
+  stickSpeed: 1.2,
+  /** Rolling deceleration on a floor (m/s²). */
+  rollFriction: 6,
+  /** Slower than this along a floor it comes to rest (m/s). */
+  settleSpeed: 0.25,
+  /** A resting bomb looks this far down for support (m). */
+  restProbe: 0.02,
+  /** Its thrower does not collide with it for this many ticks after the throw. */
+  ownerGrace: 10,
+  /** Live bombs and smoke clouds the room holds at once; a throw past this is refused. */
+  maxLive: 48,
+  /** A bounce at least this fast (m/s) raises a bounce event. */
+  bounceEventSpeed: 1.5,
+  /** HL hand grenade: 100 damage, radius 2.5 × damage = 250 units. */
+  grenade: {
+    damage: 100,
+    radius: 6.35,
+    /** The thrower takes this share of their own blast (design). */
+    selfFactor: 0.5,
+    /** A prop in the blast gains this many m/s per point of damage, times 15 kg / its mass (design). */
+    propPush: 0.08,
+  },
+  smoke: {
+    /** Ticks the cloud lasts after the pop (15 s). */
+    life: 450,
+    /** Full radius of the cloud (m). */
+    radius: 4,
+    /** Seconds it takes to billow to full size. */
+    growS: 2,
+    /** Seconds it thins out over at the end. */
+    fadeS: 2.5,
+  },
+  flash: {
+    /** No effect past this (m). */
+    range: 30,
+    /** Full strength within this (m). */
+    near: 3,
+    /** Strength seen side-on (90 degrees off the view). */
+    sideOn: 0.35,
+    /** How far past side-on (as a cosine) the strength reaches 0: 0.5 is 120 degrees off. */
+    behind: 0.5,
+    /** Seconds the screen stays fully white at full strength. */
+    holdS: 0.6,
+    /** Fade seconds at full strength, and at the weakest. */
+    fadeS: 2.6,
+    fadeMinS: 0.8,
+  },
 } as const;
 
 export const PROPS = {

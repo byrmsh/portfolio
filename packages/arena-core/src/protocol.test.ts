@@ -56,6 +56,7 @@ const self = (): SelfState => ({
   gauss: { phase: 1, charge: 290, readyIn: 4 },
   pushed: true,
   attackReadyTick: 51234,
+  bombs: { ammo: [3, 0, 2], hold: 17, pinned: 2 },
 });
 
 const player = (id: number): PlayerView => ({
@@ -161,6 +162,27 @@ const events = (n: number): GameEvent[] => {
     { kind: 'impact', tick: 110, prop: 12, surface: 'wood', speed: 9.5 },
     { kind: 'land', tick: 111, player: 6, damage: 47 },
     { kind: 'quick', tick: 112, player: 7, index: 4 },
+    { kind: 'throw', tick: 113, player: 8, bomb: 'flash', lob: true },
+    { kind: 'bounce', tick: 114, id: 200, speed: 4.2 },
+    {
+      kind: 'detonate',
+      tick: 115,
+      player: 9,
+      id: 201,
+      bomb: 'smoke',
+      x: dequantPos(quantPos(-3.3)),
+      y: dequantPos(quantPos(0.06)),
+      z: dequantPos(quantPos(77.7)),
+    },
+    {
+      kind: 'hit',
+      tick: 116,
+      attacker: 1,
+      victim: 2,
+      amount: 60,
+      fromYaw: dequantYaw(quantYaw(1) & ~7),
+      weapon: 'grenade',
+    },
   ];
   return Array.from({ length: n }, (_, i) => ({ ...all[i % all.length], tick: 1000 + i }));
 };
@@ -174,6 +196,15 @@ const snapshot = (players: number, props: number, ev: number): SnapshotMsg => ({
   pickups: 0b1010_1111_0000_0101,
   players: Array.from({ length: players }, (_, i) => player(i)),
   props: Array.from({ length: props }, (_, i) => prop(i)),
+  bombs: Array.from({ length: Math.min(props, 3) }, (_, i) => ({
+    id: 250 + i,
+    kind: (i % 3) as 0 | 1 | 2,
+    smoking: i === 1,
+    x: dequantPos(quantPos(rand() * 100)),
+    y: dequantPos(quantPos(rand() * 4)),
+    z: dequantPos(quantPos(-rand() * 100)),
+    age: i === 1 ? 440 : 0,
+  })),
   events: events(ev),
 });
 
@@ -187,7 +218,8 @@ const input = (o: Partial<InputMsg> = {}): InputMsg => ({
   pitch: dequantPitch(quantPitch(-1.2)),
   forward: 127,
   side: -127,
-  weapon: 2,
+  weapon: 4,
+  bomb: 2,
   ...o,
 });
 
@@ -236,6 +268,7 @@ describe('client messages', () => {
     };
     bad.push(withByte(msgs[0], 6, 2), withByte(msgs[0], 6, 0x80)); // unknown hello flags
     bad.push(withByte(input(), 16, 0), withByte(input(), 16, 5), withByte(input(), 16, 255)); // weapon
+    bad.push(withByte(input(), 16, 0x31), withByte(input(), 16, 0x42)); // bomb kind
     bad.push(withByte(input(), 8, 0xc5), withByte(input(), 9, 1)); // unknown button bits (bit 7, bit 8)
     bad.push(withByte(msgs[3], 1, 5), withByte(msgs[3], 1, 255)); // quick index
     for (const t of [0x00, 0x06, 0x7f, 0x81, 0x82, 0xff]) bad.push(new Uint8Array([t, 0, 0]));

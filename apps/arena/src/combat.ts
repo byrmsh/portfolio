@@ -34,6 +34,7 @@ import {
   type Target,
   type Vec3,
 } from '@portfolio/arena-core';
+import { bombAttack } from './bombs.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
 
@@ -80,6 +81,8 @@ export function attack(room: Room, p: Player, input: InputMsg, neutral = false):
   const pump = shotgunInput(p.shotgun, input.buttons, input.weapon, neutral);
   p.shotgun = pump.next;
   if (pump.fire) shotgunFire(room, p, input, pump.fire);
+  // The bomb hand's timers run every input too, so a switch away puts the pin back.
+  bombAttack(room, p, input, neutral);
   if (p.weapon !== 1) return;
   // Firing gives up spawn protection.
   if (input.buttons & Buttons.Fire) p.protectUntil = 0;
@@ -232,12 +235,12 @@ function boxCentre(b: Aabb): Vec3 {
 }
 
 /** Damage with HL's knockback: 0.127 m/s per point that reached health, away from `from`. */
-function hurt(
+export function hurt(
   room: Room,
   victim: Player,
   amount: number,
   kind: DamageKind,
-  attacker: Player,
+  attacker: Player | null,
   from: Vec3,
 ): void {
   const toHealth = damage(room, victim, amount, kind, attacker);
@@ -267,6 +270,7 @@ const WEAPON_OF: Record<DamageKind, KillWeapon> = {
   gauss: 'gauss',
   shock: 'world',
   shotgun: 'shotgun',
+  grenade: 'grenade',
 };
 
 /** Applies damage unless the victim is protected; kills at 0 health. Returns the damage that reached health, before the clamp at 0. */

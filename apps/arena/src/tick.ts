@@ -10,6 +10,7 @@ import {
   type InputMsg,
 } from '@portfolio/arena-core';
 import { afterMoves, attack, landed, recordHistory } from './combat.ts';
+import { bombStep } from './bombs.ts';
 import { propStep } from './props.ts';
 import type { Player } from './player.ts';
 import type { Room } from './room.ts';
@@ -24,6 +25,7 @@ export function simulate(room: Room, p: Player, input: InputMsg, neutral = false
   p.yaw = input.yaw;
   p.pitch = input.pitch;
   p.weapon = input.weapon;
+  p.bombKind = input.bomb ?? 0;
   if (!p.alive) {
     p.prevButtons = input.buttons;
     return;
@@ -83,7 +85,9 @@ export function runTick(room: Room, limits: TickLimits): void {
     }
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
   }
-  // Steps 3 and 4: props, the players they carry, impacts; then respawns and pickups.
+  // Steps 3 and 4: bombs in flight and their pops, props, the players they carry, impacts;
+  // then respawns and pickups.
+  bombStep(room);
   propStep(room);
   for (const p of room.each()) if (p.alive) p.state = roundState(p.state);
   afterMoves(room);

@@ -5,7 +5,15 @@ import { CROWBAR, FALL, IMPACT, MATCH, PICKUPS, VITALS } from './constants.ts';
 import { clamp, type Vec3 } from './math.ts';
 import type { PickupKind } from './map.ts';
 
-export type DamageKind = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shock' | 'shotgun';
+export type DamageKind =
+  | 'crowbar'
+  | 'prop'
+  | 'fall'
+  | 'world'
+  | 'gauss'
+  | 'shock'
+  | 'shotgun'
+  | 'grenade';
 
 export interface Vitals {
   health: number;

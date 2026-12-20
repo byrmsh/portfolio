@@ -4,6 +4,7 @@
 import {
   boxFree,
   buildCollisionWorld,
+  fullBombs,
   GAUSS_IDLE,
   SHOTGUN_IDLE,
   encodeServer,
@@ -38,6 +39,7 @@ import {
 import type { Clock } from './clock.ts';
 import type { Conn } from './conn.ts';
 import type { Metrics } from './metrics.ts';
+import { bombViews, type LiveBomb } from './bombs.ts';
 import { Physics } from './physics.ts';
 import { Player } from './player.ts';
 
@@ -102,6 +104,9 @@ export class Room {
   pickupMask: number;
   /** Per pickup (by index in map.pickups), the tick it comes back. */
   readonly pickupBackAt: number[];
+  /** Live bombs and smoke clouds. */
+  bombs: LiveBomb[] = [];
+  nextBombId = 0;
   /** A kill changed the scores; the tick broadcasts SCOREBOARD. */
   scoreChanged = false;
   tick = 0;
@@ -230,6 +235,7 @@ export class Room {
     p.attackReadyTick = 0;
     p.gauss = GAUSS_IDLE;
     p.shotgun = SHOTGUN_IDLE;
+    p.bombs = fullBombs();
     p.lastHitBy = null;
     this.raise({ kind: 'spawn', tick: this.tick, player: p.id, yaw: s.yaw });
   }
@@ -370,6 +376,7 @@ export class Room {
       gauss: p.gauss,
       pushed: p.pushed,
       attackReadyTick: p.attackReadyTick & 0xffff,
+      bombs: p.bombs,
     };
   }
 
@@ -382,6 +389,7 @@ export class Room {
         pickups: this.pickupMask,
         players: [...this.each()].map((p) => this.view(p)),
         props: this.propViews(full),
+        bombs: bombViews(this),
         events:
           events.length > MAX_EVENTS_PER_SNAPSHOT ? events.slice(-MAX_EVENTS_PER_SNAPSHOT) : events,
       },

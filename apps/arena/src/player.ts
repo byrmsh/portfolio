@@ -3,6 +3,7 @@
 
 import {
   Buttons,
+  fullBombs,
   GAUSS_IDLE,
   SHOTGUN_IDLE,
   LIMITS,
@@ -10,6 +11,8 @@ import {
   seqNewer,
   VITALS,
   type Aabb,
+  type BombHand,
+  type BombKind,
   type GaussState,
   type ShotgunState,
   type InputMsg,
@@ -41,6 +44,7 @@ export const neutralInput = (
   yaw: number,
   pitch: number,
   weapon: WeaponSlot,
+  bomb: BombKind = 0,
 ): InputMsg => ({
   type: 'input',
   seq,
@@ -52,6 +56,7 @@ export const neutralInput = (
   forward: 0,
   side: 0,
   weapon,
+  bomb,
 });
 
 /** Hair style 0 to 5 from an FNV-1a hash of the lowercased login, so every client draws the same one. */
@@ -70,6 +75,10 @@ export class Player {
   yaw = 0;
   pitch = 0;
   weapon: WeaponSlot = 1;
+  /** The bomb kind slot 4 throws, from the last input. */
+  bombKind: BombKind = 0;
+  /** Bombs carried and the pin (timed in consumed inputs); refilled on respawn. */
+  bombs: BombHand = fullBombs();
   alive = true;
   health: number = VITALS.health;
   armour = 0;
@@ -277,7 +286,7 @@ export class Player {
       this.synth = true;
       this.neutralTicks++;
       return {
-        inputs: [neutralInput(this.ackSeq, this.yaw, this.pitch, this.weapon)],
+        inputs: [neutralInput(this.ackSeq, this.yaw, this.pitch, this.weapon, this.bombKind)],
         neutral: true,
         repeat: false,
       };

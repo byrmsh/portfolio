@@ -4,6 +4,7 @@
 import type { WeaponSlot } from './constants.ts';
 import type { PlayerState } from './movement.ts';
 import type { GaussState } from './gauss.ts';
+import { BOMB_NAMES, type BombAmmo, type BombKind, type BombName } from './bombs.ts';
 import { BUTTONS_MASK } from './constants.ts';
 import { clamp } from './math.ts';
 
@@ -56,6 +57,8 @@ export interface InputMsg {
   forward: number;
   side: number;
   weapon: WeaponSlot;
+  /** The bomb kind slot 4 throws (0 when absent); on the wire in bits 4 and 5 of the weapon byte. */
+  bomb?: BombKind;
 }
 
 export type ServerMsg =
@@ -90,6 +93,8 @@ export interface SelfState {
   pushed: boolean;
   /** Low 16 bits of the tick at which the next attack is allowed. */
   attackReadyTick: number;
+  /** Bombs carried, and the pin: hold is inputs it has been out (0 none, capped at 63 on the wire). */
+  bombs: { ammo: BombAmmo; hold: number; pinned: BombKind };
 }
 
 export interface PlayerView {
@@ -118,7 +123,19 @@ export interface PropView {
   q: [number, number, number, number];
 }
 
-export type KillWeapon = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shotgun';
+/** A bomb in the room: live (flying or at rest) or, for smoke, a cloud `age` ticks after it popped. */
+export interface BombView {
+  id: number;
+  kind: BombKind;
+  smoking: boolean;
+  x: number;
+  y: number;
+  z: number;
+  /** Ticks since the pop, in steps of 4 (0 while live). */
+  age: number;
+}
+
+export type KillWeapon = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shotgun' | 'grenade';
 
 export type GameEvent =
   | { kind: 'swing'; tick: number; player: number; result: 'miss' | 'player' | 'prop' | 'world' }
@@ -179,6 +196,19 @@ export type GameEvent =
       speed: number;
     }
   | { kind: 'land'; tick: number; player: number; damage: number }
+  | { kind: 'throw'; tick: number; player: number; bomb: BombName; lob: boolean }
+  | { kind: 'bounce'; tick: number; id: number; speed: number }
+  | {
+      kind: 'detonate';
+      tick: number;
+      /** The thrower. */
+      player: number;
+      id: number;
+      bomb: BombName;
+      x: number;
+      y: number;
+      z: number;
+    }
   | { kind: 'quick'; tick: number; player: number; index: number };
 
 export interface SnapshotMsg {
@@ -191,6 +221,8 @@ export interface SnapshotMsg {
   pickups: number;
   players: PlayerView[];
   props: PropView[];
+  /** Every live bomb and smoke cloud. */
+  bombs: BombView[];
   events: GameEvent[];
 }
 
@@ -386,7 +418,7 @@ export function unpackQuat(v: number, out: [number, number, number, number]): vo
 }
 
 const RESULTS = ['miss', 'player', 'prop', 'world'] as const;
-const WEAPONS = ['crowbar', 'prop', 'fall', 'world', 'gauss', 'shotgun'] as const;
+const WEAPONS = ['crowbar', 'prop', 'fall', 'world', 'gauss', 'shotgun', 'grenade'] as const;
 const SURFACES = ['metal', 'wood', 'stone', 'flesh'] as const;
 /** Event kind codes on the wire. */
 export const EventCode = {
@@ -401,6 +433,9 @@ export const EventCode = {
   land: 11,
   quick: 12,
   shotgun: 13,
+  throw: 20,
+  bounce: 21,
+  detonate: 22,
 } as const;
 /** Player byte meaning "nobody" (a world or fall kill). */
 export const NO_PLAYER = 255;
@@ -431,7 +466,7 @@ export function encodeClient(msg: ClientMsg): Uint8Array {
       w.i16(quantPitch(msg.pitch));
       w.i8(clamp(Math.round(msg.forward), -127, 127));
       w.i8(clamp(Math.round(msg.side), -127, 127));
-      w.u8(msg.weapon);
+      w.u8(msg.weapon | ((msg.bomb ?? 0) << 4));
       break;
     case 'respawn':
       w.u8(Msg.Respawn);
@@ -484,9 +519,24 @@ export function decodeClient(buf: ArrayBuffer | Uint8Array): ClientMsg {
       const pitch = dequantPitch(r.i16());
       const forward = Math.max(-127, r.i8());
       const side = Math.max(-127, r.i8());
-      const weapon = r.u8();
+      const wb = r.u8();
+      const weapon = wb & 15;
+      const bomb = wb >> 4;
       if (!isWeaponSlot(weapon)) throw new ProtocolError('bad weapon');
-      msg = { type: 'input', seq, viewTick, viewFrac, buttons, yaw, pitch, forward, side, weapon };
+      if (bomb > 2) throw new ProtocolError('bad bomb kind');
+      msg = {
+        type: 'input',
+        seq,
+        viewTick,
+        viewFrac,
+        buttons,
+        yaw,
+        pitch,
+        forward,
+        side,
+        weapon,
+        bomb: bomb as BombKind,
+      };
       break;
     }
     case Msg.Respawn:
@@ -564,6 +614,20 @@ function writeEvent(w: Writer, e: GameEvent): void {
       a = e.player;
       b = e.index;
       break;
+    case 'throw':
+      a = e.player;
+      b = BOMB_NAMES.indexOf(e.bomb);
+      c = e.lob ? 1 : 0;
+      break;
+    case 'bounce':
+      a = e.id;
+      c = u8c(e.speed * 10);
+      break;
+    case 'detonate':
+      a = e.player;
+      b = BOMB_NAMES.indexOf(e.bomb);
+      c = e.id;
+      break;
   }
   w.u8(EventCode[e.kind]);
   w.u32(e.tick);
@@ -576,6 +640,11 @@ function writeEvent(w: Writer, e: GameEvent): void {
     w.i16(quantPos(e.y));
     w.i16(quantPos(e.z));
     w.i16(quantPitch(e.pitch));
+  }
+  if (e.kind === 'detonate') {
+    w.i16(quantPos(e.x));
+    w.i16(quantPos(e.y));
+    w.i16(quantPos(e.z));
   }
 }
 
@@ -663,6 +732,17 @@ function readEvent(r: Reader): GameEvent {
       return { kind: 'land', tick, player: a, damage: c };
     case EventCode.quick:
       return { kind: 'quick', tick, player: a, index: b };
+    case EventCode.throw:
+      return { kind: 'throw', tick, player: a, bomb: pick(BOMB_NAMES, b, 'bomb'), lob: c !== 0 };
+    case EventCode.bounce:
+      return { kind: 'bounce', tick, id: a, speed: c / 10 };
+    case EventCode.detonate: {
+      const bomb = pick(BOMB_NAMES, b, 'bomb');
+      const x = dequantPos(r.i16());
+      const y = dequantPos(r.i16());
+      const z = dequantPos(r.i16());
+      return { kind: 'detonate', tick, player: a, id: c, bomb, x, y, z };
+    }
     default:
       throw new ProtocolError(`unknown event ${code}`);
   }
@@ -671,7 +751,7 @@ function readEvent(r: Reader): GameEvent {
 /** Byte offsets inside an encoded snapshot. */
 export const SNAPSHOT_ACK_AT = 5;
 export const SNAPSHOT_SELF_AT = 8;
-export const SNAPSHOT_SELF_BYTES = 36;
+export const SNAPSHOT_SELF_BYTES = 40;
 
 function writeSelf(view: DataView, at: number, s: SelfState): void {
   const st = s.state;
@@ -695,6 +775,11 @@ function writeSelf(view: DataView, at: number, s: SelfState): void {
   view.setUint16(at + 32, clamp(s.gauss.charge, 0, 0xffff), true);
   view.setUint8(at + 34, u8c(s.gauss.readyIn));
   view.setUint8(at + 35, u8c(st.crouchTicks));
+  const b = s.bombs;
+  view.setUint8(at + 36, u8c(b.ammo[0]));
+  view.setUint8(at + 37, u8c(b.ammo[1]));
+  view.setUint8(at + 38, u8c(b.ammo[2]));
+  view.setUint8(at + 39, (b.pinned & 3) | (Math.min(63, Math.max(0, b.hold)) << 2));
 }
 
 function readSelf(r: Reader): SelfState {
@@ -716,6 +801,9 @@ function readSelf(r: Reader): SelfState {
   const charge = r.u16();
   const readyIn = r.u8();
   const crouchTicks = r.u8();
+  const ammo: BombAmmo = [r.u8(), r.u8(), r.u8()];
+  const pin = r.u8();
+  if ((pin & 3) > 2) throw new ProtocolError('bad bomb kind');
   return {
     state: {
       x,
@@ -735,10 +823,11 @@ function readSelf(r: Reader): SelfState {
     synth: (flags & 64) !== 0,
     health,
     armour,
-    weapon,
+    weapon: weapon as WeaponSlot,
     gauss: { phase: phase as 0 | 1 | 2, charge, readyIn },
     pushed: (flags & 32) !== 0,
     attackReadyTick,
+    bombs: { ammo, hold: pin >> 2, pinned: (pin & 3) as BombKind },
   };
 }
 
@@ -778,6 +867,15 @@ export function encodeSnapshotShared(
     w.i16(quantPos(p.y));
     w.i16(quantPos(p.z));
     w.u32(packQuat(p.q));
+  }
+  w.u8(msg.bombs.length);
+  for (const b of msg.bombs) {
+    w.u8(b.id);
+    w.u8(b.kind | (b.smoking ? 4 : 0));
+    w.i16(quantPos(b.x));
+    w.i16(quantPos(b.y));
+    w.i16(quantPos(b.z));
+    w.u8(u8c(b.age / 4));
   }
   w.u8(msg.events.length);
   for (const e of msg.events) writeEvent(w, e);
@@ -909,9 +1007,27 @@ export function decodeServer(buf: ArrayBuffer | Uint8Array): ServerMsg {
         unpackQuat(r.u32(), q);
         props.push({ id, x, y, z, q });
       }
+      const bombs: BombView[] = [];
+      for (let n = r.u8(); n > 0; n--) {
+        const id = r.u8();
+        const k = r.u8();
+        if ((k & 3) > 2 || k & ~7) throw new ProtocolError('bad bomb');
+        const x = dequantPos(r.i16());
+        const y = dequantPos(r.i16());
+        const z = dequantPos(r.i16());
+        bombs.push({
+          id,
+          kind: (k & 3) as BombKind,
+          smoking: (k & 4) !== 0,
+          x,
+          y,
+          z,
+          age: r.u8() * 4,
+        });
+      }
       const events: GameEvent[] = [];
       for (let n = r.u8(); n > 0; n--) events.push(readEvent(r));
-      msg = { type: 'snapshot', tick, ackSeq, full, self, pickups, players, props, events };
+      msg = { type: 'snapshot', tick, ackSeq, full, self, pickups, players, props, bombs, events };
       break;
     }
     case Msg.Presence: {
