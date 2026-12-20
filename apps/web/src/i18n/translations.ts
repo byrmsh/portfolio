@@ -219,6 +219,11 @@ const enTranslations = {
     hint_join: 'Join the arena',
     hint_walk: 'Walk the street instead',
     drop_here: 'Drop to join the arena',
+    crowbar_locked: 'Crowbar locked. Log in with GitHub to unlock it.',
+    unlock_title: 'Log in with GitHub to unlock the crowbar for Pegman',
+    unlock_body:
+      'The arena uses your GitHub login as your name. It reads your public profile only.',
+    unlock_button: 'Log in',
     signin_title: 'Sign in to play',
     signin_body:
       'The arena uses your GitHub login as your name. It reads your public profile only.',
