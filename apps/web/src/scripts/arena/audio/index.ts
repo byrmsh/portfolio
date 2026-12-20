@@ -1,23 +1,26 @@
 // The arena's sound: one AudioContext created on the play click, a master
 // compressor and gain, baked one-shots played as buffer sources (spatial ones
-// through an HRTF panner), and live loops for the grabber and the chargers.
+// through an HRTF panner), and live loops for the gauss spin-up and the chargers.
 
 import type { Vec3 } from '@portfolio/arena-core';
 import { bakeAll, type Baked, type BakeTiming } from './bake';
-import { buildLoop, holdPitch, type Loop, type LoopName } from './loops';
+import { buildLoop, spinPitch, type Loop, type LoopName } from './loops';
 import { RECIPES, type SfxName } from './recipes';
 import { makeShared, type Shared } from './synth';
 
 export type { SfxName } from './recipes';
+export { spinPitch } from './loops';
 
 const MAX_VOICES = 24;
 const LOOP_FADE_S = 0.08;
 const LOOP_LEVEL: Record<LoopName, number> = {
-  idle: 0.05,
-  hold: 0.16,
+  gaussSpin: 0.14,
   chargeHealth: 0.12,
   chargeArmour: 0.12,
 };
+
+/** A playback rate in [a, b], the way the original pitches each shot at random. */
+const rateIn = (a: number, b: number): number => a + (b - a) * Math.random();
 
 interface Playing {
   src: AudioBufferSourceNode;
@@ -31,7 +34,7 @@ export class Sfx {
   private readonly last = new Map<SfxName, number>();
   private readonly voices: Playing[] = [];
   private shared: Shared | null = null;
-  private hums: Partial<Record<'idle' | 'hold', Loop>> = {};
+  private spin: Loop | null = null;
   private chargerLoop: Loop | null = null;
   /** Bake timing of the last ready(), for the stats hook. */
   timing: BakeTiming | null = null;
@@ -125,20 +128,38 @@ export class Sfx {
     l.stop(this.ctx.currentTime + LOOP_FADE_S + 0.02);
   }
 
-  /** The grabber's loop: off, the idle hum, or the hold throb pitched by the carried mass. */
-  hum(state: 'off' | 'idle' | { holdingKg: number }): void {
-    if (this.ctx.state === 'closed') return;
-    const want = state === 'off' ? null : state === 'idle' ? 'idle' : 'hold';
-    for (const k of ['idle', 'hold'] as const) {
-      if (k !== want && this.hums[k]) {
-        this.release(this.hums[k]);
-        delete this.hums[k];
-      }
-    }
-    if (!want) return;
-    const l = (this.hums[want] ??= this.loop(want));
-    this.fade(l, LOOP_LEVEL[want]);
-    if (typeof state === 'object') l.setPitch(holdPitch(state.holdingKg), this.ctx.currentTime);
+  /** A gauss shot, at `at` for another player's gun (none for our own); `charged` adds the boom. */
+  gaussFire(at?: Vec3, charged = false): void {
+    this.play(charged ? 'gaussCharged' : 'gaussFire', at, { rate: rateIn(0.92, 1.08) });
+  }
+
+  /** The shock of holding a charge too long. */
+  gaussOvercharge(at?: Vec3): void {
+    this.play('gaussOvercharge', at, { rate: rateIn(0.85, 1.2) });
+  }
+
+  /** The zing where a beam glances off a wall. */
+  gaussZing(at: Vec3): void {
+    this.play('gaussZing', at, { rate: rateIn(0.9, 1.15) });
+  }
+
+  /** Starts our own gun's spin-up loop at its starting pitch; a no-op while it runs. */
+  gaussChargeStart(): void {
+    if (this.ctx.state === 'closed' || this.spin) return;
+    this.spin = this.loop('gaussSpin');
+    this.spin.setPitch(spinPitch(0), this.ctx.currentTime);
+    this.fade(this.spin, LOOP_LEVEL.gaussSpin);
+  }
+
+  /** The spin-up's pitch for a charge as a share (0 to 1) of a full one. */
+  gaussChargeSet(share: number): void {
+    this.spin?.setPitch(spinPitch(share), this.ctx.currentTime);
+  }
+
+  /** Fades the spin-up out: on a shot, an overcharge, a weapon switch or death. */
+  gaussChargeStop(): void {
+    this.release(this.spin);
+    this.spin = null;
   }
 
   /** A wall charger's loop while it charges. */

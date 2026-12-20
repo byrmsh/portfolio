@@ -234,208 +234,173 @@ const thudWorld: Recipe = {
   },
 };
 
-const grab: Recipe = {
-  len: 1.0,
-  variants: 3,
-  level: 0.6,
-  build(v) {
-    const f = span(v.r, 120, 130);
-    const body = env(v, [
+/**
+ * The gauss shot, measured: a 27 ms crack around 3 kHz, then a buzz on a
+ * 58.7 Hz harmonic series with broadband noise and hiss for 0.4 s, a 662 and
+ * 715 Hz ring with hiss bursts to 0.9 s, and the buzz's low tail to 1.4 s.
+ * `heavy` adds the charged shot's falling boom under it.
+ */
+function gaussShot(v: Voice, heavy: boolean): void {
+  const k = span(v.r, 0.98, 1.02);
+  // The crack.
+  chain(
+    noise(v, v.sh.white, 0, 0.045),
+    filt(v, 'bandpass', 3100 * k, 1.3),
+    filt(v, 'highpass', 1600),
+    env(v, [
       [0, 0],
-      [0.22, 1],
-      [0.86, 0.85],
-      [0.93, 0],
-    ]);
-    const trem = tremolo(v, 4.4, 0.2, 0, 0.95);
-    chain(body, trem, v.out);
-    chain(osc(v, 'sawtooth', f, 0, 0.95), filt(v, 'lowpass', 260, 0.9), body);
-    partials(
-      v,
-      [
-        [f / 2, 0.2],
-        [f * 1.41, 0.08],
-      ],
-      0,
-      0.95,
-      body,
-    );
-    // The opening hiss, then the crackle riding on top.
+      [0.002, 3.2],
+      [0.026, 2.2],
+      [0.04, 0],
+    ]),
+    v.out,
+  );
+  // The buzz: a sawtooth's harmonic series on 58.7 Hz, alive to the end.
+  const buzz = env(v, [
+    [0.02, 0],
+    [0.034, 1],
+    [0.4, 0.8],
+    [0.46, 0.4],
+    [0.9, 0.24],
+    [1.0, 0.2],
+    [1.25, 0.08],
+    [1.38, 0.035],
+    [1.42, 0],
+  ]);
+  chain(
+    osc(v, 'sawtooth', 58.7 * k, 0.02, 1.43),
+    filt(v, 'lowpass', 420, 0.9),
+    amp(v, 0.45),
+    buzz,
+    v.out,
+  );
+  // Broadband body and the hiss above 4 kHz.
+  chain(
+    noise(v, v.sh.pink, 0.02, 0.92),
+    filt(v, 'bandpass', 1100 * k, 0.45),
+    amp(v, 2.2),
+    env(v, [
+      [0.02, 0],
+      [0.034, 1],
+      [0.4, 0.75],
+      [0.46, 0.28],
+      [0.85, 0.14],
+      [0.92, 0],
+    ]),
+    v.out,
+  );
+  chain(
+    noise(v, v.sh.white, 0.02, 0.9),
+    filt(v, 'highpass', 4500),
+    filt(v, 'lowpass', 9000),
+    amp(v, 0.3),
+    env(v, [
+      [0.02, 0],
+      [0.04, 1],
+      [0.44, 0.6],
+      [0.5, 0.15],
+      [0.6, 0.8],
+      [0.72, 0.12],
+      [0.88, 0],
+    ]),
+    v.out,
+  );
+  // The ring that takes over at 0.45 s, throbbing at 4.5 Hz.
+  const ring = env(v, [
+    [0.42, 0],
+    [0.46, 0.5],
+    [0.8, 0.22],
+    [0.95, 0],
+  ]);
+  partials(
+    v,
+    [
+      [662 * k, 0.55],
+      [715 * k, 0.3],
+      [1324 * k, 0.06],
+    ],
+    0.42,
+    0.96,
+    ring,
+  );
+  chain(ring, tremolo(v, 4.5, 0.5, 0.42, 0.96), v.out);
+  if (heavy) {
+    // The charged shot's boom: a sine falling from 120 to 38 Hz through a soft clipper.
+    const s = osc(v, 'sine', 120, 0, 0.75);
+    s.frequency.exponentialRampToValueAtTime(38, v.t + 0.4);
     chain(
-      noise(v, v.sh.white, 0, 0.08),
-      filt(v, 'highpass', 4000),
+      s,
+      shaper(v, 2),
       env(v, [
         [0, 0],
-        [0.005, 0.16],
-        [0.07, 0],
+        [0.004, 0.9],
+        [0.18, 0.55],
+        [0.7, 0],
       ]),
       v.out,
     );
-    chain(
-      noise(v, v.sh.crackle, 0.02, 0.93),
-      filt(v, 'highpass', 5000),
-      env(v, [
-        [0.02, 0],
-        [0.1, 0.3],
-        [0.88, 0.26],
-        [0.93, 0],
-      ]),
-      v.out,
-    );
-  },
-};
+    withRoom(v, buzz, 0.25);
+  }
+}
 
-const drop: Recipe = {
-  len: 0.95,
+const gaussFire: Recipe = {
+  len: 1.5,
   variants: 3,
-  level: 0.6,
+  level: 0.55,
   build(v) {
-    const k = span(v.r, 0.96, 1.04);
-    // Hiss lead-in.
-    chain(
-      noise(v, v.sh.white, 0, 0.3),
-      filt(v, 'highpass', 3500),
-      filt(v, 'lowpass', 9000),
-      env(v, [
-        [0, 0],
-        [0.02, 0.43],
-        [0.24, 0.6],
-        [0.3, 0],
-      ]),
-      v.out,
-    );
-    // The tonal middle.
-    const mid = env(v, [
-      [0.2, 0],
-      [0.26, 1],
-      [0.5, 0.6],
-      [0.6, 0],
-    ]);
-    mid.connect(v.out);
-    partials(
-      v,
-      [
-        [557 * k, 0.4],
-        [240 * k, 0.38],
-        [158 * k, 0.25],
-        [70 * k, 0.3],
-      ],
-      0.2,
-      0.62,
-      mid,
-    );
-    // Crackle tail.
-    chain(
-      noise(v, v.sh.white, 0.5, 0.88),
-      filt(v, 'highpass', 3000),
-      filt(v, 'lowpass', 9000),
-      env(v, [
-        [0.5, 0],
-        [0.55, 0.7],
-        [0.8, 0.52],
-        [0.86, 0],
-      ]),
-      tremolo(v, 17, 0.8, 0.5, 0.88, 'square'),
-      v.out,
-    );
+    gaussShot(v, false);
   },
 };
 
-const punt: Recipe = {
-  len: 1.8,
+const gaussCharged: Recipe = {
+  len: 1.5,
+  variants: 2,
+  level: 0.8,
+  build(v) {
+    gaussShot(v, true);
+  },
+};
+
+/**
+ * An electric arc, measured from the overcharge shock: a buzz whose pitch
+ * jumps between `lo` and `hi` every few tens of milliseconds, under crackle
+ * bursts near 6 kHz, flat for its length and cut off at the end.
+ */
+function arc(v: Voice, len: number, lo: number, hi: number): void {
+  const e = env(v, [
+    [0, 0],
+    [0.006, 0.7],
+    [0.07, 1],
+    [len * 0.6, 0.8],
+    [len - 0.05, 0.7],
+    [len, 0],
+  ]);
+  e.connect(v.out);
+  const buzz = osc(v, 'sawtooth', span(v.r, lo, hi), 0, len + 0.01);
+  for (let t = 0.03; t < len; t += span(v.r, 0.025, 0.055))
+    buzz.frequency.setValueAtTime(span(v.r, lo, hi), v.t + t);
+  chain(buzz, filt(v, 'highpass', 250), filt(v, 'lowpass', 2400, 0.8), amp(v, 1), e);
+  chain(noise(v, v.sh.crackle, 0, len + 0.01), filt(v, 'bandpass', 5500, 1.4), amp(v, 0.5), e);
+  chain(noise(v, v.sh.white, 0, len + 0.01), filt(v, 'bandpass', 5500, 1.4), amp(v, 0.2), e);
+  chain(noise(v, v.sh.white, 0, len + 0.01), filt(v, 'bandpass', 1800, 0.8), amp(v, 0.3), e);
+}
+
+const gaussOvercharge: Recipe = {
+  len: 0.9,
   variants: 3,
-  level: 1,
+  level: 0.7,
   build(v) {
-    const f = span(v.r, 66, 76);
-    // The crack: driven noise and two bright partials for 120 ms.
-    const crack = env(v, [
-      [0, 0],
-      [0.002, 1],
-      [0.16, 0.05],
-      [0.18, 0],
-    ]);
-    chain(
-      noise(v, v.sh.white, 0, 0.19),
-      filt(v, 'bandpass', 1500, 0.7),
-      amp(v, 2),
-      shaper(v, 3),
-      crack,
-    );
-    partials(
-      v,
-      [
-        [586, 0.25],
-        [820, 0.2],
-      ],
-      0,
-      0.15,
-      crack,
-    );
-    // The body: held, fluttering, then a long decay.
-    const body = env(v, [
-      [0, 0],
-      [0.04, 0.6],
-      [0.18, 1],
-      [0.6, 0.85],
-      [1.0, 0.22],
-      [1.45, 0.02],
-      [1.55, 0],
-    ]);
-    const flutter = tremolo(v, span(v.r, 20, 36), 0.28, 0, 1.6);
-    chain(osc(v, 'sawtooth', f, 0, 1.6), filt(v, 'lowpass', 1500, 1), body);
-    partials(
-      v,
-      [
-        [f, 0.3],
-        [f / 2, 0.2],
-      ],
-      0,
-      1.6,
-      body,
-    );
-    chain(body, flutter);
-    withRoom(v, flutter, 0.3);
-    withRoom(v, crack, 0.3);
-    // Electric hiss tail.
-    chain(
-      noise(v, v.sh.crackle, 0.8, 1.55),
-      filt(v, 'highpass', 2200),
-      env(v, [
-        [0.8, 0],
-        [0.95, 0.42],
-        [1.4, 0.35],
-        [1.55, 0],
-      ]),
-      v.out,
-    );
+    arc(v, 0.84, 350, 650);
   },
 };
 
-const dry: Recipe = {
-  len: 0.22,
-  variants: 4,
+/** A short arc where a beam glances off a wall. */
+const gaussZing: Recipe = {
+  len: 0.3,
+  variants: 3,
   level: 0.35,
   build(v) {
-    const k = span(v.r, 0.97, 1.03);
-    const e = env(v, [
-      [0, 0],
-      [0.026, 1],
-      [0.05, 0.6],
-      [0.14, 0.1],
-      [0.16, 0],
-    ]);
-    e.connect(v.out);
-    partials(
-      v,
-      [
-        [375 * k, 0.75],
-        [117 * k, 0.5],
-        [586 * k, 0.05],
-        [1055 * k, 0.04],
-      ],
-      0,
-      0.17,
-      e,
-    );
+    arc(v, 0.25, 500, 900);
   },
 };
 
@@ -861,10 +826,10 @@ export const RECIPES = {
   hitFlesh,
   clangMetal,
   thudWorld,
-  grab,
-  drop,
-  punt,
-  dry,
+  gaussFire,
+  gaussCharged,
+  gaussOvercharge,
+  gaussZing,
   pickupHealth,
   pickupArmour,
   spawn,

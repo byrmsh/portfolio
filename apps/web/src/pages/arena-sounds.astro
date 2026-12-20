@@ -65,9 +65,10 @@ if (!import.meta.env.DEV) return new Response(null, { status: 404 });
       repo; only the numbers were kept.
     </p>
     <label
-      >Hold mass <input id="sfx-mass" type="range" min="0" max="80" value="40" />
-      <span id="sfx-mass-out"></span></label
+      >Gauss charge <input id="sfx-charge" type="range" min="0" max="100" value="100" />
+      <span id="sfx-charge-out"></span></label
     >
+    <button id="sfx-charge-run" type="button">spin up</button>
     <div id="sfx-bench">Baking...</div>
     <script>
       if (import.meta.env.DEV) void import('../scripts/arena/audio/dev');

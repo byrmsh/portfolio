@@ -13,7 +13,7 @@ import {
 } from '../../../lib/arena/audio-metrics';
 import { BAKE_SR, bakeAll } from './bake';
 import { Sfx } from './index';
-import { buildLoop, holdPitch, type LoopName } from './loops';
+import { buildLoop, spinPitch, type LoopName } from './loops';
 import { SFX_NAMES, type SfxName } from './recipes';
 import { makeShared } from './synth';
 import { LOOP_TARGETS, ONE_SHOT_TARGETS, type LoopTarget, type Target } from './targets';
@@ -59,15 +59,16 @@ const meanOf = (ms: SoundMetrics[]): SoundMetrics => {
 
 async function loopRow(name: LoopName): Promise<LoopRow> {
   const ctx = new OfflineAudioContext(1, 3 * SR, SR);
+  const target: LoopTarget = LOOP_TARGETS[name];
   const l = buildLoop(ctx, makeShared(ctx), name, 0, 3);
+  if (target.pitch) l.setPitch(target.pitch, 0);
   l.out.gain.value = 0.5;
   l.out.connect(ctx.destination);
   const buf = await ctx.startRendering();
-  // Skip the first half second so the LFOs are settled.
+  // Skip the first half second so the LFOs and the pitch glide are settled.
   const x = buf.getChannelData(0).subarray(SR / 2);
   const m = measure(x, SR);
   const am = amRate(x, SR);
-  const target = LOOP_TARGETS[name];
   const ok =
     relErr(m.centroid, target.centroid) <= LIMITS.centroid &&
     relErr(m.dominant, target.dominant) <= 0.05 &&
@@ -227,28 +228,46 @@ async function main(): Promise<void> {
       const name = what.slice(5) as LoopName;
       const off = loopOn === name;
       loopOn = off ? null : name;
-      sfx.hum('off');
+      sfx.gaussChargeStop();
       sfx.charger('off');
       if (off) return;
-      if (name === 'idle') sfx.hum('idle');
-      else if (name === 'hold') sfx.hum({ holdingKg: 40 });
-      else sfx.charger(name === 'chargeHealth' ? 'health' : 'armour');
+      if (name === 'gaussSpin') {
+        sfx.gaussChargeStart();
+        sfx.gaussChargeSet(chargeShare());
+      } else sfx.charger(name === 'chargeHealth' ? 'health' : 'armour');
       return;
     }
     sfx.play(what as SfxName);
   };
-  render(root, await pending, (n) => void onPlay(n));
-  // Mass sweep for the hold loop, to hear the pitch follow.
-  const mass = document.getElementById('sfx-mass') as HTMLInputElement | null;
-  const showMass = () => {
-    if (!mass) return;
-    if (sfx && loopOn === 'hold') sfx.hum({ holdingKg: Number(mass.value) });
-    const out = document.getElementById('sfx-mass-out');
+  // Charge sweep for the spin-up loop, to hear the pitch follow.
+  const charge = document.getElementById('sfx-charge') as HTMLInputElement | null;
+  const chargeShare = () => Number(charge?.value ?? 0) / 100;
+  const showCharge = () => {
+    if (sfx && loopOn === 'gaussSpin') sfx.gaussChargeSet(chargeShare());
+    const out = document.getElementById('sfx-charge-out');
     if (out)
-      out.textContent = `${mass.value} kg, pitch ×${holdPitch(Number(mass.value)).toFixed(3)}`;
+      out.textContent = `${Math.round(chargeShare() * 100)} %, pitch ×${spinPitch(chargeShare()).toFixed(2)}`;
   };
-  mass?.addEventListener('input', showMass);
-  showMass();
+  charge?.addEventListener('input', showCharge);
+  showCharge();
+  // Sweeps the spin-up from empty to full in 1.5 s, as a full multiplayer charge does.
+  document.getElementById('sfx-charge-run')?.addEventListener('click', () => {
+    void (async () => {
+      if (charge) charge.value = '0';
+      if (loopOn !== 'gaussSpin') await onPlay('loop:gaussSpin');
+      if (!charge) return;
+      const t0 = performance.now();
+      const step = () => {
+        if (loopOn !== 'gaussSpin') return;
+        const s = Math.min(1, (performance.now() - t0) / 1500);
+        charge.value = String(Math.round(s * 100));
+        showCharge();
+        if (s < 1) requestAnimationFrame(step);
+      };
+      step();
+    })();
+  });
+  render(root, await pending, (n) => void onPlay(n));
 }
 
 void main();

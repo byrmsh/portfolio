@@ -38,30 +38,29 @@ export const ONE_SHOT_TARGETS = {
     source: 'design',
     note: 'crowbar on concrete or wood',
   },
-  grab: {
-    duration: 0.93,
-    centroid: 400,
+  gaussFire: {
+    duration: 1.399,
+    centroid: 1109,
     source: 'measured',
-    note: 'grabber pickup: 125 Hz buzz with 6 to 8 kHz crackle',
+    note: 'gauss shot: 3 kHz crack, 58.7 Hz buzz 0.4 s, 662 and 715 Hz ring, low tail',
   },
-  drop: {
-    duration: 0.85,
-    centroid: 2800,
-    source: 'measured',
-    note: 'grabber drop: hiss, 557 and 240 Hz tone, crackle tail',
+  gaussCharged: {
+    duration: 1.4,
+    centroid: 800,
+    source: 'design',
+    note: 'the gauss shot plus a boom falling from 120 to 38 Hz',
   },
-  punt: {
-    duration: 1.55,
-    centroid: 380,
+  gaussOvercharge: {
+    duration: 0.847,
+    centroid: 1918,
     source: 'measured',
-    note: 'grabber punt: crack, 70 Hz body with 20 to 38 Hz flutter, hiss tail',
+    note: 'overcharge shock: arc jumping 350 to 650 Hz, 6 kHz crackle, cut off',
   },
-  dry: {
-    duration: 0.15,
-    centroid: 300,
-    dominant: 375,
-    source: 'measured',
-    note: 'grabber dry fire: 375 Hz and 117 Hz thunk',
+  gaussZing: {
+    duration: 0.25,
+    centroid: 2300,
+    source: 'design',
+    note: 'a short arc where a beam glances off a wall',
   },
   pickupHealth: {
     duration: 0.77,
@@ -136,24 +135,20 @@ export interface LoopTarget {
   dominant: number;
   /** Amplitude-modulation rate in Hz. */
   am: number;
+  /** The loop's pitch scale when measured (1 when omitted). */
+  pitch?: number;
   source: 'measured';
   note: string;
 }
 
 export const LOOP_TARGETS = {
-  idle: {
-    centroid: 132,
-    dominant: 111,
-    am: 5.2,
+  gaussSpin: {
+    centroid: 830,
+    dominant: 1160,
+    am: 18.2,
+    pitch: 2.5,
     source: 'measured',
-    note: 'grabber hum: 111 Hz, partial at 357 Hz 16 dB down',
-  },
-  hold: {
-    centroid: 139,
-    dominant: 123,
-    am: 12.3,
-    source: 'measured',
-    note: 'grabber hold: 123 Hz, 12.3 Hz throb',
+    note: 'gauss spin-up at full charge: 1160 Hz pulsing at 18 Hz; 464 Hz and 7.3 Hz at pitch 1',
   },
   chargeHealth: {
     centroid: 320,

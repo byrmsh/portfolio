@@ -244,7 +244,6 @@ export class ArenaSession {
         this.weapon = slot === 0 ? (this.weapon === 1 ? 2 : 1) : slot;
         this.viewmodel.setWeapon(this.weapon);
         this.weaponHudUpdate();
-        this.hum();
       },
     });
     const spawn = this.map.spawns[0];
@@ -683,7 +682,6 @@ export class ArenaSession {
     else this.predictor.reset(self.state);
     if (self.alive !== this.alive) {
       this.alive = self.alive;
-      this.hum();
       if (!self.alive) {
         this.diedAt = now;
         this.hud.deathCard({
@@ -717,29 +715,25 @@ export class ArenaSession {
     this.hud.setWeapon(this.weapon, { charge, holdingKg: null });
   }
 
-  /** The gun's loop: off on the crowbar or dead, else the idle hum. */
-  private hum() {
-    if (this.weapon !== 2 || !this.alive) this.sfx?.hum('off');
-    else this.sfx?.hum('idle');
-  }
-
   /**
-   * Sound hook for the audio slice: a gauss one-shot, heard at `at` (none for our own gun).
+   * A gauss one-shot, heard at `at` (none for our own gun).
    * 'fire' is a primary shot, 'charged' a charged one, 'overcharge' the shock at 10 s.
-   * A stub until the gauss recipes exist; wire it to `this.sfx?.play(...)` then.
    */
   private gaussSound(kind: 'fire' | 'charged' | 'overcharge', at?: Vec3) {
-    void kind;
-    void at;
+    if (kind === 'overcharge') this.sfx?.gaussOvercharge(at);
+    else this.sfx?.gaussFire(at, kind === 'charged');
   }
 
   /**
-   * Sound hook for the audio slice: called every tick with our own gun's charge in inputs
-   * (null when not charging). The spin-up loop's pitch follows it: 1.10 at the start, 1.50 at
-   * GAUSS.chargeMin (15), then linear to 2.50 at GAUSS.chargeFull (45). A stub until the loop exists.
+   * Called every tick with our own gun's charge in inputs (null when not charging). The
+   * spin-up loop's pitch follows it: 1.10 at the start, 1.50 at GAUSS.chargeMin (15), then
+   * linear to 2.50 at GAUSS.chargeFull (45).
    */
   private gaussSpin(charge: number | null) {
-    void charge;
+    if (!this.sfx) return;
+    if (charge === null) return this.sfx.gaussChargeStop();
+    this.sfx.gaussChargeStart();
+    this.sfx.gaussChargeSet(charge / GAUSS.chargeFull);
   }
 
   private propAt(id: number): { x: number; y: number; z: number } | undefined {
