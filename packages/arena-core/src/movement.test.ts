@@ -137,6 +137,105 @@ describe('jumping', () => {
   });
 });
 
+describe('long jump', () => {
+  const C = Buttons.Crouch;
+  const J = Buttons.Jump;
+  /** From a take-off state, flies until landing: the take-off step, the distance, and the feet apex above the start. */
+  const flight = (start: PlayerState, takeoff: MoveCmd) => {
+    const first = stepPlayer(start, takeoff, world, []);
+    let s = first.state;
+    let apex = s.y;
+    let ticks = 1;
+    while (!s.onGround && ticks < 120) {
+      s = stepPlayer(s, cmd({ forward: 1, buttons: C, yaw: takeoff.yaw }), world, []).state;
+      apex = Math.max(apex, s.y);
+      ticks++;
+    }
+    return {
+      first,
+      ticks,
+      distance: Math.hypot(s.x - start.x, s.z - start.z),
+      apex: apex - start.y,
+    };
+  };
+  const running = () => run(standing(), cmd({ forward: 1 }), 30, world);
+
+  it('takes off at 560 units/s along the view and 299 units/s up, past the bunny-hop cap', () => {
+    const f = flight(running(), cmd({ forward: 1, buttons: C | J }));
+    expect(f.first.longJump).toBe(true);
+    expect(f.first.state.vz).toBeCloseTo(-MOVE.longJumpSpeed, 6);
+    expect(f.first.state.vx).toBeCloseTo(0, 9);
+    expect(MOVE.longJumpSpeed).toBeCloseTo(350 * 1.6 * 0.0254, 6);
+    expect(MOVE.longJumpUp).toBeCloseTo(Math.sqrt(2 * 800 * 56) * 0.0254, 3);
+    expect(hspeed(f.first.state)).toBeGreaterThan(MOVE.bhopCap);
+  });
+
+  it('covers about 10.6 m and rises 1.42 m from a ducked run', () => {
+    // Ducked within the window of the crouch press, crawling at 2.7 m/s.
+    const ducked = run(running(), cmd({ forward: 1, buttons: C }), 15, world);
+    expect(ducked.ducked).toBe(true);
+    const f = flight(ducked, cmd({ forward: 1, buttons: C | J }));
+    expect(f.first.longJump).toBe(true);
+    // Flat ground: 2 * 7.603 / 20.32 = 0.748 s aloft, 14.224 * 0.748 = 10.64 m.
+    expect(f.distance).toBeGreaterThan(10.4);
+    expect(f.distance).toBeLessThan(11.2);
+    expect(f.apex).toBeGreaterThan(1.4);
+    expect(f.apex).toBeLessThan(1.44);
+  });
+
+  it('goes where the view faces, not where the player was moving', () => {
+    const strafing = run(standing(), cmd({ side: 1 }), 30, world);
+    const r = stepPlayer(strafing, cmd({ side: 1, buttons: C | J, yaw: Math.PI / 2 }), world, []);
+    expect(r.longJump).toBe(true);
+    expect(r.state.vx).toBeCloseTo(-MOVE.longJumpSpeed, 6);
+    // Only the same tick's air acceleration (capped at 0.76 m/s) is added sideways.
+    expect(Math.abs(r.state.vz)).toBeLessThanOrEqual(MOVE.airWishCap + 1e-9);
+  });
+
+  it('is a plain jump when standing still', () => {
+    const r = stepPlayer(standing(), cmd({ buttons: C | J }), world, []);
+    expect(r.longJump).toBe(false);
+    expect(r.state.vy).toBeCloseTo(MOVE.jumpSpeed - (MOVE.gravity / 30) * 0.5 * 2, 6);
+    expect(hspeed(r.state)).toBe(0);
+  });
+
+  it('is a plain jump when not crouching', () => {
+    const r = stepPlayer(running(), cmd({ forward: 1, buttons: J }), world, []);
+    expect(r.longJump).toBe(false);
+    expect(hspeed(r.state)).toBeLessThanOrEqual(MOVE.maxSpeed + 1e-6);
+  });
+
+  it('is a plain jump once crouch has been held past 1 s', () => {
+    const late = run(running(), cmd({ forward: 1, buttons: C }), MOVE.longJumpWindow, world);
+    expect(late.crouchTicks).toBe(MOVE.longJumpWindow);
+    const r = stepPlayer(late, cmd({ forward: 1, buttons: C | J }), world, []);
+    expect(r.longJump).toBe(false);
+    const fresh = run(late, cmd({ forward: 1 }), 1, world);
+    expect(stepPlayer(fresh, cmd({ forward: 1, buttons: C | J }), world, []).longJump).toBe(true);
+  });
+
+  it('chains on landing while crouch and jump stay held, until the crouch window closes', () => {
+    const jumps: boolean[] = [];
+    let grounded = true;
+    run(running(), cmd({ forward: 1, buttons: C | J }), 90, world, [], (r) => {
+      if (grounded && !r.state.onGround) jumps.push(r.longJump);
+      grounded = r.state.onGround;
+    });
+    expect(jumps.slice(0, 2)).toEqual([true, true]);
+    expect(jumps.length).toBeGreaterThanOrEqual(3);
+    expect(jumps[2]).toBe(false);
+  });
+
+  it('still bunny hops with jump held and crouch up', () => {
+    let jumps = 0;
+    run(running(), cmd({ forward: 1, buttons: J }), 90, world, [], (r) => {
+      expect(r.longJump).toBe(false);
+      if (r.state.vy > 6) jumps++;
+    });
+    expect(jumps).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('ducking and stepping', () => {
   it('eases the eye down over 12 ticks on the ground', () => {
     const half = run(standing(), cmd({ buttons: Buttons.Crouch }), 6, world);

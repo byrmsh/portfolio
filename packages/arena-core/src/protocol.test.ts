@@ -44,6 +44,7 @@ const self = (): SelfState => ({
     onGround: true,
     ducked: false,
     duckTicks: 3,
+    crouchTicks: 7,
     jumpHeld: true,
   },
   alive: true,

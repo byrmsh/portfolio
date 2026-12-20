@@ -99,6 +99,8 @@ export class Predictor {
   private offY = 0;
   private offZ = 0;
   private offAt = 0;
+  /** The newest applied input took off with a long jump (replays leave it alone). */
+  longJumped = false;
   readonly stats: PredictStats = {
     corrections: 0,
     snaps: 0,
@@ -131,7 +133,7 @@ export class Predictor {
       this.gun = shot.next;
       if (shot.fire?.charged) state = applyRecoil(state, gun.yaw, gun.pitch, shot.fire.damage);
     }
-    return { state, touched: r.touchedDynamic, shot };
+    return { state, touched: r.touchedDynamic, shot, longJump: r.longJump };
   }
 
   /** Starts over from a server state (join, respawn, death). */
@@ -151,6 +153,7 @@ export class Predictor {
   ): GaussStep | null {
     if (!this.state) return null;
     const r = this.step(this.state, cmd, gun, dynamic);
+    this.longJumped = r.longJump;
     this.prev = this.state;
     this.state = r.state;
     this.pending.push({ seq, cmd, gun, touched: r.touched });

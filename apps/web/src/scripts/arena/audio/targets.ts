@@ -128,6 +128,12 @@ export const ONE_SHOT_TARGETS = {
     note: 'bright ding to the killer',
   },
   land: { duration: 0.14, centroid: 400, source: 'design', note: 'landing thud' },
+  longJump: {
+    duration: 0.42,
+    centroid: 900,
+    source: 'design',
+    note: 'long jump module: air band rising to 1.5 kHz then falling, a take-off hiss',
+  },
 } as const satisfies Record<string, Target>;
 
 export interface LoopTarget {

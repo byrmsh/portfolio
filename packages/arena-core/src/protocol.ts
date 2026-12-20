@@ -654,7 +654,7 @@ function writeSelf(view: DataView, at: number, s: SelfState): void {
   view.setUint16(at + 30, s.attackReadyTick & 0xffff, true);
   view.setUint16(at + 32, clamp(s.gauss.charge, 0, 0xffff), true);
   view.setUint8(at + 34, u8c(s.gauss.readyIn));
-  view.setUint8(at + 35, 0);
+  view.setUint8(at + 35, u8c(st.crouchTicks));
 }
 
 function readSelf(r: Reader): SelfState {
@@ -675,7 +675,7 @@ function readSelf(r: Reader): SelfState {
   const attackReadyTick = r.u16();
   const charge = r.u16();
   const readyIn = r.u8();
-  r.u8();
+  const crouchTicks = r.u8();
   return {
     state: {
       x,
@@ -687,6 +687,7 @@ function readSelf(r: Reader): SelfState {
       onGround: (flags & 2) !== 0,
       ducked: (flags & 4) !== 0,
       duckTicks,
+      crouchTicks,
       jumpHeld: (flags & 8) !== 0,
     },
     alive: (flags & 1) !== 0,

@@ -12,6 +12,7 @@ import {
   CROWBAR,
   GAUSS,
   MATCH,
+  MOVE,
   eyeHeight,
   traceGauss,
   viewDir,
@@ -134,6 +135,8 @@ export class ArenaSession {
   private reconciled = -1;
   private alive = true;
   private diedAt = 0;
+  /** The long jump's upward view kick in degrees, decaying as HL's PM_DropPunchAngle does. */
+  private punchDeg = 0;
   private acc = 0;
   private lastNow = 0;
   /** The render tick remote players were last sampled at, for the debug hook. */
@@ -294,6 +297,7 @@ export class ArenaSession {
         onGround: true,
         ducked: false,
         duckTicks: 0,
+        crouchTicks: 0,
         jumpHeld: false,
         vx: 0,
         vy: 0,
@@ -546,6 +550,10 @@ export class ArenaSession {
     const gun = { buttons: s.buttons, weapon: this.weapon, yaw: s.yaw, pitch: s.pitch };
     const shot = this.alive ? this.predictor.apply(this.seq, s.cmd, this.solids, gun) : null;
     if (shot?.fire) this.gaussShot(shot.fire.charged, shot.fire.damage, s.yaw, s.pitch);
+    if (this.alive && this.predictor.longJumped) {
+      if (!this.reducedMotion) this.punchDeg = MOVE.longJumpPunchDeg;
+      this.sfx?.play('longJump');
+    }
     this.weaponHudUpdate();
     if (s.buttons & Buttons.Fire && !(s.buttons & Buttons.Paused)) this.fire(now);
   }
@@ -647,10 +655,12 @@ export class ArenaSession {
           onGround: true,
           ducked: false,
           duckTicks: 0,
+          crouchTicks: 0,
           jumpHeld: false,
         };
+    this.punchDeg = Math.max(0, this.punchDeg - (10 + this.punchDeg * 0.5) * dt);
     this.ctrl.frame(dt, state, {
-      punch: 0,
+      punch: (this.punchDeg * Math.PI) / 180,
       kick: 0,
       deadT: this.alive ? null : (now - this.diedAt) / 1000,
     });

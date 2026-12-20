@@ -43,6 +43,7 @@ export const standing = (o: Partial<PlayerState> = {}): PlayerState => ({
   onGround: true,
   ducked: false,
   duckTicks: 0,
+  crouchTicks: 0,
   jumpHeld: false,
   ...o,
 });

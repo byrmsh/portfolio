@@ -821,6 +821,43 @@ const land: Recipe = {
   },
 };
 
+/** The long jump module firing: a pneumatic hiss under a rising, then falling, air band. */
+const longJump: Recipe = {
+  len: 0.5,
+  variants: 2,
+  level: 0.55,
+  build(v) {
+    const k = span(v.r, 0.95, 1.05);
+    const band = filt(v, 'bandpass', 380 * k, 1.6);
+    band.frequency.setValueAtTime(380 * k, v.t);
+    band.frequency.exponentialRampToValueAtTime(1500 * k, v.t + 0.12);
+    band.frequency.exponentialRampToValueAtTime(420 * k, v.t + 0.42);
+    chain(
+      noise(v, v.sh.pink, 0, 0.45),
+      band,
+      amp(v, 3),
+      env(v, [
+        [0, 0],
+        [0.03, 1],
+        [0.14, 0.75],
+        [0.42, 0],
+      ]),
+      v.out,
+    );
+    // The release: a short bright hiss at take-off.
+    chain(
+      noise(v, v.sh.white, 0, 0.1),
+      filt(v, 'highpass', 2600),
+      env(v, [
+        [0, 0],
+        [0.004, 0.6],
+        [0.08, 0],
+      ]),
+      v.out,
+    );
+  },
+};
+
 export const RECIPES = {
   swing,
   hitFlesh,
@@ -841,6 +878,7 @@ export const RECIPES = {
   flatline,
   killConfirm,
   land,
+  longJump,
 } satisfies Record<string, Recipe>;
 
 export type SfxName = keyof typeof RECIPES;

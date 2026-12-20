@@ -15,6 +15,8 @@ export interface PlayerState {
   onGround: boolean;
   ducked: boolean;
   duckTicks: number;
+  /** Ticks crouch has been held, 0 when released, capped at 255; a press while already ducked starts at the cap (no long jump window). */
+  crouchTicks: number;
   jumpHeld: boolean;
 }
 
@@ -37,6 +39,8 @@ export interface StepResult {
   landingSpeed: number;
   /** The sweep hit a dynamic box (a prop or another player) this step (prediction metrics skip these ticks). */
   touchedDynamic: boolean;
+  /** This step took off with the long jump module. */
+  longJump: boolean;
 }
 
 /** How far the feet rise when ducking in the air (the box shrinks about its centre). */
@@ -80,6 +84,7 @@ export function roundState(s: PlayerState): PlayerState {
     onGround: s.onGround,
     ducked: s.ducked,
     duckTicks: s.duckTicks,
+    crouchTicks: s.crouchTicks,
     jumpHeld: s.jumpHeld,
   };
 }
@@ -95,6 +100,7 @@ export function spawnState(x: number, z: number, groundY: number): PlayerState {
     onGround: true,
     ducked: false,
     duckTicks: 0,
+    crouchTicks: 0,
     jumpHeld: false,
   });
 }
@@ -234,6 +240,13 @@ export function stepPlayer(
   let duckTicks = s.duckTicks;
   const crouch = (cmd.buttons & Buttons.Crouch) !== 0;
   const jump = (cmd.buttons & Buttons.Jump) !== 0;
+  const crouchTicks = !crouch
+    ? 0
+    : s.crouchTicks > 0
+      ? Math.min(255, s.crouchTicks + 1)
+      : s.ducked
+        ? 255
+        : 1;
 
   // Duck.
   if (crouch) {
@@ -264,14 +277,28 @@ export function stepPlayer(
   }
 
   // Jump whenever it is held on the ground (auto bunny hop); the bunny-hop cap cuts the take-off speed.
+  // Crouched within the window of the crouch press and moving, it is a long jump instead: HL sets the
+  // velocity outright after the cap, so the cap never touches it.
+  let longJump = false;
   if (jump && onGround) {
     const hs = Math.hypot(b.vx, b.vz);
-    if (hs > MOVE.bhopCap) {
-      const k = MOVE.bhopCut / hs;
-      b.vx *= k;
-      b.vz *= k;
+    if (
+      crouch &&
+      crouchTicks <= MOVE.longJumpWindow &&
+      Math.hypot(b.vx, b.vy, b.vz) > MOVE.longJumpMinSpeed
+    ) {
+      b.vx = -Math.sin(cmd.yaw) * MOVE.longJumpSpeed;
+      b.vz = -Math.cos(cmd.yaw) * MOVE.longJumpSpeed;
+      b.vy = MOVE.longJumpUp;
+      longJump = true;
+    } else {
+      if (hs > MOVE.bhopCap) {
+        const k = MOVE.bhopCut / hs;
+        b.vx *= k;
+        b.vz *= k;
+      }
+      b.vy = MOVE.jumpSpeed;
     }
-    b.vy = MOVE.jumpSpeed;
     onGround = false;
   }
 
@@ -348,10 +375,12 @@ export function stepPlayer(
       onGround: grounded,
       ducked: b.ducked,
       duckTicks,
+      crouchTicks,
       jumpHeld: jump,
     },
     landingSpeed,
     touchedDynamic: out.touchedDynamic,
+    longJump,
   };
 }
 

@@ -28,6 +28,7 @@ function place(bot: Bot, x: number, z: number, y = 0) {
     onGround: y === 0,
     ducked: false,
     duckTicks: 0,
+    crouchTicks: 0,
   });
   p.protectUntil = 0;
 }
