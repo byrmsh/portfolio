@@ -95,6 +95,8 @@ export class Vitals {
       `scaleX(${Math.min(1, a / 100)})`;
     this.health.el.classList.toggle('is-low', h < LOW);
     this.armour.el.classList.toggle('is-empty', a === 0);
+    // Past 100 only the power battery's charge: the meter stays full and turns its colour.
+    this.armour.el.classList.toggle('is-over', a > 100);
     this.onValues(h, a);
     this.scheduleLive();
   }

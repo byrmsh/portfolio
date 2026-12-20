@@ -257,6 +257,14 @@ html[data-theme='dark'] .arena-hud {
   transition: transform 0.2s ease-out;
 }
 
+.arena-vital--armour.is-over .arena-vital__meter > span {
+  background: #38bdf8;
+}
+
+.arena-vital--armour.is-over .arena-num {
+  color: #7dd3fc;
+}
+
 .arena-vital--armour.is-empty .arena-num,
 .arena-vital--armour.is-empty .arena-vital__icon {
   opacity: 0.45;
