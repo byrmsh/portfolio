@@ -6,10 +6,12 @@
 
 import { BoxGeometry, type BufferGeometry, CircleGeometry, CylinderGeometry } from 'three';
 import { model, piece } from './kit';
-import { GRABBER_DARK, INK, STEEL, WOOD, WOOD_DARK } from './palette';
+import { BRASS, GRABBER_DARK, INK, SHELL_RED, STEEL, WOOD, WOOD_DARK } from './palette';
 
 /** Where the barrel's axis runs (y) and where its muzzle ends (z). */
 export const SHOTGUN_MUZZLE = { y: 0.105, z: -0.46 } as const;
+/** The ejection port on the receiver's right side, where a spent shell leaves. */
+export const SHOTGUN_PORT = { x: 0.028, y: 0.098, z: -0.01 } as const;
 /** The tube magazine's axis height, under the barrel. */
 const TUBE_Y = 0.07;
 /** Where the receiver ends and the barrel and tube begin. */
@@ -25,7 +27,11 @@ export function shotgunBody(): BufferGeometry {
   return model([
     // The receiver: a dark steel box, an ejection port on its right side.
     piece(new BoxGeometry(0.052, 0.07, 0.17), GRABBER_DARK, { y: 0.085, z: 0.005 }),
-    piece(new BoxGeometry(0.002, 0.022, 0.06), INK, { x: 0.027, y: 0.098, z: -0.01 }),
+    piece(new BoxGeometry(0.002, 0.022, 0.06), INK, {
+      x: 0.027,
+      y: SHOTGUN_PORT.y,
+      z: SHOTGUN_PORT.z,
+    }),
     // The trigger guard and trigger.
     piece(new BoxGeometry(0.016, 0.012, 0.06), INK, { y: 0.032, z: 0.02 }),
     piece(new BoxGeometry(0.008, 0.03, 0.008), STEEL, { y: 0.045, z: 0.01 }),
@@ -72,5 +78,13 @@ export function shotgunBody(): BufferGeometry {
         z: pumpZ + dz,
       }),
     ),
+  ]);
+}
+
+/** A spent 12-gauge shell, 7 cm long along Z, centred: a red hull on a brass head. */
+export function shotgunShell(): BufferGeometry {
+  return model([
+    piece(new CylinderGeometry(0.0105, 0.0105, 0.052, 6), SHELL_RED, { z: -0.009, ...alongZ }),
+    piece(new CylinderGeometry(0.0115, 0.0115, 0.018, 6), BRASS, { z: 0.026, ...alongZ }),
   ]);
 }

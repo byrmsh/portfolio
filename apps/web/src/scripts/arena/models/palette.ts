@@ -31,6 +31,9 @@ export const GRABBER_DARK = '#3f3f46';
 
 export const WOOD = '#a47148';
 export const WOOD_DARK = '#7c5232';
+/** A spent shotgun shell: a red hull on a brass head. */
+export const SHELL_RED = '#b91c1c';
+export const BRASS = '#d4a72c';
 export const WOOD_FRAME = '#6b4428';
 
 /** The thrown bombs: the frag's olive drab, the smoke canister and its band, the flash's body. */
