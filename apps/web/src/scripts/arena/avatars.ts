@@ -18,7 +18,7 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three';
-import type { PlayerView, Vec3 } from '@portfolio/arena-core';
+import { wrapAngle, type PlayerView, type Vec3 } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
 import { crowbarGeometry } from './models/crowbar';
 import {
@@ -92,6 +92,9 @@ interface AvatarState {
   ground: number;
   seen: number;
 }
+
+/** Body yaw smoothing rate (1/s). */
+const YAW_RATE = 20;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -226,6 +229,8 @@ export class Avatars {
   private readonly cores: InstancedMesh;
   private readonly states = new Map<number, AvatarState>();
   private readonly pose = restPose();
+  /** The view drawn this frame: the sample with the smoothed body yaw. */
+  private readonly drawn = {} as PlayerView;
   private readonly posed = newPosed();
   private now = 0;
   private readonly m = new Matrix4();
@@ -293,7 +298,8 @@ export class Avatars {
       const deadT = s.deadAt ? (nowMs - s.deadAt) / 1000 : null;
       if (deadT !== null && deadT > ANIM.fall + ANIM.lieS + ANIM.sinkS) continue;
       const swingT = s.swingAt ? (nowMs - s.swingAt) / 1000 : null;
-      poseResearcher(animate(v, s, { swingT, deadT }, this.pose), this.posed);
+      Object.assign(this.drawn, v, { yaw: s.yaw });
+      poseResearcher(animate(this.drawn, s, { swingT, deadT }, this.pose), this.posed);
       drawn++;
 
       // Instance colour: hair, then the hit flash and the spawn shimmer over everything.
@@ -452,12 +458,16 @@ export class Avatars {
       const speed = Math.hypot(v.x - s.x, v.z - s.z) / dt;
       // A respawn or a snap teleports: ignore jumps above a sprint.
       if (speed < 20) s.speed += (speed - s.speed) * Math.min(1, dt * 12);
-      const stride = s.speed > 5 ? 1.6 : 1.0;
+      // Stride grows from 1 m at a walk to 1.6 m at a run, without a step that would jerk the legs.
+      const stride = 1 + 0.6 * smooth(clamp((s.speed - 3.5) / 3, 0, 1));
       s.phase = (s.phase + ((s.speed * dt) / stride) * 2 * Math.PI) % (Math.PI * 2);
     }
+    // Body yaw eases toward the sampled yaw (time constant 50 ms), so the 30 Hz yaw
+    // steps do not twitch the body; a respawn or a teleport snaps it.
+    const jumped = Math.hypot(v.x - s.x, v.z - s.z) > 4 || s.alive !== v.alive;
+    s.yaw = jumped ? v.yaw : s.yaw + wrapAngle(v.yaw - s.yaw) * Math.min(1, dt * YAW_RATE);
     s.x = v.x;
     s.z = v.z;
-    s.yaw = v.yaw;
     s.ground = v.y;
     const ease = (from: number, to: number, rate: number) =>
       from + (to - from) * Math.min(1, dt * rate);
