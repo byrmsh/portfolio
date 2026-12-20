@@ -72,7 +72,7 @@ import { Beams } from './beams';
 import { BombsView } from './bombs-view';
 import { Explosions } from './explosions';
 import { Effects } from './effects';
-import { boxNormal, muzzleWorld, type PelletFx, ShotFx } from './shot-fx';
+import { boxNormal, muzzleWorld, type PelletFx, SHOT_PUNCH_DEG, ShotFx } from './shot-fx';
 import { PickupsView } from './pickups-view';
 import { PropsView } from './props-view';
 import { buildArenaTown, type ArenaTown } from './town';
@@ -740,6 +740,12 @@ export class ArenaSession {
   private shotgunShot(fire: ShotgunFire, seed: number, yaw: number, pitch: number, now: number) {
     const double = fire === 'double';
     this.viewmodel.shotgunShot(double);
+    // HL's V_PunchAxis: the view snaps up and drops back as the long jump's kick does.
+    if (!this.reducedMotion)
+      this.punchDeg = Math.max(
+        this.punchDeg,
+        double ? SHOT_PUNCH_DEG.double : SHOT_PUNCH_DEG.single,
+      );
     this.sfx?.shotgunFire(undefined, double);
     this.pumps.push({
       at: now + (double ? SHOTGUN.doublePumpAfter : SHOTGUN.pumpAfter) * TICK_MS,
