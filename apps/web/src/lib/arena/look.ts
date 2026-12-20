@@ -54,6 +54,8 @@ export class LookFilter {
   private recent = 0;
   private at = -Infinity;
   private settleUntil = -Infinity;
+  /** Moves dropped in the settle window and as spikes, and the largest dropped (counts), for telemetry. */
+  readonly dropped = { settle: 0, spikes: 0, max: 0 };
 
   /** The pointer lock was taken or lost at `now` (ms, the events' clock). */
   lockChanged(now: number): void {
@@ -64,14 +66,21 @@ export class LookFilter {
 
   /** Whether a move of (dx, dy) counts at `now` should turn the view. */
   accept(dx: number, dy: number, now: number): boolean {
-    if (now < this.settleUntil) return false;
     const m = Math.max(Math.abs(dx), Math.abs(dy));
-    if (!Number.isFinite(m)) return false;
+    if (now < this.settleUntil) return this.drop('settle', m);
+    if (!Number.isFinite(m)) return this.drop('spikes', 0);
     const recent = this.recent * Math.exp(-Math.max(0, now - this.at) / RECENT_TAU_MS);
-    if (m > SPIKE_MIN && m > SPIKE_RATIO * Math.max(recent, SPIKE_FLOOR)) return false;
+    if (m > SPIKE_MIN && m > SPIKE_RATIO * Math.max(recent, SPIKE_FLOOR))
+      return this.drop('spikes', m);
     this.recent = recent + (m - recent) * 0.5;
     this.at = now;
     return true;
+  }
+
+  private drop(kind: 'settle' | 'spikes', m: number): false {
+    this.dropped[kind]++;
+    if (Number.isFinite(m) && m > this.dropped.max) this.dropped.max = m;
+    return false;
   }
 }
 

@@ -222,11 +222,11 @@ const enTranslations = {
     crowbar_locked: 'Crowbar locked. Log in with GitHub to unlock it.',
     unlock_title: 'Log in with GitHub to unlock the crowbar for Pegman',
     unlock_body:
-      'The arena uses your GitHub login as your name. It reads your public profile only.',
+      'The arena uses your GitHub login as your name. It reads your public profile only. While you play, it sends frame rate, network and error stats to this site to fix bugs, never keys, chat or positions.',
     unlock_button: 'Log in',
     signin_title: 'Sign in to play',
     signin_body:
-      'The arena uses your GitHub login as your name. It reads your public profile only.',
+      'The arena uses your GitHub login as your name. It reads your public profile only. While you play, it sends frame rate, network and error stats to this site to fix bugs, never keys, chat or positions.',
     signin_button: 'Sign in with GitHub',
     enter: 'Enter the arena',
     click_to_play: 'Click to play',

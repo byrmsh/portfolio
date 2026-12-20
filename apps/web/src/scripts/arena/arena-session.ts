@@ -36,6 +36,7 @@ import { Scene, Vector3 } from 'three';
 import { Disposer } from '../explorer/scene/disposer';
 import { mountArenaStyles } from './styles';
 import { detectQuality } from '../explorer/scene/quality';
+import { Telemetry } from './telemetry';
 import { PageShell } from '../explorer/scene/shell';
 import { Stage } from '../explorer/scene/stage';
 import { ThemeFade } from '../explorer/scene/theme-fade';
@@ -150,6 +151,7 @@ export class ArenaSession {
   private readonly heads = new Map<number, { x: number; y: number; z: number }>();
   private readonly v = new Vector3();
   private debug: { frame(now: number): void; remove(): void } | null = null;
+  private telemetry: Telemetry | null = null;
 
   constructor(
     private readonly ctx: ArenaContext,
@@ -256,6 +258,21 @@ export class ArenaSession {
     this.disposer.add(() => window.clearTimeout(this.retryTimer));
     this.disposer.add(() => this.connectAbort?.abort());
     this.disposer.add(() => this.net?.close());
+    this.telemetry = new Telemetry({
+      renderer: this.stage.renderer,
+      canvas: this.stage.canvas,
+      camera: this.stage.camera,
+      touch: this.touch,
+      quality: `dpr${quality.dpr}/sm${quality.shadowMapSize}`,
+      signal,
+      predict: () => this.predictor.stats,
+      interp: () => this.buffer.stats,
+      look: () => this.ctrl.lookDrops,
+      unadjusted: () => this.ctrl.unadjusted,
+      net: () => this.net?.arrivalStats() ?? null,
+      players: () => this.sampled.players,
+    });
+    this.disposer.add(() => this.telemetry?.stop());
     if (debugEnabled()) {
       this.debug = installDebug({
         state: () => this.ui,
@@ -355,7 +372,13 @@ export class ArenaSession {
     this.reconciled = -1;
     try {
       this.net = await Net.open(
-        { url: wsUrl(), mapHash: this.hash, touch: this.touch, signal: abort.signal },
+        {
+          url: wsUrl(),
+          mapHash: this.hash,
+          touch: this.touch,
+          signal: abort.signal,
+          onClose: (code, reason, clean) => this.telemetry?.wsClose(code, reason, clean),
+        },
         {
           welcome: (m) => {
             this.buffer.reset();
@@ -372,7 +395,9 @@ export class ArenaSession {
               });
             else this.roster.delete(m.id);
           },
-          scoreboard: (m) =>
+          scoreboard: (m) => {
+            const mine = m.rows.find((r) => r.id === this.you);
+            if (mine) this.telemetry?.rtt(mine.ping);
             this.hud.scoreboard(
               m.rows.map((r) => {
                 const who = this.roster.get(r.id);
@@ -389,7 +414,8 @@ export class ArenaSession {
                 };
               }),
               false,
-            ),
+            );
+          },
           notice: () => {
             this.connectingDetail = 'restarting';
             this.hud.announce(this.ctx.labels.restarting);
@@ -666,6 +692,12 @@ export class ArenaSession {
     });
     if (this.latest && this.net) this.propsView.sync(this.sampled.props, null);
     const playing = this.ui === 'playing' && this.alive;
+    this.telemetry?.frame(
+      now,
+      this.ctrl.view.yaw,
+      this.ctrl.view.pitch,
+      playing || this.ui === 'dead',
+    );
     this.viewmodel.root.visible = playing;
     this.viewmodel.frame(
       dt,

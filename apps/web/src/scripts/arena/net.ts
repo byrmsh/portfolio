@@ -71,8 +71,21 @@ export class RenderClock {
   private readonly offsets: number[] = [];
   private offset = -Infinity;
   private extraMs = 0;
+  private lastAt = -1;
+  private gapMax = 0;
+  /** The spread of the window's arrival offsets (ms): how much snapshot delay varies. */
+  jitterMs = 0;
+
+  /** The largest gap between two snapshot arrivals since the last call (ms); resets. */
+  takeGapMax(): number {
+    const g = this.gapMax;
+    this.gapMax = 0;
+    return g;
+  }
 
   arrival(tick: number, at: number): void {
+    if (this.lastAt >= 0) this.gapMax = Math.max(this.gapMax, at - this.lastAt);
+    this.lastAt = at;
     this.offsets.push(tick * TICK_MS - at);
     if (this.offsets.length > WINDOW) this.offsets.shift();
     let max = -Infinity;
@@ -85,7 +98,7 @@ export class RenderClock {
     if (!Number.isFinite(err) || Math.abs(err) > SNAP_MS) this.offset = max;
     else this.offset += Math.max(-SLEW_MS, Math.min(SLEW_MS, err));
     // Delay to cover the spread of arrivals: the jitter beyond one tick, eased in and out.
-    const jitter = max - min;
+    const jitter = (this.jitterMs = max - min);
     const want = Math.min(MAX_EXTRA_MS, Math.max(0, jitter - TICK_MS));
     this.extraMs += (want - this.extraMs) * 0.1;
   }
@@ -105,6 +118,8 @@ export interface NetOptions {
   mapHash: number;
   touch: boolean;
   signal: AbortSignal;
+  /** Every close of this socket, before or after WELCOME, for telemetry. */
+  onClose?: (code: number, reason: string, clean: boolean) => void;
 }
 
 export class Net {
@@ -170,6 +185,7 @@ export class Net {
       ws.addEventListener('close', (e: CloseEvent) => {
         const code = e.code || 1006;
         net.closedCode = code;
+        o.onClose?.(code, e.reason, e.wasClean);
         if (!welcomed) reject(Object.assign(new Error('closed'), { code }));
         else h.closed(code);
       });
@@ -204,6 +220,11 @@ export class Net {
 
   private arrival(tick: number, at: number): void {
     this.clock.arrival(tick, at);
+  }
+
+  /** Snapshot jitter and the largest arrival gap since the last call (ms), for telemetry. */
+  arrivalStats(): { jitterMs: number; gapMaxMs: number } {
+    return { jitterMs: this.clock.jitterMs, gapMaxMs: this.clock.takeGapMax() };
   }
 
   /** Estimated current server tick (fractional); see RenderClock. */

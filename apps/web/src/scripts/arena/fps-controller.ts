@@ -82,6 +82,8 @@ export class FpsController {
   paused = true;
   private locking = false;
   private readonly look = new LookFilter();
+  /** Whether the last lock took unadjustedMovement (null before one), for telemetry. */
+  unadjusted: boolean | null = null;
 
   constructor(private readonly o: FpsOptions) {
     this.settings = o.settings;
@@ -134,6 +136,11 @@ export class FpsController {
     void canvas;
   }
 
+  /** The look filter's drop counters, for telemetry. */
+  get lookDrops(): LookFilter['dropped'] {
+    return this.look.dropped;
+  }
+
   get locked(): boolean {
     return document.pointerLockElement === this.o.stage.canvas;
   }
@@ -156,8 +163,11 @@ export class FpsController {
     };
     try {
       try {
-        await canvas.requestPointerLock({ unadjustedMovement: true });
+        const r = canvas.requestPointerLock({ unadjustedMovement: true });
+        this.unadjusted = r instanceof Promise;
+        await r;
       } catch {
+        this.unadjusted = false;
         await canvas.requestPointerLock();
       }
     } catch {
