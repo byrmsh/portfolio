@@ -8,6 +8,12 @@ metadata:
     component: web
 spec:
   replicas: {{ .Values.web.replicas }}
+  # Bring the new pod up before the old one stops, so a deploy never leaves zero ready pods.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: {{ include "portfolio.appLabel" . }}
@@ -26,6 +32,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
+      terminationGracePeriodSeconds: 20
       containers:
         - name: web
           image: '{{ .Values.web.image.repository }}:{{ default (include "portfolio.imageTag" .) .Values.web.image.tag }}'
@@ -73,6 +80,12 @@ spec:
               mountPath: /var/run/arena-secrets
               readOnly: true
           {{- end }}
+          # Keep serving while Traefik drops the endpoint, so in-flight requests (such as the
+          # GitHub sign-in callback) do not get a 502 during a rollout.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           ports:
             - name: http
               containerPort: 8080
