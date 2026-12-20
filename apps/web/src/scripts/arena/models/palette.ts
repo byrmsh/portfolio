@@ -8,6 +8,8 @@ export const SUIT_SHADOW = '#c2410c';
 export const BAND = '#facc15';
 /** The site accent: the sleeve patch, the grabber's core, the battery band, spawn decals. */
 export const EMERALD = '#10b981';
+/** The power battery's glow, and the HUD armour past 100. */
+export const POWER_GLOW = '#38bdf8';
 export const BOOT = '#52525b';
 export const GLOVE = '#71717a';
 export const SKIN = '#e9b48c';

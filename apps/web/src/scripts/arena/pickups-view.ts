@@ -1,5 +1,5 @@
-// The health packs and armour batteries on the map: each kind is one
-// instanced mesh, plus one for the batteries' glowing bands. Items float and
+// The health packs, armour batteries and the power battery on the map: each
+// kind is one instanced mesh, plus one for each battery kind's glowing bands. Items float and
 // spin (90 degrees a second, a gentle bob; still under reduced motion); a
 // taken item is not drawn until the snapshot mask says it is back.
 
@@ -14,8 +14,14 @@ import {
 } from 'three';
 import type { ArenaMap, MapPickup } from '@portfolio/arena-core';
 import type { Disposer } from '../explorer/scene/disposer';
-import { EMERALD } from './models/palette';
-import { batteryGeometry, batteryGlowGeometry, healthPackGeometry } from './models/pickups';
+import { EMERALD, POWER_GLOW } from './models/palette';
+import {
+  batteryGeometry,
+  batteryGlowGeometry,
+  healthPackGeometry,
+  powerBatteryGeometry,
+  powerBatteryGlowGeometry,
+} from './models/pickups';
 
 export const SPIN_RAD_S = Math.PI / 2;
 export const BOB_M = 0.05;
@@ -27,6 +33,8 @@ export class PickupsView {
   private readonly health: InstancedMesh;
   private readonly armour: InstancedMesh;
   private readonly glow: InstancedMesh;
+  private readonly power: InstancedMesh;
+  private readonly powerGlow: InstancedMesh;
   private readonly items: readonly MapPickup[];
   private readonly m = new Matrix4();
   private readonly q = new Quaternion();
@@ -42,6 +50,7 @@ export class PickupsView {
       new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6 }),
     );
     const glow = disposer.track(new MeshBasicMaterial({ color: EMERALD }));
+    const powerGlow = disposer.track(new MeshBasicMaterial({ color: POWER_GLOW }));
     const count = (k: MapPickup['kind']) =>
       Math.max(1, map.pickups.filter((p) => p.kind === k).length);
     const make = (
@@ -59,6 +68,8 @@ export class PickupsView {
     this.health = make(healthPackGeometry(), flat, count('health'));
     this.armour = make(batteryGeometry(), flat, count('armour'));
     this.glow = make(batteryGlowGeometry(), glow, count('armour'));
+    this.power = make(powerBatteryGeometry(), flat, count('power'));
+    this.powerGlow = make(powerBatteryGlowGeometry(), powerGlow, count('power'));
     this.items = map.pickups;
     this.sync(0xffff, 0);
   }
@@ -67,6 +78,7 @@ export class PickupsView {
   sync(mask: number, t: number): void {
     let h = 0;
     let a = 0;
+    let w = 0;
     const still = this.reducedMotion;
     for (const pickup of this.items) {
       if (!(mask & (1 << pickup.id))) continue;
@@ -79,7 +91,10 @@ export class PickupsView {
         ONE,
       );
       if (pickup.kind === 'health') this.health.setMatrixAt(h++, this.m);
-      else {
+      else if (pickup.kind === 'power') {
+        this.power.setMatrixAt(w, this.m);
+        this.powerGlow.setMatrixAt(w++, this.m);
+      } else {
         this.armour.setMatrixAt(a, this.m);
         this.glow.setMatrixAt(a++, this.m);
       }
@@ -88,6 +103,8 @@ export class PickupsView {
       [this.health, h],
       [this.armour, a],
       [this.glow, a],
+      [this.power, w],
+      [this.powerGlow, w],
     ] as const) {
       mesh.count = n;
       mesh.visible = n > 0;
