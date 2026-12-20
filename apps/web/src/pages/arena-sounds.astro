@@ -1,0 +1,76 @@
+---
+// Dev-only sound bench for the arena: every recipe baked with
+// OfflineAudioContext and measured next to its target. Production answers
+// 404, and the bench module is only imported behind import.meta.env.DEV, so
+// the build drops it.
+import '../styles/fonts.css';
+
+if (!import.meta.env.DEV) return new Response(null, { status: 404 });
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Arena sounds (dev)</title>
+    <style is:global>
+      body {
+        margin: 24px;
+        background: #14110d;
+        color: #f2c879;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 13px;
+      }
+      table {
+        border-collapse: collapse;
+        margin: 16px 0;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #3a2f20;
+        padding: 4px 10px;
+        text-align: left;
+        white-space: nowrap;
+      }
+      th {
+        color: #ff9a2e;
+        font-weight: 600;
+      }
+      .pass {
+        color: #9be28f;
+      }
+      .fail {
+        color: #ff6b5a;
+        font-weight: 700;
+      }
+      .design {
+        color: #a08a68;
+      }
+      button {
+        background: #ff9a2e;
+        color: #14110d;
+        border: 0;
+        padding: 2px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Arena sounds</h1>
+    <p>
+      Synthesized only. Targets marked "measured" come from reference clips analysed outside the
+      repo; only the numbers were kept.
+    </p>
+    <label
+      >Hold mass <input id="sfx-mass" type="range" min="0" max="80" value="40" />
+      <span id="sfx-mass-out"></span></label
+    >
+    <div id="sfx-bench">Baking...</div>
+    <script>
+      if (import.meta.env.DEV) void import('../scripts/arena/audio/dev');
+    </script>
+  </body>
+</html>
