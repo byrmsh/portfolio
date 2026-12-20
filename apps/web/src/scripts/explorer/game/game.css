@@ -48,7 +48,6 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  overflow: hidden;
   background: var(--surface-2);
   border: 2px dashed color-mix(in srgb, var(--border-strong) 80%, transparent);
 }
@@ -63,9 +62,53 @@
   border-color: var(--color-accent);
 }
 
+.guess-slot.is-wrong,
+.guess-slot.is-right {
+  cursor: default;
+}
+
+/* The guessed country's name, under its flag on hover or focus. */
+.guess-slot__tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -6px;
+  z-index: 2;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text-primary);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.guess-slot:hover .guess-slot__tip,
+.guess-slot:focus-visible .guess-slot__tip,
+.guess-slot:focus .guess-slot__tip {
+  opacity: 1;
+  transform: none;
+}
+
+.guess-slot:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.guess-slot {
+  position: relative;
+}
+
+/* Round flags; the slot itself does not clip, so its tooltip can leave it. */
 .guess-slot__flag {
   width: 100%;
   height: 100%;
+  border-radius: 50%;
   object-fit: cover;
 }
 
@@ -128,7 +171,7 @@
   outline-offset: 2px;
 }
 
-/* The map with its zoom buttons laid over it. */
+/* The map with its zoom buttons and the failure toast laid over it. */
 .guess-panel__stage {
   position: relative;
 }
@@ -210,66 +253,63 @@
   }
 }
 
-.guess-panel__status {
-  margin: 0;
-  min-height: 1.2em;
-  color: var(--text-secondary);
+/* Failures, over the bottom of the map, so the panel never changes height. */
+.guess-panel__toast {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  color: var(--text-primary);
   font-size: 12px;
+  line-height: 1.35;
+  animation: guess-toast-in 0.18s ease-out;
 }
 
-.guess-panel__status:empty {
+.guess-panel__toast[hidden] {
   display: none;
 }
 
 .guess-panel__retry {
-  padding: 0;
+  flex: none;
+  padding: 4px 10px;
   border: 0;
-  background: none;
-  color: var(--color-accent);
+  border-radius: 7px;
+  background: var(--color-accent);
+  color: #04130d;
   font: inherit;
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
   cursor: pointer;
 }
 
 .guess-panel__retry:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 2px;
 }
 
-.guess-panel__eliminated h3 {
-  margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
+@keyframes guess-toast-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
 }
 
-.guess-panel__eliminated ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.guess-panel__eliminated li {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  text-decoration: line-through;
-  text-decoration-color: #ef4444;
-}
-
-.guess-panel__mini-flag {
-  width: 18px;
-  height: 13.5px;
-  border-radius: 2px;
-  object-fit: cover;
+/* What screen readers hear about the round, visually hidden. */
+.guess-panel__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* After the round: the answer, as a chip; it opens the result again. */
@@ -520,6 +560,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .guess-panel,
+  .guess-panel__toast,
+  .guess-slot__tip,
   .guess-result,
   .guess-result__panel {
     transition: none;

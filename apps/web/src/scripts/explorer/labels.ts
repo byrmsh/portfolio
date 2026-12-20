@@ -22,7 +22,7 @@ export interface ExplorerLabels {
   guess_submit: string;
   guess_selected: string;
   guess_wrong: string;
-  guess_eliminated: string;
+  guess_wrong_one: string;
   guess_zoom_in: string;
   guess_zoom_out: string;
   guess_zoom_reset: string;

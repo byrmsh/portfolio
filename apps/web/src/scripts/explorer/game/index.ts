@@ -3,10 +3,13 @@
 // data, so neither is in the page's eager code.
 //
 // The panel: a prompt, three flag slots, the world map in a grow-on-hover
-// inset (InsetMap) that zooms and pans once grown (MapZoom), a country search for the keyboard and small countries,
-// and "Submit guess". A wrong guess fills a slot with its flag and lists the
-// country under "Eliminated countries". A hit or the third miss ends the
-// round and opens the result (result.ts); Continue returns to the street,
+// inset (InsetMap) that zooms and pans once grown (MapZoom), a country
+// search for the keyboard and small countries, and "Submit guess". A wrong
+// guess fills a slot with its flag (its name on hover or focus) and greys
+// the country on the map; screen readers hear it from the panel's own live
+// region. Nothing is added to the panel during a round, so it never changes
+// height: failures show as a toast over the map. A hit or the third miss ends
+// the round and opens the result (result.ts); Continue returns to the street,
 // where the panel has become a chip naming the country. The round starts on
 // the first use of the panel; its signed token is kept for the tab's session.
 
@@ -44,8 +47,9 @@ class GuessGame implements Game {
   private readonly search: HTMLInputElement;
   private readonly submit: HTMLButtonElement;
   private readonly zoom: MapZoom;
-  private readonly status: HTMLParagraphElement;
-  private readonly eliminated: HTMLDivElement;
+  private readonly toast: HTMLDivElement;
+  private readonly live: HTMLDivElement;
+  private toastTimer = 0;
   private readonly chip: HTMLButtonElement;
   private readonly names: Intl.DisplayNames | null;
   private readonly controller = new AbortController();
@@ -79,6 +83,7 @@ class GuessGame implements Game {
     for (let i = 0; i < 3; i++) {
       const li = document.createElement('li');
       li.className = 'guess-slot';
+      li.setAttribute('role', 'img');
       this.slots.push(li);
       slots.append(li);
     }
@@ -105,13 +110,15 @@ class GuessGame implements Game {
     submit.disabled = true;
     row.append(search, list, submit);
 
-    const status = (this.status = document.createElement('p'));
-    status.className = 'guess-panel__status';
-    status.setAttribute('role', 'status');
-
-    const eliminated = (this.eliminated = document.createElement('div'));
-    eliminated.className = 'guess-panel__eliminated';
-    eliminated.hidden = true;
+    // Failures (offline, too fast, an expired round) float over the map, so
+    // the panel keeps its height; Retry sits in the toast.
+    const toast = (this.toast = document.createElement('div'));
+    toast.className = 'guess-panel__toast';
+    toast.setAttribute('role', 'status');
+    toast.hidden = true;
+    const live = (this.live = document.createElement('div'));
+    live.className = 'guess-panel__live';
+    live.setAttribute('aria-live', 'polite');
 
     const chip = (this.chip = document.createElement('button'));
     chip.type = 'button';
@@ -141,7 +148,8 @@ class GuessGame implements Game {
       () => this.map.redraw(),
       signal,
     );
-    root.append(row, status, eliminated);
+    stage.append(toast);
+    root.append(row, live);
     o.slot.append(root, chip);
 
     // The round starts when the visitor first turns to the panel.
@@ -179,6 +187,7 @@ class GuessGame implements Game {
       },
       () => this.say(L.guess_offline),
     );
+    signal.addEventListener('abort', () => clearTimeout(this.toastTimer));
     this.render();
   }
 
@@ -218,7 +227,7 @@ class GuessGame implements Game {
     const round = this.round;
     if (code && round?.guesses.some((g) => g.country === code)) return;
     this.selected = code;
-    if (code) this.say(format(this.o.labels.guess_selected, { country: this.name(code) }));
+    if (code) this.tell(format(this.o.labels.guess_selected, { country: this.name(code) }));
     this.render();
   }
 
@@ -237,12 +246,13 @@ class GuessGame implements Game {
       const round = played.round;
       if (round.status === 'playing') {
         const left = round.maxGuesses - round.guesses.length;
-        const text = format(this.o.labels.guess_wrong, {
-          country: this.name(code),
-          n: String(left),
-        });
-        this.say(text);
-        this.o.announce(text);
+        const L = this.o.labels;
+        this.tell(
+          format(left === 1 ? L.guess_wrong_one : L.guess_wrong, {
+            country: this.name(code),
+            n: String(left),
+          }),
+        );
       } else {
         this.openResult(round);
       }
@@ -251,7 +261,7 @@ class GuessGame implements Game {
       if (kind === 'expired') {
         forgetRound();
         this.played = null;
-        this.say(this.o.labels.guess_expired);
+        this.say(this.o.labels.guess_expired, undefined, true);
         void this.ensureRound();
       } else {
         this.sayFailed(error, () => void this.send());
@@ -366,20 +376,38 @@ class GuessGame implements Game {
 
   // -- View --------------------------------------------------------------------
 
-  private say(text: string, retry?: () => void) {
-    if (!retry) {
-      this.status.textContent = text;
+  /** Tells screen readers only (the panel's visually hidden live region). */
+  private tell(text: string) {
+    this.live.textContent = text;
+  }
+
+  /**
+   * Shows a failure over the map, with a Retry button when there is
+   * something to retry; `fleeting` ones fade after a few seconds. Empty
+   * text hides it.
+   */
+  private say(text: string, retry?: () => void, fleeting = false) {
+    clearTimeout(this.toastTimer);
+    this.toast.hidden = !text;
+    if (!text) {
+      this.toast.replaceChildren();
       return;
     }
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'guess-panel__retry';
-    button.textContent = this.o.labels.guess_retry;
-    button.addEventListener('click', () => {
-      this.say('');
-      retry();
-    });
-    this.status.replaceChildren(`${text} `, button);
+    const message = document.createElement('span');
+    message.textContent = text;
+    this.toast.replaceChildren(message);
+    if (retry) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'guess-panel__retry';
+      button.textContent = this.o.labels.guess_retry;
+      button.addEventListener('click', () => {
+        this.say('');
+        retry();
+      });
+      this.toast.append(button);
+    }
+    if (fleeting) this.toastTimer = window.setTimeout(() => this.say(''), 5000);
   }
 
   /** A call that failed: too fast or offline, with a button to try it again. */
@@ -396,23 +424,22 @@ class GuessGame implements Game {
     const guesses = round?.guesses ?? [];
     this.slots.forEach((li, i) => {
       const g = guesses[i];
+      const name = g ? this.name(g.country) : '';
+      if (li.dataset.country === (g?.country ?? '')) return;
       li.className = `guess-slot${g ? (g.correct ? ' is-right' : ' is-wrong') : ''}`;
+      li.dataset.country = g?.country ?? '';
       li.replaceChildren(...(g ? [flagImage(g.country, 'guess-slot__flag')] : []));
-      li.setAttribute('aria-label', g ? this.name(g.country) : String(i + 1));
-    });
-    const wrong = this.wrong();
-    this.eliminated.hidden = !wrong.length;
-    if (wrong.length) {
-      const title = document.createElement('h3');
-      title.textContent = L.guess_eliminated;
-      const ul = document.createElement('ul');
-      for (const code of wrong) {
-        const li = document.createElement('li');
-        li.append(flagImage(code, 'guess-panel__mini-flag'), this.name(code));
-        ul.append(li);
+      if (g) {
+        // The name on hover and on focus (a tap on touch), as a tooltip.
+        const tip = document.createElement('span');
+        tip.className = 'guess-slot__tip';
+        tip.setAttribute('aria-hidden', 'true');
+        tip.textContent = name;
+        li.append(tip);
       }
-      this.eliminated.replaceChildren(title, ul);
-    }
+      li.tabIndex = g ? 0 : -1;
+      li.setAttribute('aria-label', g ? name : String(i + 1));
+    });
     const over = !!round && round.status !== 'playing';
     this.submit.disabled = !this.selected || this.busy || over;
     this.submit.classList.toggle('is-busy', this.busy);
