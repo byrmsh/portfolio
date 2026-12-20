@@ -258,6 +258,7 @@ if (set === 'lineup') {
   crowbar.position.set(4.9, 1.3, 0);
   grabber.position.set(4.9, 0.45, 0.2);
   arena.add(crowbar, grabber);
+  disposer.add(() => arena.remove(crowbar, grabber));
   label('crowbar', 4.9, 2.0, 0);
   label('gravity grabber', 4.9, 1.05, 0.2);
 
