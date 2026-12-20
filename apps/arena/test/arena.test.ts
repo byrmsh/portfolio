@@ -117,7 +117,8 @@ describe('movement', () => {
     const bot = await h.joined();
     await h.step(1);
     const start = { ...bot.last!.self.state };
-    bot.hold({ forward: 127, yaw: 1 });
+    // The first spawn faces the middle of the town, so its heading is open ground.
+    bot.hold({ forward: 127, yaw: h.arena.room.map.spawns[0].yaw });
     await h.step(30);
     const end = bot.last!.self.state;
     const d = dist(start, end);
