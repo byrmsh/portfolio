@@ -101,6 +101,20 @@ describe('aiming', () => {
     const far = { id: 1, box: box(-0.4, 0, -CROWBAR.reach - 1.5, 0.4, 1.8, -CROWBAR.reach - 0.7) };
     expect(crowbarTrace(eye, dir, [far], [], openWorld())).toBeNull();
   });
+
+  it('traces the world as a thin line, so a ledge over the head or a wall beside the swing is not hit', () => {
+    const eye = { x: 0, y: 1.63, z: 0 };
+    const dir = { x: 0, y: 0, z: -1 };
+    const ledge = box(-2, eye.y + 0.22, -2, 2, eye.y + 0.5, 2);
+    const wall = box(0.1, 0, -2, 0.4, 3, 0);
+    expect(crowbarTrace(eye, dir, [], [], openWorld([ledge, wall]))).toBeNull();
+    // A player 0.2 m off the line is still hit through the sphere.
+    const beside = { id: 2, box: box(0.2, 0, -1.2, 0.8, 1.8, -0.7) };
+    expect(crowbarTrace(eye, dir, [beside], [], openWorld([ledge]))).toMatchObject({
+      kind: 'player',
+      id: 2,
+    });
+  });
 });
 
 describe('pickups and spawns', () => {

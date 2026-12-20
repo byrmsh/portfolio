@@ -94,6 +94,21 @@ describe('crowbar', () => {
     expect(player(b).health).toBe(70);
   });
 
+  it('hits B under a low ledge, which the swing passes under', async () => {
+    h = await Harness.start({
+      map: { ...MAP, statics: [{ minX: -3, minY: 1.85, minZ: -3, maxX: 3, maxY: 2.2, maxZ: 3 }] },
+    });
+    const a = await h.joined();
+    const b = await h.joined();
+    place(a, 0, 0);
+    place(b, 0, -0.8);
+    await h.step(1);
+    events(a);
+    const es = await swing(a);
+    expect(es).toContainEqual(expect.objectContaining({ kind: 'swing', result: 'player' }));
+    expect(player(b).health).toBe(100 - CROWBAR.damage);
+  });
+
   it('misses into the air and waits the longer miss cooldown', async () => {
     const { a, b } = await duel();
     place(b, 0, 5);

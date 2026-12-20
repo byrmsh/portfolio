@@ -84,7 +84,7 @@ export interface Target {
 
 const traceScratch: number[] = [];
 
-/** Crowbar: a ray of CROWBAR.reach from the eye, as a sphere of CROWBAR.radius, against rewound player boxes, props and the world; nearest wins. */
+/** Crowbar: a ray of CROWBAR.reach from the eye, swept as a sphere of CROWBAR.radius against rewound player boxes and props, and as a thin line against the world; nearest wins. */
 export function crowbarTrace(
   eye: Vec3,
   dir: Vec3,
@@ -93,25 +93,26 @@ export function crowbarTrace(
   world: CollisionWorld,
 ): { kind: 'player' | 'prop' | 'world'; id: number; dist: number } | null {
   let best: { kind: 'player' | 'prop' | 'world'; id: number; dist: number } | null = null;
+  // Players and props take the forgiving swept sphere; the world takes a thin ray, so a
+  // ledge above the head or a wall beside the swing does not stop it.
   const consider = (kind: 'player' | 'prop' | 'world', id: number, box: Aabb) => {
-    const t = rayBox(eye, dir, CROWBAR.reach, box, CROWBAR.radius);
+    const t = rayBox(eye, dir, CROWBAR.reach, box, kind === 'world' ? 0 : CROWBAR.radius);
     if (t >= 0 && (!best || t < best.dist)) best = { kind, id, dist: t };
   };
   for (const p of players) consider('player', p.id, p.box);
   for (const p of props) consider('prop', p.id, p.box);
-  const r = CROWBAR.reach + CROWBAR.radius;
   const end = {
     x: eye.x + dir.x * CROWBAR.reach,
     y: eye.y + dir.y * CROWBAR.reach,
     z: eye.z + dir.z * CROWBAR.reach,
   };
   const region: Aabb = {
-    minX: Math.min(eye.x, end.x) - r,
-    minY: Math.min(eye.y, end.y) - r,
-    minZ: Math.min(eye.z, end.z) - r,
-    maxX: Math.max(eye.x, end.x) + r,
-    maxY: Math.max(eye.y, end.y) + r,
-    maxZ: Math.max(eye.z, end.z) + r,
+    minX: Math.min(eye.x, end.x),
+    minY: Math.min(eye.y, end.y),
+    minZ: Math.min(eye.z, end.z),
+    maxX: Math.max(eye.x, end.x),
+    maxY: Math.max(eye.y, end.y),
+    maxZ: Math.max(eye.z, end.z),
   };
   for (const i of world.query(region, traceScratch)) consider('world', i, world.statics[i]);
   return best;
