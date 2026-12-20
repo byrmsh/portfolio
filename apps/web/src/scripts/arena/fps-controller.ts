@@ -15,7 +15,7 @@ import {
   type PlayerState,
   type WeaponSlot,
 } from '@portfolio/arena-core';
-import { applyKeyLook, applyLook, type View } from '../../lib/arena/look';
+import { applyKeyLook, applyLook, LookFilter, type View } from '../../lib/arena/look';
 import type { Stage } from '../explorer/scene/stage';
 import type { ArenaSettings } from './settings';
 import { TouchControls } from './touch';
@@ -81,6 +81,7 @@ export class FpsController {
   /** Pause marks inputs Paused (neutral on the server, no idle reset). */
   paused = true;
   private locking = false;
+  private readonly look = new LookFilter();
 
   constructor(private readonly o: FpsOptions) {
     this.settings = o.settings;
@@ -92,7 +93,7 @@ export class FpsController {
     document.addEventListener(
       'mousemove',
       (e) => {
-        if (!this.locked) return;
+        if (!this.locked || !this.look.accept(e.movementX, e.movementY, e.timeStamp)) return;
         this.view = applyLook(this.view, e.movementX, e.movementY, this.settings);
       },
       { signal },
@@ -114,7 +115,8 @@ export class FpsController {
     );
     document.addEventListener(
       'pointerlockchange',
-      () => {
+      (e) => {
+        this.look.lockChanged(e.timeStamp);
         if (!this.locked && !this.paused && !o.touch) {
           this.held.clear();
           this.mouse = 0;

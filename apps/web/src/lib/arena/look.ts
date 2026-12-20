@@ -29,6 +29,52 @@ export function applyLook(view: View, dx: number, dy: number, s: LookSettings): 
   };
 }
 
+/** Pointer-lock moves are dropped for this long (ms) after the lock is taken or lost. */
+export const LOCK_SETTLE_MS = 80;
+/** A move this large (counts on either axis) or smaller is never a spike. */
+export const SPIKE_MIN = 250;
+/** A larger move is a spike when it is this many times the recent ones. */
+export const SPIKE_RATIO = 8;
+/** The recent size a spike is measured against never drops below this (counts). */
+const SPIKE_FLOOR = 20;
+/** How fast the recent size fades while the mouse rests (ms). */
+const RECENT_TAU_MS = 120;
+
+/**
+ * Drops pointer-lock mouse moves no hand made. Chrome (Windows especially,
+ * and right after the lock is taken) now and then reports one mousemove with
+ * a movementX or movementY of hundreds or thousands of counts between small
+ * ones, which turns the view by tens of degrees in one event: a flick nobody
+ * made. A real fast flick builds up over several events, so a move is dropped
+ * when it is over SPIKE_MIN and over SPIKE_RATIO times the recent moves (a
+ * size that fades while the mouse rests). Every move in the first
+ * LOCK_SETTLE_MS after the lock changes is dropped too.
+ */
+export class LookFilter {
+  private recent = 0;
+  private at = -Infinity;
+  private settleUntil = -Infinity;
+
+  /** The pointer lock was taken or lost at `now` (ms, the events' clock). */
+  lockChanged(now: number): void {
+    this.settleUntil = now + LOCK_SETTLE_MS;
+    this.recent = 0;
+    this.at = now;
+  }
+
+  /** Whether a move of (dx, dy) counts at `now` should turn the view. */
+  accept(dx: number, dy: number, now: number): boolean {
+    if (now < this.settleUntil) return false;
+    const m = Math.max(Math.abs(dx), Math.abs(dy));
+    if (!Number.isFinite(m)) return false;
+    const recent = this.recent * Math.exp(-Math.max(0, now - this.at) / RECENT_TAU_MS);
+    if (m > SPIKE_MIN && m > SPIKE_RATIO * Math.max(recent, SPIKE_FLOOR)) return false;
+    this.recent = recent + (m - recent) * 0.5;
+    this.at = now;
+    return true;
+  }
+}
+
 /** Applies held look keys (-1 to 1 per axis, + right and + down) over dt seconds. */
 export function applyKeyLook(view: View, x: number, y: number, dt: number, s: LookSettings): View {
   const turn = KEY_TURN_RATE * s.sensitivity * dt;
