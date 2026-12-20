@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Buttons } from './constants.ts';
+import { Buttons, type WeaponSlot } from './constants.ts';
 import {
   decodeClient,
   decodeServer,
@@ -69,7 +69,7 @@ const player = (id: number): PlayerView => ({
   alive: rand() < 0.8,
   protected: rand() < 0.2,
   onGround: rand() < 0.7,
-  weapon: rand() < 0.5 ? 1 : 2,
+  weapon: (1 + Math.floor(rand() * 4)) as WeaponSlot,
   charging: rand() < 0.3,
 });
 
@@ -137,6 +137,27 @@ const events = (n: number): GameEvent[] => {
       pitch: dequantPitch(quantPitch(-1.4)),
     },
     { kind: 'overcharge', tick: 107, player: 5 },
+    {
+      kind: 'shotgun',
+      tick: 108,
+      player: 3,
+      double: true,
+      seed: 201,
+      x: dequantPos(quantPos(-8.1)),
+      y: dequantPos(quantPos(1.63)),
+      z: dequantPos(quantPos(22.4)),
+      yaw: dequantYaw(quantYaw(4.1)),
+      pitch: dequantPitch(quantPitch(0.3)),
+    },
+    {
+      kind: 'kill',
+      tick: 109,
+      killer: 3,
+      victim: 4,
+      weapon: 'shotgun',
+      suicide: false,
+      fragDelta: 1,
+    },
     { kind: 'impact', tick: 110, prop: 12, surface: 'wood', speed: 9.5 },
     { kind: 'land', tick: 111, player: 6, damage: 47 },
     { kind: 'quick', tick: 112, player: 7, index: 4 },
@@ -214,7 +235,7 @@ describe('client messages', () => {
       return b;
     };
     bad.push(withByte(msgs[0], 6, 2), withByte(msgs[0], 6, 0x80)); // unknown hello flags
-    bad.push(withByte(input(), 16, 0), withByte(input(), 16, 3), withByte(input(), 16, 255)); // weapon
+    bad.push(withByte(input(), 16, 0), withByte(input(), 16, 5), withByte(input(), 16, 255)); // weapon
     bad.push(withByte(input(), 8, 0xc5), withByte(input(), 9, 1)); // unknown button bits (bit 7, bit 8)
     bad.push(withByte(msgs[3], 1, 5), withByte(msgs[3], 1, 255)); // quick index
     for (const t of [0x00, 0x06, 0x7f, 0x81, 0x82, 0xff]) bad.push(new Uint8Array([t, 0, 0]));

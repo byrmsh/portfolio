@@ -118,7 +118,7 @@ export interface PropView {
   q: [number, number, number, number];
 }
 
-export type KillWeapon = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss';
+export type KillWeapon = 'crowbar' | 'prop' | 'fall' | 'world' | 'gauss' | 'shotgun';
 
 export type GameEvent =
   | { kind: 'swing'; tick: number; player: number; result: 'miss' | 'player' | 'prop' | 'world' }
@@ -157,6 +157,20 @@ export type GameEvent =
       pitch: number;
     }
   | { kind: 'overcharge'; tick: number; player: number }
+  | {
+      kind: 'shotgun';
+      tick: number;
+      player: number;
+      double: boolean;
+      /** The pellet seed (the firing input's seq, low 8 bits): shotgunPellets redraws the spread from it. */
+      seed: number;
+      /** The eye the pellets left from, and its aim. */
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      pitch: number;
+    }
   | {
       kind: 'impact';
       tick: number;
@@ -372,7 +386,7 @@ export function unpackQuat(v: number, out: [number, number, number, number]): vo
 }
 
 const RESULTS = ['miss', 'player', 'prop', 'world'] as const;
-const WEAPONS = ['crowbar', 'prop', 'fall', 'world', 'gauss'] as const;
+const WEAPONS = ['crowbar', 'prop', 'fall', 'world', 'gauss', 'shotgun'] as const;
 const SURFACES = ['metal', 'wood', 'stone', 'flesh'] as const;
 /** Event kind codes on the wire. */
 export const EventCode = {
@@ -386,10 +400,12 @@ export const EventCode = {
   impact: 10,
   land: 11,
   quick: 12,
+  shotgun: 13,
 } as const;
 /** Player byte meaning "nobody" (a world or fall kill). */
 export const NO_PLAYER = 255;
 
+const isWeaponSlot = (w: number): w is WeaponSlot => w >= 1 && w <= 4;
 const u8c = (v: number) => clamp(Math.round(v), 0, 255);
 const pick = <T>(list: readonly T[], i: number, what: string): T => {
   if (i < 0 || i >= list.length) throw new ProtocolError(`bad ${what}`);
@@ -469,7 +485,7 @@ export function decodeClient(buf: ArrayBuffer | Uint8Array): ClientMsg {
       const forward = Math.max(-127, r.i8());
       const side = Math.max(-127, r.i8());
       const weapon = r.u8();
-      if (weapon !== 1 && weapon !== 2) throw new ProtocolError('bad weapon');
+      if (!isWeaponSlot(weapon)) throw new ProtocolError('bad weapon');
       msg = { type: 'input', seq, viewTick, viewFrac, buttons, yaw, pitch, forward, side, weapon };
       break;
     }
@@ -529,6 +545,12 @@ function writeEvent(w: Writer, e: GameEvent): void {
     case 'overcharge':
       a = e.player;
       break;
+    case 'shotgun':
+      a = e.player;
+      b = e.double ? 1 : 0;
+      c = e.seed & 0xff;
+      d = quantYaw(e.yaw);
+      break;
     case 'impact':
       a = e.prop;
       b = SURFACES.indexOf(e.surface);
@@ -549,7 +571,7 @@ function writeEvent(w: Writer, e: GameEvent): void {
   w.u8(b);
   w.u8(c);
   w.u16(d);
-  if (e.kind === 'beam') {
+  if (e.kind === 'beam' || e.kind === 'shotgun') {
     w.i16(quantPos(e.x));
     w.i16(quantPos(e.y));
     w.i16(quantPos(e.z));
@@ -611,6 +633,24 @@ function readEvent(r: Reader): GameEvent {
     }
     case EventCode.overcharge:
       return { kind: 'overcharge', tick, player: a };
+    case EventCode.shotgun: {
+      const x = dequantPos(r.i16());
+      const y = dequantPos(r.i16());
+      const z = dequantPos(r.i16());
+      const pitch = dequantPitch(r.i16());
+      return {
+        kind: 'shotgun',
+        tick,
+        player: a,
+        double: (b & 1) !== 0,
+        seed: c,
+        x,
+        y,
+        z,
+        yaw: dequantYaw(d),
+        pitch,
+      };
+    }
     case EventCode.impact:
       return {
         kind: 'impact',
@@ -669,7 +709,7 @@ function readSelf(r: Reader): SelfState {
   const health = r.u8();
   const armour = r.u8();
   const weapon = r.u8();
-  if (weapon !== 1 && weapon !== 2) throw new ProtocolError('bad weapon');
+  if (!isWeaponSlot(weapon)) throw new ProtocolError('bad weapon');
   const phase = r.u8();
   if (phase > 2) throw new ProtocolError('bad gauss phase');
   const attackReadyTick = r.u16();
@@ -727,8 +767,8 @@ export function encodeSnapshotShared(
       (p.alive ? 1 : 0) |
         (p.protected ? 2 : 0) |
         (p.onGround ? 4 : 0) |
-        (p.weapon === 2 ? 8 : 0) |
-        (p.charging ? 16 : 0),
+        (p.charging ? 16 : 0) |
+        ((p.weapon - 1) << 5),
     );
   }
   w.u8(msg.props.length);
@@ -855,7 +895,7 @@ export function decodeServer(buf: ArrayBuffer | Uint8Array): ServerMsg {
           alive: (f & 1) !== 0,
           protected: (f & 2) !== 0,
           onGround: (f & 4) !== 0,
-          weapon: f & 8 ? 2 : 1,
+          weapon: (((f >>> 5) & 3) + 1) as WeaponSlot,
           charging: (f & 16) !== 0,
         });
       }

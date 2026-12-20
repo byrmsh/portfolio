@@ -142,10 +142,10 @@ describe('abuse', () => {
     h = await Harness.start();
     const input16 = new Uint8Array(16);
     input16[0] = 0x02;
-    const weapon3 = new Uint8Array(17);
-    weapon3[0] = 0x02;
-    weapon3[16] = 3;
-    const cases: (Uint8Array | string)[] = [input16, new Uint8Array([0x7f]), 'hello', weapon3];
+    const weapon5 = new Uint8Array(17);
+    weapon5[0] = 0x02;
+    weapon5[16] = 5;
+    const cases: (Uint8Array | string)[] = [input16, new Uint8Array([0x7f]), 'hello', weapon5];
     for (const bad of cases) {
       const bot = await h.joined({ gid: ADMIN });
       bot.raw(bad);
