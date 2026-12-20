@@ -4,6 +4,11 @@
 // keyboard path in. Hidden until the script runs (html.explorer-on).
 // The art is our own minimal drawing: a plain yellow figure (round head,
 // rounded body, two legs) in a small rounded control.
+//
+// Both label sets go out as JSON for the lazily loaded chunks: the explorer
+// labels for the street, and every arena label for the arena chunks.
+
+import { DEFAULT_LOCALE, translations } from '../i18n/translations';
 
 interface Props {
   t: (path: string, vars?: Record<string, string | number>) => string;
@@ -48,8 +53,13 @@ const keys = [
   'guess_limited',
   'guess_retry',
 ] as const;
-const labels = Object.fromEntries(keys.map((key) => [key, t(`explorer.${key}`)]));
-const labelsJson = JSON.stringify(labels).replace(/</g, '\\u003c');
+const toJson = (value: Record<string, string>) => JSON.stringify(value).replace(/</g, '\\u003c');
+const labelsJson = toJson(Object.fromEntries(keys.map((key) => [key, t(`explorer.${key}`)])));
+// The arena block is flat, so its keys are read from the default locale.
+const arenaKeys = Object.keys(translations[DEFAULT_LOCALE].arena);
+const arenaLabelsJson = toJson(
+  Object.fromEntries(arenaKeys.map((key) => [key, t(`arena.${key}`)])),
+);
 ---
 
 <button
@@ -71,6 +81,7 @@ const labelsJson = JSON.stringify(labels).replace(/</g, '\\u003c');
   <span class="explorer-figure__spinner" aria-hidden="true"></span>
 </button>
 <script is:inline type="application/json" data-explorer-labels set:html={labelsJson} />
+<script is:inline type="application/json" data-arena-labels set:html={arenaLabelsJson} />
 
 <script>
   import { initExplorer } from '../scripts/explorer/bootstrap';
