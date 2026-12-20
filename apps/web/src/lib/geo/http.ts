@@ -2,6 +2,7 @@
 // API's envelope ({ data } or { data: null, error }), never cached, and the
 // answer and token key read from the request and the environment each time.
 
+import { clientOf, createLimiter } from './limit';
 import { answerCountry } from './round';
 import { roundKey } from './token';
 
@@ -13,6 +14,28 @@ export function reply(status: number, body: unknown): Response {
 }
 
 export const fail = (status: number, error: string) => reply(status, { data: null, error });
+
+// A round is a minute or more of play, a guess a few seconds of looking.
+const limits = {
+  rounds: createLimiter({ burst: 6, refillSeconds: 20 }),
+  guesses: createLimiter({ burst: 12, refillSeconds: 2 }),
+};
+
+/**
+ * A 429 reply with Retry-After when this client has used up its requests to
+ * `endpoint`, else null (and one request is counted).
+ */
+export function limited(
+  endpoint: keyof typeof limits,
+  request: Request,
+  socketAddress: () => string,
+): Response | null {
+  const taken = limits[endpoint](clientOf(request, socketAddress));
+  if (taken.ok) return null;
+  const response = fail(429, 'rate_limited');
+  response.headers.set('retry-after', String(taken.retryAfter));
+  return response;
+}
 
 export const answerFor = (request: Request) =>
   answerCountry(request.headers.get('x-owner-country'), process.env.GEO_ANSWER_COUNTRY);
