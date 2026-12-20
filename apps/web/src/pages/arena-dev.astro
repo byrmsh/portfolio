@@ -1,0 +1,51 @@
+---
+// Dev-only page for the arena play loop (lane L1). Production answers 404,
+// and the arena chunk is only imported behind import.meta.env.DEV.
+import '../styles/global.css';
+import '../styles/fonts.css';
+
+if (!import.meta.env.DEV) return new Response(null, { status: 404 });
+const ws = Astro.url.searchParams.get('ws') ?? '';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Arena (dev)</title>
+    <style is:global>
+      main {
+        max-width: 40rem;
+        margin: 4rem auto;
+        padding: 0 1rem;
+        font-family: var(--font-sans);
+        color: var(--text-primary);
+      }
+      [data-arena-enter] {
+        padding: 0.6rem 1.1rem;
+        font: inherit;
+      }
+      [data-arena-result] {
+        font-family: var(--font-mono);
+        margin-left: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main data-arena-ws={ws || undefined}>
+      <h1>Arena (dev)</h1>
+      <p>
+        Needs the arena server and Dragonfly. Pass <code>?ws=ws://127.0.0.1:PORT/arena/ws</code> to point
+        at a local server.
+      </p>
+      <button type="button" data-arena-enter>Enter the arena</button>
+      <span data-arena-result></span>
+      <div style="height: 150vh"></div>
+    </main>
+    <script>
+      if (import.meta.env.DEV) void import('../scripts/arena/dev');
+    </script>
+  </body>
+</html>

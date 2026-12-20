@@ -1,0 +1,576 @@
+// One visit to the arena: the page shell and the town (shared with the
+// street), the socket, prediction of the local player, remote players drawn
+// INTERP_DELAY_MS behind, and the HUD's states (plan sections 2.2 and 5, L1
+// slice 3). Exit is idempotent and shared by Leave, Escape on the pause card,
+// browser back, page hide and a lost WebGL context.
+
+import {
+  buildCollisionWorld,
+  Close,
+  mapHash,
+  parseArenaMap,
+  propBounds,
+  PROTOCOL_MINOR,
+  restQuat,
+  TICK_HZ,
+  type Aabb,
+  type ArenaMap,
+  type CollisionWorld,
+  type PlayerView,
+  type PropView,
+  type SnapshotMsg,
+  type WeaponSlot,
+} from '@portfolio/arena-core';
+import townJson from '@portfolio/arena-core/map/town.json';
+import { Vector3 } from 'three';
+import { Disposer } from '../explorer/scene/disposer';
+import { detectQuality } from '../explorer/scene/quality';
+import { PageShell } from '../explorer/scene/shell';
+import { Stage } from '../explorer/scene/stage';
+import { ThemeFade } from '../explorer/scene/theme-fade';
+// The veil and canvas rules PageShell relies on live in the explorer HUD sheet.
+import '../explorer/scene/hud.css';
+import { installDebug, debugEnabled } from './debug';
+import { FpsController } from './fps-controller';
+import { ArenaHud, type ArenaLabels, type ArenaUiState, type HudAction, type NameTag } from './hud';
+import { Net, OFFLINE, shouldRetry } from './net';
+import { PauseGate } from './pause';
+import { Predictor } from './predict';
+import { loadSettings, saveSettings, type ArenaSettings } from './settings';
+import { fetchMe, startSignIn } from './signin';
+import { fetchStatus, type ArenaStatus } from './status';
+import { SnapshotBuffer } from './interp';
+import { buildArenaTown, PlayerBoxes, PropBoxes, type ArenaTown } from './town';
+
+export interface ArenaContext {
+  figure: HTMLElement | null;
+  labels: ArenaLabels;
+  openedAt: number;
+}
+
+const TICK_MS = 1000 / TICK_HZ;
+const MAX_CATCHUP = 3;
+/** Name tags show for players this close (m). */
+const TAG_RANGE = 30;
+
+type Phase = 'loading' | 'open' | 'exiting' | 'closed';
+
+function wsUrl(): string {
+  const fromPage = document.querySelector<HTMLElement>('[data-arena-ws]')?.dataset.arenaWs;
+  if (fromPage) return fromPage;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/arena/ws`;
+}
+
+export class ArenaSession {
+  private phase: Phase = 'loading';
+  private ui: ArenaUiState = 'loading';
+  private readonly disposer = new Disposer();
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly touch = window.matchMedia('(pointer: coarse)').matches;
+  private readonly scrollTop = window.scrollY;
+  private readonly shell: PageShell;
+  private readonly map: ArenaMap = parseArenaMap(townJson);
+  private readonly hash = mapHash(this.map);
+  private readonly world: CollisionWorld = buildCollisionWorld(this.map);
+  /** Props at rest; the gravity gun slice moves them. */
+  private readonly propAabbs: Aabb[] = this.map.props.map((p) =>
+    propBounds(p.kind, p.x, p.y, p.z, restQuat(p.yaw)),
+  );
+  private settings: ArenaSettings = loadSettings();
+  private covered = false;
+  private stage!: Stage;
+  private town!: ArenaTown;
+  private hud!: ArenaHud;
+  private ctrl!: FpsController;
+  private predictor!: Predictor;
+  private players!: PlayerBoxes;
+  private propsView!: PropBoxes;
+  private readonly buffer = new SnapshotBuffer();
+  private readonly sampled = { players: [] as PlayerView[], props: [] as PropView[] };
+  private net: Net | null = null;
+  private status: ArenaStatus | null = null;
+  private you = -1;
+  private seq = 0;
+  private weapon: WeaponSlot = 1;
+  private readonly roster = new Map<number, { login: string; gid: number; hair: number }>();
+  private latest: SnapshotMsg | null = null;
+  private reconciled = -1;
+  private alive = true;
+  private diedAt = 0;
+  private acc = 0;
+  private lastNow = 0;
+  private failingSince: number | null = null;
+  private connectingDetail: string | undefined;
+  private retryTimer = 0;
+  private connectAbort: AbortController | null = null;
+  private wantPlay = false;
+  private readonly pause = new PauseGate();
+  private readonly heads = new Map<number, { x: number; y: number; z: number }>();
+  private readonly v = new Vector3();
+  private debug: { frame(now: number): void; remove(): void } | null = null;
+
+  constructor(
+    private readonly ctx: ArenaContext,
+    private readonly resume: boolean,
+  ) {
+    this.shell = new PageShell({
+      disposer: this.disposer,
+      figure: ctx.figure,
+      reducedMotion: this.reducedMotion,
+      historyState: { arena: 1 },
+      onPopState: () => {
+        this.shell.dropHistory();
+        void this.exit();
+      },
+    });
+  }
+
+  get isLoading(): boolean {
+    return this.phase === 'loading';
+  }
+
+  private get leaving(): boolean {
+    return this.phase === 'exiting' || this.phase === 'closed';
+  }
+
+  private setUi(s: ArenaUiState, detail?: string) {
+    this.ui = s;
+    this.hud.setState(s, detail);
+  }
+
+  /** Resolves once the arena shows over the page; rejects Error('no-webgl' | 'aborted') leaving the page untouched. */
+  async open(): Promise<void> {
+    const { signal } = this.disposer;
+    window.addEventListener('pagehide', () => this.close(), { signal });
+    window.addEventListener('keydown', (e) => this.onEscape(e), { signal, capture: true });
+    await document.fonts.ready;
+    if (this.phase !== 'loading') throw new Error('aborted');
+    this.status = await fetchStatus(signal).catch(() => null);
+    if (this.phase !== 'loading') throw new Error('aborted');
+
+    const quality = detectQuality();
+    this.stage = new Stage(this.disposer, quality);
+    this.hud = new ArenaHud(this.ctx.labels, (a) => this.onAction(a));
+    this.disposer.add(() => this.hud.dispose());
+    this.hud.setSettings(this.settings);
+    this.setUi('loading');
+    const townDisposer = new Disposer();
+    this.disposer.add(() => townDisposer.dispose());
+    this.town = buildArenaTown(this.stage, this.map, townDisposer, quality);
+    this.players = new PlayerBoxes(this.stage.scene, townDisposer);
+    this.propsView = new PropBoxes(this.stage.scene, townDisposer, this.map);
+    new ThemeFade({
+      stage: this.stage,
+      town: () => this.town,
+      reducedMotion: this.reducedMotion,
+      onChange: () => {},
+      signal,
+    });
+    this.predictor = new Predictor(this.world);
+    this.ctrl = new FpsController({
+      stage: this.stage,
+      settings: this.settings,
+      touch: this.touch,
+      reducedMotion: this.reducedMotion,
+      signal,
+      onPause: () => this.onUnlock(),
+      onWeapon: (slot) => {
+        this.weapon = slot === 0 ? (this.weapon === 1 ? 2 : 1) : slot;
+        this.hud.setWeapon(this.weapon, { charge: 1, holdingKg: null });
+      },
+    });
+    const spawn = this.map.spawns[0];
+    this.ctrl.view = { yaw: spawn.yaw, pitch: 0 };
+    this.stage.onContextLost = () => void this.exit();
+    this.stage.addTicker((dt, now) => this.frame(dt, now));
+    this.disposer.add(() => window.clearTimeout(this.retryTimer));
+    this.disposer.add(() => this.connectAbort?.abort());
+    this.disposer.add(() => this.net?.close());
+    if (debugEnabled()) {
+      this.debug = installDebug({
+        state: () => this.ui,
+        self: () => this.latest?.self ?? null,
+        players: () => this.sampled.players,
+        input: (i, ms) => this.ctrl.inject(i, ms),
+        renderer: () => {
+          const info = this.stage.renderer.info;
+          return {
+            calls: info.render.calls,
+            triangles: info.render.triangles,
+            geometries: info.memory.geometries,
+            textures: info.memory.textures,
+          };
+        },
+        predictor: () => this.predictor.stats,
+        net: () => ({
+          open: this.net?.isOpen ?? false,
+          you: this.you,
+          tick: this.latest?.tick ?? -1,
+        }),
+      });
+      this.disposer.add(() => this.debug?.remove());
+    }
+
+    // The first frame is drawn (its shaders compiled first) before anything shows.
+    this.ctrl.frame(
+      0,
+      {
+        ...this.predictorStart(),
+        onGround: true,
+        ducked: false,
+        duckTicks: 0,
+        jumpHeld: false,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+      },
+      { punch: 0, kick: 0, deadT: null },
+    );
+    await this.stage.prepare();
+    if (this.phase !== 'loading') throw new Error('aborted');
+    this.stage.renderNow();
+
+    this.phase = 'open';
+    await this.shell.cover();
+    this.covered = true;
+    if (this.leaving) return;
+    await this.shell.reveal(this.stage.canvas);
+    if (this.leaving) return;
+    void this.begin();
+  }
+
+  private predictorStart() {
+    const s = this.map.spawns[0];
+    return { x: s.x, y: 0, z: s.z };
+  }
+
+  /** Version check, sign-in check, then the socket. */
+  private async begin() {
+    const st = this.status;
+    if (
+      st &&
+      st.online &&
+      (st.minor > PROTOCOL_MINOR || (st.minor === PROTOCOL_MINOR && st.mapHash !== this.hash))
+    )
+      return this.setUi('error', String(Close.Mismatch));
+    let me;
+    try {
+      me = await fetchMe(this.disposer.signal);
+    } catch {
+      if (!this.leaving) this.setUi('error', 'offline');
+      return;
+    }
+    if (this.leaving) return;
+    if (!me) return this.setUi('signin');
+    this.wantPlay = false;
+    void this.connect();
+  }
+
+  private async connect() {
+    if (this.leaving) return;
+    window.clearTimeout(this.retryTimer);
+    this.setUi('connecting', this.connectingDetail);
+    this.connectAbort?.abort();
+    const abort = (this.connectAbort = new AbortController());
+    this.latest = null;
+    this.reconciled = -1;
+    try {
+      this.net = await Net.open(
+        { url: wsUrl(), mapHash: this.hash, touch: this.touch, signal: abort.signal },
+        {
+          welcome: (m) => {
+            this.you = m.you;
+            this.buffer.self = m.you;
+          },
+          snapshot: (m) => this.onSnapshot(m),
+          presence: (m) => {
+            if (m.joined)
+              this.roster.set(m.id, {
+                login: m.login ?? '',
+                gid: m.githubId ?? 0,
+                hair: m.hair ?? 0,
+              });
+            else this.roster.delete(m.id);
+          },
+          scoreboard: (m) =>
+            this.hud.scoreboard(
+              m.rows.map((r) => {
+                const who = this.roster.get(r.id);
+                return {
+                  login: who?.login ?? '',
+                  avatar:
+                    who && who.gid > 0
+                      ? `https://avatars.githubusercontent.com/u/${who.gid}?s=48`
+                      : '',
+                  frags: r.frags,
+                  deaths: r.deaths,
+                  ping: r.ping,
+                  me: r.id === this.you,
+                };
+              }),
+              false,
+            ),
+          notice: () => {
+            this.connectingDetail = 'restarting';
+            this.hud.announce(this.ctx.labels.restarting);
+          },
+          closed: (code) => void this.onClosed(code),
+        },
+      );
+    } catch (e) {
+      if (abort.signal.aborted || this.leaving) return;
+      await this.onClosed((e as { code?: number }).code ?? OFFLINE);
+    }
+  }
+
+  private onSnapshot(m: SnapshotMsg) {
+    this.buffer.push(m);
+    const first = this.latest === null;
+    this.latest = m;
+    if (!first) return;
+    this.failingSince = null;
+    this.connectingDetail = undefined;
+    this.predictor.reset(m.self.state);
+    this.faceSpawn(m.self.state.x, m.self.state.z);
+    this.alive = m.self.alive;
+    this.seq = 0;
+    this.acc = 0;
+    if (this.ctrl.locked || (this.touch && this.wantPlay))
+      this.setUi(this.alive ? 'playing' : 'dead');
+    else this.setUi('paused', this.resume && !this.wantPlay ? 'enter' : 'start');
+  }
+
+  private async onClosed(code: number) {
+    this.net = null;
+    if (this.leaving) return;
+    this.ctrl.unlock();
+    if (code === Close.NoSession) {
+      // /api/arena/me answers 401 and clears the arena_in hint, so the footer padlock comes back.
+      void fetchMe(this.disposer.signal).catch(() => null);
+      return this.setUi('signin');
+    }
+    if (code === Close.Mismatch) {
+      // Page newer than the server (a rollout in progress) retries; page older reloads.
+      const st = await fetchStatus(this.disposer.signal).catch(() => null);
+      if (this.leaving) return;
+      if (!st || st.minor >= PROTOCOL_MINOR) return this.setUi('error', String(Close.Mismatch));
+      this.connectingDetail = 'updating';
+    }
+    if (code === Close.Restart) this.connectingDetail = 'restarting';
+    const now = performance.now();
+    this.failingSince ??= now;
+    const delay = shouldRetry(code, now - this.failingSince);
+    if (delay !== null) {
+      this.setUi('connecting', this.connectingDetail);
+      this.retryTimer = window.setTimeout(() => void this.connect(), delay);
+      return;
+    }
+    this.setUi('error', code === OFFLINE || code === 1006 ? 'offline' : String(code));
+  }
+
+  private onAction(a: HudAction) {
+    if (typeof a === 'object') {
+      if ('quick' in a) this.net?.quick(a.quick);
+      else if ('settings' in a) {
+        this.settings = { ...this.settings, ...a.settings };
+        this.ctrl.settings = this.settings;
+        this.hud.setSettings(this.settings);
+        saveSettings(this.settings);
+      }
+      return;
+    }
+    switch (a) {
+      case 'leave':
+        return void this.exit();
+      case 'resume':
+        return void this.play();
+      case 'retry':
+        this.failingSince = null;
+        this.connectingDetail = undefined;
+        return void (this.net ? this.play() : this.connect());
+      case 'signin':
+        return startSignIn();
+      case 'reload':
+        return location.reload();
+      case 'respawn':
+        return this.net?.respawn();
+    }
+  }
+
+  /** The play click: pointer lock (the click is the gesture it needs), then play. */
+  private async play() {
+    this.wantPlay = true;
+    if (!this.net) return;
+    const ok = await this.ctrl.lock();
+    if (this.leaving) return;
+    if (ok) this.setUi(this.alive ? 'playing' : 'dead');
+  }
+
+  private onUnlock() {
+    this.pause.noteUnlock(performance.now());
+    this.ctrl.unlock();
+    if (this.ui === 'playing' || this.ui === 'dead') this.setUi('paused');
+  }
+
+  private onEscape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || this.phase === 'loading') return;
+    e.preventDefault();
+    if (this.pause.isEcho(performance.now())) return;
+    if (this.ui === 'playing' || this.ui === 'dead') {
+      // Touch, or a lock that never engaged: Escape pauses.
+      this.ctrl.unlock();
+      this.setUi('paused');
+      return;
+    }
+    void this.exit();
+  }
+
+  // -- The loop --------------------------------------------------------------
+
+  private tickOnce(now: number) {
+    const net = this.net;
+    if (!net?.isOpen || !this.latest) return;
+    const s = this.ctrl.sample(this.weapon);
+    this.seq = (this.seq + 1) & 0xffff;
+    const rt = Math.max(0, net.renderTick(now));
+    const viewTick = Math.floor(rt);
+    net.send({
+      type: 'input',
+      seq: this.seq,
+      viewTick,
+      viewFrac: Math.min(255, Math.floor((rt - viewTick) * 256)),
+      buttons: s.buttons,
+      yaw: s.yaw,
+      pitch: s.pitch,
+      forward: s.forward,
+      side: s.side,
+      weapon: this.weapon,
+    });
+    if (this.alive) this.predictor.apply(this.seq, s.cmd, this.propAabbs);
+  }
+
+  private frame(dt: number, now: number): boolean {
+    if (this.phase === 'closed') return false;
+    this.debug?.frame(now);
+    const elapsed = this.lastNow ? Math.min(250, now - this.lastNow) : 0;
+    this.lastNow = now;
+    if (this.latest && this.net) {
+      // 30 Hz input and prediction, at most MAX_CATCHUP ticks per frame; leftover time is dropped.
+      this.acc += elapsed;
+      let n = 0;
+      while (this.acc >= TICK_MS && n < MAX_CATCHUP) {
+        this.tickOnce(now);
+        this.acc -= TICK_MS;
+        n++;
+      }
+      if (this.acc >= TICK_MS) this.acc = 0;
+      this.reconcile(now);
+      this.buffer.sample(this.net.renderTick(now), this.sampled);
+      this.players.sync(this.sampled.players, (id) => this.roster.get(id)?.hair ?? 0);
+      this.propsView.sync(this.sampled.props);
+    }
+    const state = this.predictor.current
+      ? this.predictor.render(Math.min(1, this.acc / TICK_MS))
+      : {
+          ...this.predictorStart(),
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          onGround: true,
+          ducked: false,
+          duckTicks: 0,
+          jumpHeld: false,
+        };
+    this.ctrl.frame(dt, state, {
+      punch: 0,
+      kick: 0,
+      deadT: this.alive ? null : (now - this.diedAt) / 1000,
+    });
+    this.town.env.update(dt, this.stage.camera);
+    this.town.env.props.commit();
+    this.tags();
+    return true;
+  }
+
+  private reconcile(now: number) {
+    const m = this.latest!;
+    if (m.tick === this.reconciled) return;
+    this.reconciled = m.tick;
+    const self = m.self;
+    if (self.alive) this.predictor.reconcile(self, m.ackSeq, this.propAabbs);
+    else this.predictor.reset(self.state);
+    if (self.alive !== this.alive) {
+      this.alive = self.alive;
+      if (!self.alive) this.diedAt = now;
+      else this.faceSpawn(self.state.x, self.state.z);
+      if (this.ui === 'playing' || this.ui === 'dead') this.setUi(self.alive ? 'playing' : 'dead');
+    }
+    this.hud.setVitals(self.health, self.armour);
+    this.hud.crosshair(self.protected ? 'protected' : 'idle');
+  }
+
+  /** The server does not send the spawn's yaw, so face the yaw of the nearest spawn point. */
+  private faceSpawn(x: number, z: number) {
+    let best = this.map.spawns[0];
+    let d = Infinity;
+    for (const sp of this.map.spawns) {
+      const e = (sp.x - x) ** 2 + (sp.z - z) ** 2;
+      if (e < d) [best, d] = [sp, e];
+    }
+    this.ctrl.view = { yaw: best.yaw, pitch: 0 };
+  }
+
+  private tags() {
+    this.players.heads(this.heads);
+    const cam = this.stage.camera;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const out: NameTag[] = [];
+    for (const [id, p] of this.heads) {
+      const who = this.roster.get(id);
+      if (!who) continue;
+      this.v.set(p.x, p.y, p.z);
+      const near = this.v.distanceTo(cam.position) < TAG_RANGE;
+      this.v.project(cam);
+      const visible = near && this.v.z < 1 && Math.abs(this.v.x) < 1 && Math.abs(this.v.y) < 1;
+      out.push({
+        id,
+        login: who.login,
+        x: ((this.v.x + 1) / 2) * w,
+        y: ((1 - this.v.y) / 2) * h,
+        visible,
+      });
+    }
+    this.hud.nameTags(out);
+  }
+
+  // -- Leaving ---------------------------------------------------------------
+
+  /** Fades back to the page and frees everything; safe to call any number of times. */
+  async exit(): Promise<void> {
+    if (this.leaving) return;
+    if (this.phase === 'loading') return this.close();
+    this.phase = 'exiting';
+    window.clearTimeout(this.retryTimer);
+    this.net?.close();
+    this.ctrl?.unlock();
+    if (this.covered && this.stage) {
+      this.hud.setState('exiting');
+      await this.shell.fadeOut(this.stage.canvas, this.scrollTop);
+    }
+    this.close();
+  }
+
+  /** Frees everything at once (page hide, or a session that never showed). */
+  close(): void {
+    if (this.phase === 'closed') return;
+    this.phase = 'closed';
+    this.net?.close();
+    this.ctrl?.unlock();
+    this.disposer.dispose();
+    this.shell.release();
+    this.onClosedHook?.();
+  }
+
+  onClosedHook: (() => void) | null = null;
+}
