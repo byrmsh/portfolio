@@ -53,6 +53,9 @@ const KEYS: Record<string, string> = {
   KeyC: 'crouch',
   ShiftLeft: 'walk',
   KeyE: 'use',
+  // Trackpad-friendly attacks: hold R to fire, hold F for alt-fire (charge the gauss gun).
+  KeyR: 'fire',
+  KeyF: 'alt',
   ArrowUp: 'lu',
   ArrowDown: 'ld',
   ArrowLeft: 'll',
@@ -204,6 +207,8 @@ export class FpsController {
     if (this.held.has('crouch')) buttons |= Buttons.Crouch;
     if (this.held.has('walk')) buttons |= Buttons.Walk;
     if (this.held.has('use')) buttons |= Buttons.Use;
+    if (this.held.has('fire')) buttons |= Buttons.Fire;
+    if (this.held.has('alt')) buttons |= Buttons.Alt;
     if (this.touch) {
       forward = forward || this.touch.state.forward;
       side = side || this.touch.state.side;
