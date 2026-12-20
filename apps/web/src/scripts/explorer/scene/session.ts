@@ -334,7 +334,7 @@ class Session {
     return { path, plan, elements, disposer, city, env, nav, map };
   }
 
-  /** A short dip and sharpen of the view, for a cut (hud.css .is-cut). */
+  /** A short dip and sharpen of the view, for a cut (shell.css .is-cut). */
   private dip() {
     const canvas = this.stage.canvas;
     canvas.classList.remove('is-cut');

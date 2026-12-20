@@ -1,0 +1,93 @@
+/* The page shell around a full-screen 3D view (shell.ts), shared by the street
+   and the arena. Loaded with the session chunks only.
+
+   Entry (plan R3.3): a dark veil covers the page, then the view sharpens in
+   from a blur over it. Exit: the canvas and veil fade back to the page. */
+.explorer-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+  background: #06070a;
+  opacity: 0;
+  transition: opacity 0.09s ease;
+  pointer-events: none;
+}
+
+.explorer-veil.is-visible {
+  opacity: 1;
+}
+
+.explorer-veil.is-leaving {
+  transition-duration: 0.25s;
+}
+
+.explorer-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: block;
+  touch-action: none;
+  outline: none;
+  opacity: 0;
+  filter: blur(14px) brightness(0.6);
+  transform: scale(1.025);
+  cursor: grab;
+  transition:
+    opacity 0.3s ease,
+    filter 0.38s ease,
+    transform 0.38s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.explorer-canvas.is-visible {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+
+.explorer-canvas.is-leaving {
+  filter: none;
+  transform: none;
+  transition: opacity 0.25s ease;
+}
+
+/* A cut to a far point on the minimap: a short dip and sharpen, like the entry. */
+.explorer-canvas.is-cut {
+  animation: explorer-cut 0.32s ease-out;
+}
+
+@keyframes explorer-cut {
+  from {
+    filter: blur(10px) brightness(0.45);
+  }
+  to {
+    filter: none;
+  }
+}
+
+.explorer-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.explorer-canvas.is-actionable {
+  cursor: pointer;
+}
+
+.explorer-canvas.is-switching {
+  filter: blur(6px) brightness(0.6);
+  transition: filter 0.25s ease;
+}
+
+/* Reduced motion: the view fades in and out without the blur (plan R3.3). */
+@media (prefers-reduced-motion: reduce) {
+  .explorer-canvas,
+  .explorer-canvas.is-visible {
+    filter: none;
+    transform: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .explorer-canvas.is-cut {
+    animation: none;
+  }
+}

@@ -8,6 +8,7 @@
 // shell only does the page work. Its veil and popstate listener live on the
 // session's disposer, so they go when the session is disposed.
 
+import './shell.css';
 import { pauseGravity, resumeGravity } from '../../gravity';
 import type { Disposer } from './disposer';
 
@@ -23,9 +24,9 @@ export interface ShellOptions {
   onPopState(): void;
 }
 
-/** The dark frame before the scene shows (hud.css .explorer-veil). */
+/** The dark frame before the scene shows (shell.css .explorer-veil). */
 const VEIL_MS = 90;
-/** The scene sharpening in (hud.css .explorer-canvas). */
+/** The scene sharpening in (shell.css .explorer-canvas). */
 const REVEAL_MS = 380;
 const REDUCED_REVEAL_MS = 200;
 /** Fade back to the page. */
