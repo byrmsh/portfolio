@@ -35,14 +35,15 @@ export interface StepResult {
   state: PlayerState;
   /** Downward m/s on the tick it landed, else 0. */
   landingSpeed: number;
-  /** The sweep hit a prop box this step (prediction metrics skip these ticks). */
+  /** The sweep hit a dynamic box (a prop or another player) this step (prediction metrics skip these ticks). */
   touchedDynamic: boolean;
 }
 
 /** How far the feet rise when ducking in the air (the box shrinks about its centre). */
 const AIR_DUCK_RAISE = (MOVE.hullStand - MOVE.hullDuck) / 2;
 
-function boxAt(x: number, y: number, z: number, ducked: boolean): Aabb {
+/** The player hull with its feet at (x, y, z), standing or ducked. */
+export function hullBox(x: number, y: number, z: number, ducked: boolean): Aabb {
   const h = MOVE.hullHalf;
   return {
     minX: x - h,
@@ -55,7 +56,7 @@ function boxAt(x: number, y: number, z: number, ducked: boolean): Aabb {
 }
 
 export function playerBox(s: PlayerState): Aabb {
-  return boxAt(s.x, s.y, s.z, s.ducked);
+  return hullBox(s.x, s.y, s.z, s.ducked);
 }
 
 /** Eye height above the feet, eased from duckTicks. */
@@ -123,7 +124,7 @@ function slideMove(b: Body, world: CollisionWorld, dynamic: readonly Aabb[], out
     const dy = b.vy * remaining;
     const dz = b.vz * remaining;
     if (dx === 0 && dy === 0 && dz === 0) break;
-    const hit = sweepAabb(world, dynamic, boxAt(b.x, b.y, b.z, b.ducked), dx, dy, dz);
+    const hit = sweepAabb(world, dynamic, hullBox(b.x, b.y, b.z, b.ducked), dx, dy, dz);
     if (!hit) {
       b.x += dx;
       b.y += dy;
@@ -156,7 +157,7 @@ function traceDown(
   dynamic: readonly Aabb[],
   out: MoveOut,
 ): boolean {
-  const hit = sweepAabb(world, dynamic, boxAt(b.x, b.y, b.z, b.ducked), 0, -dist, 0);
+  const hit = sweepAabb(world, dynamic, hullBox(b.x, b.y, b.z, b.ducked), 0, -dist, 0);
   if (!hit) {
     b.y -= dist;
     return false;
@@ -179,7 +180,7 @@ function walkMove(b: Body, world: CollisionWorld, dynamic: readonly Aabb[], out:
   const upHit = sweepAabb(
     world,
     dynamic,
-    boxAt(up.x, up.y, up.z, up.ducked),
+    hullBox(up.x, up.y, up.z, up.ducked),
     0,
     MOVE.stepHeight,
     0,
@@ -251,7 +252,7 @@ export function stepPlayer(
     const tries = onGround ? [0] : [-AIR_DUCK_RAISE, 0];
     for (const dy of tries) {
       if (b.y + dy < 0) continue;
-      if (boxFree(world, dynamic, boxAt(b.x, b.y + dy, b.z, false))) {
+      if (boxFree(world, dynamic, hullBox(b.x, b.y + dy, b.z, false))) {
         b.y += dy;
         b.ducked = false;
         duckTicks = 0;

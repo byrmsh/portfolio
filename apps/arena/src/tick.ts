@@ -21,7 +21,7 @@ export interface TickLimits {
   bufferKill: number;
 }
 
-/** Tick step 2 for one input: view, weapon and movement against statics and prop boxes. */
+/** Tick step 2 for one input: view, weapon and movement against statics, prop boxes and the other living players where they stand now. */
 export function simulate(room: Room, p: Player, input: InputMsg): void {
   p.yaw = input.yaw;
   p.pitch = input.pitch;
@@ -34,7 +34,7 @@ export function simulate(room: Room, p: Player, input: InputMsg): void {
   }
   const heavy = p.held >= 0 && PROPS[room.props[p.held].kind].mass >= 50;
   const cmd = moveCmdOf(input, heavy ? MOVE.heavyPropSpeedFactor : 1);
-  const r = stepPlayer(p.state, cmd, room.world, room.propBoxes);
+  const r = stepPlayer(p.state, cmd, room.world, room.solidsFor(p));
   p.state = roundState(r.state);
   landed(room, p, r.landingSpeed);
   attack(room, p, input);
@@ -65,8 +65,16 @@ function botInput(room: Room, p: Player): void {
 export function runTick(room: Room, limits: TickLimits): void {
   room.tick++;
   const now = room.clock.now();
-  // Steps 1 and 2.
-  for (const p of room.each()) {
+  // Steps 1 and 2. Players move one after another, each against the others where they
+  // stand at that moment (as GoldSrc runs each client's commands against the current
+  // world), so two players walking into each other stop at contact and never overlap.
+  // The first mover takes the contested gap; the order rotates every tick so no one
+  // always moves first.
+  const order = [...room.each()];
+  const first = order.length ? room.tick % order.length : 0;
+  for (let k = 0; k < order.length; k++) {
+    const p = order[(first + k) % order.length];
+    if (room.players[p.id] !== p) continue; // left during this loop
     if (!p.conn) botInput(room, p);
     const { inputs, neutral } = p.takeInputs();
     for (const input of inputs) {

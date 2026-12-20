@@ -289,7 +289,8 @@ export function propStep(room: Room): void {
     const dz = prop.z - b0.z;
     const dy = Math.max(0, room.propBoxes[p.support].maxY - p.state.y);
     if (dx === 0 && dy === 0 && dz === 0) continue;
-    const others = room.propBoxes.filter((_, i) => i !== p.support);
+    // Carried into a wall, another prop or another player, the ride stops at contact.
+    const others = [...room.propBoxes.filter((_, i) => i !== p.support), ...room.playerSolids(p)];
     const box = playerBox(p.state);
     const hit = sweepAabb(room.world, others, box, dx, dy, dz);
     const t = hit ? hit.t : 1;

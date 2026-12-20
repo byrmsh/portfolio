@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCollisionWorld } from './collision.ts';
+import { buildCollisionWorld, penetrates } from './collision.ts';
 import { Buttons, MOVE } from './constants.ts';
 import { parseArenaMap } from './map.ts';
 import fixture from './map/fixture-small.json' with { type: 'json' };
@@ -271,5 +271,128 @@ describe('props and determinism', () => {
       for (let i = k; i < 300; i++) s = roundState(stepPlayer(s, cmds[i], w, []).state);
       expect(s).toEqual(states[300]);
     }
+  });
+});
+
+describe('players are solid to one another', () => {
+  const north = cmd({ forward: 1 });
+  const south = cmd({ forward: 1, yaw: Math.PI });
+  const penetrating = (a: PlayerState, b: PlayerState) => penetrates(playerBox(a), playerBox(b));
+
+  /** Steps a then b, each against the other's box where it stands at that moment, as the server does. */
+  function duel(
+    a0: PlayerState,
+    b0: PlayerState,
+    ca: MoveCmd,
+    cb: MoveCmd,
+    n: number,
+    each?: (a: PlayerState, b: PlayerState) => void,
+  ): [PlayerState, PlayerState] {
+    let a = a0;
+    let b = b0;
+    for (let i = 0; i < n; i++) {
+      // Alternate who moves first, as the server rotates its order every tick.
+      if (i % 2 === 0) {
+        a = roundState(stepPlayer(a, ca, world, [playerBox(b)]).state);
+        b = roundState(stepPlayer(b, cb, world, [playerBox(a)]).state);
+      } else {
+        b = roundState(stepPlayer(b, cb, world, [playerBox(a)]).state);
+        a = roundState(stepPlayer(a, ca, world, [playerBox(b)]).state);
+      }
+      each?.(a, b);
+    }
+    return [a, b];
+  }
+
+  it('stops two players walking head-on at contact, never overlapping', () => {
+    const [a, b] = duel(standing({ z: 2 }), standing({ z: -2 }), north, south, 60, (a, b) =>
+      expect(penetrating(a, b)).toBe(false),
+    );
+    expect(a.z - b.z).toBeCloseTo(2 * MOVE.hullHalf, 2);
+    // Neither shoved the other back past the middle by more than the first mover's head start.
+    expect(Math.abs(a.z + b.z)).toBeLessThan(0.3);
+    expect(hspeed(a)).toBeLessThan(0.01);
+    expect(hspeed(b)).toBeLessThan(0.01);
+  });
+
+  it('does not tunnel through a player at full speed', () => {
+    let crossed = false;
+    duel(standing({ z: 1 }), standing({ z: -1 }), north, south, 30, (a, b) => {
+      if (a.z < b.z) crossed = true;
+    });
+    expect(crossed).toBe(false);
+  });
+
+  it('slides along a player it walks into at an angle', () => {
+    const b = standing({ z: -2 });
+    let touched = false;
+    const a = run(
+      standing({ x: -0.3 }),
+      cmd({ forward: 1, side: 0.5 }),
+      40,
+      world,
+      [playerBox(b)],
+      (r) => {
+        touched ||= r.touchedDynamic;
+        expect(penetrating(r.state, b)).toBe(false);
+      },
+    );
+    expect(touched).toBe(true);
+    expect(a.x).toBeGreaterThan(b.x + 2 * MOVE.hullHalf);
+    expect(a.z).toBeLessThan(b.z - 1);
+  });
+
+  it('lands and stands on a standing player, and jumps off the head', () => {
+    const b = standing();
+    const head = playerBox(b).maxY;
+    let s = run(standing({ y: head + 0.5, onGround: false }), cmd(), 30, world, [playerBox(b)]);
+    expect(s.onGround).toBe(true);
+    expect(s.y).toBeGreaterThanOrEqual(head);
+    expect(s.y - head).toBeLessThan(0.01);
+    s = stepPlayer(s, cmd({ buttons: Buttons.Jump }), world, [playerBox(b)]).state;
+    expect(s.vy).toBeGreaterThan(0);
+    expect(s.y).toBeGreaterThan(head);
+  });
+
+  it('falls off a head when its owner walks away', () => {
+    let a = standing({ y: MOVE.hullStand + 0.002 });
+    let b = standing();
+    [a, b] = duel(a, b, cmd(), cmd({ side: 1 }), 30);
+    expect(b.x).toBeGreaterThan(1);
+    expect(a.y).toBeLessThan(0.01);
+    expect(a.onGround).toBe(true);
+  });
+
+  it('collides with a ducked hull at duck height', () => {
+    const b = standing({ ducked: true, duckTicks: MOVE.duckTicks });
+    const top = playerBox(b).maxY;
+    expect(top - b.y).toBeCloseTo(MOVE.hullDuck, 6);
+    const onTop = run(standing({ y: top + 0.3, onGround: false }), cmd(), 20, world, [
+      playerBox(b),
+    ]);
+    expect(onTop.onGround).toBe(true);
+    expect(onTop.y - top).toBeLessThan(0.01);
+    // Too tall to step over: a walker is stopped at its side.
+    const walker = run(standing({ z: 2 }), north, 40, world, [playerBox(b)]);
+    expect(walker.z).toBeCloseTo(2 * MOVE.hullHalf, 2);
+    expect(walker.y).toBeLessThan(0.01);
+  });
+
+  it('keeps a ducked player ducked under another one', () => {
+    const above = standing({ y: MOVE.hullDuck + 0.1 });
+    const s = run(standing({ ducked: true, duckTicks: MOVE.duckTicks }), cmd(), 5, world, [
+      playerBox(above),
+    ]);
+    expect(s.ducked).toBe(true);
+    expect(run(s, cmd(), 1, world, []).ducked).toBe(false);
+  });
+
+  it('lets two overlapping players walk apart, then blocks them again', () => {
+    // A spawn on top of another player: both start in the same place.
+    let [a, b] = duel(standing(), standing(), north, south, 15);
+    expect(b.z - a.z).toBeGreaterThan(2 * MOVE.hullHalf);
+    expect(penetrating(a, b)).toBe(false);
+    [a, b] = duel(a, b, south, north, 60, (a, b) => expect(penetrating(a, b)).toBe(false));
+    expect(b.z - a.z).toBeCloseTo(2 * MOVE.hullHalf, 2);
   });
 });

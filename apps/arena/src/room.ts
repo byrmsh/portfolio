@@ -2,20 +2,24 @@
 // GitHub id for 120 s after a leave, and the messages around joining.
 
 import {
+  boxFree,
   buildCollisionWorld,
   encodeServer,
   encodeSnapshotShared,
   MATCH,
+  hullBox,
   mapHash,
   MOVE,
   patchSnapshot,
   pickSpawn,
+  playerBox,
   propBounds,
   PROTOCOL_MINOR,
   restQuat,
   roundState,
   SNAPSHOT_EVERY,
   spawnState,
+  SKIN,
   sweepAabb,
   TICK_HZ,
   Writer,
@@ -73,6 +77,17 @@ export interface PropState {
 
 /** Snapshots carry a prop this many ticks after it falls asleep. */
 const SLEEP_GRACE_TICKS = 3;
+
+/** Offsets (m) tried around a spawn point a living player stands on: the point, then rings at 1 m and 2 m. */
+const SPAWN_NUDGES: readonly [number, number][] = [
+  [0, 0],
+  ...[1, 2].flatMap((r) =>
+    Array.from({ length: 8 }, (_, k): [number, number] => [
+      r * Math.cos((k * Math.PI) / 4),
+      r * Math.sin((k * Math.PI) / 4),
+    ]),
+  ),
+];
 
 export class Room {
   readonly players: (Player | null)[] = new Array(MAX_IDS).fill(null);
@@ -168,9 +183,38 @@ export class Room {
     return hit ? top - (top + 0.5) * hit.t : 0;
   }
 
+  /** The hull of every living player but `except`: players are solid to one another, the dead are not. */
+  playerSolids(except: Player | null): Aabb[] {
+    const out: Aabb[] = [];
+    for (const q of this.each()) if (q !== except && q.alive) out.push(playerBox(q.state));
+    return out;
+  }
+
+  /** What a player's move collides with besides the statics: every prop and every other living player. */
+  solidsFor(p: Player | null): Aabb[] {
+    return [...this.propBoxes, ...this.playerSolids(p)];
+  }
+
+  /** The spawn pickSpawn chooses; when a living player still stands on it, the nearest free spot within 2 m. If none is free the point itself, and the two walk apart (a box that starts inside another passes out of it). */
   spawnPoint(except: Player | null): { x: number; z: number; yaw: number; y: number } {
     const living = [...this.each()].filter((p) => p !== except && p.alive).map((p) => p.state);
     const s = this.map.spawns[pickSpawn(this.map.spawns, living)];
+    const players = this.playerSolids(except);
+    const solids = [...this.propBoxes, ...players];
+    const b = this.map.bounds;
+    const h = MOVE.hullHalf;
+    for (const [dx, dz] of SPAWN_NUDGES) {
+      const x = s.x + dx;
+      const z = s.z + dz;
+      if (x - h < b.minX || x + h > b.maxX || z - h < b.minZ || z + h > b.maxZ) continue;
+      const y = this.groundAt(x, z);
+      const box = hullBox(x, y + SKIN, z, false);
+      // The spawn point itself only has to be clear of players: the map puts it where it is.
+      if (
+        dx === 0 && dz === 0 ? boxFree(this.world, players, box) : boxFree(this.world, solids, box)
+      )
+        return { ...s, x, z, y };
+    }
     return { ...s, y: this.groundAt(s.x, s.z) };
   }
 
