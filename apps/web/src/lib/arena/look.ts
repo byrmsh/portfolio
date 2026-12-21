@@ -91,6 +91,29 @@ interface Held {
   v: number;
   at: number;
   gap: number;
+  /** Its entry in the move log. */
+  log: LoggedMove;
+}
+
+/** How many raw moves the filter remembers, for the teleport capture in telemetry. */
+export const MOVE_LOG = 24;
+
+/**
+ * What the filter did with a move: k kept, h held (waiting on the next move),
+ * c held and then confirmed (it turned the view one move late), x held and
+ * then dropped, s dropped as a spike, l dropped in the lock-settle window, n
+ * dropped as non-finite.
+ */
+export type Verdict = 'k' | 'h' | 'c' | 'x' | 's' | 'l' | 'n';
+
+export interface LoggedMove {
+  dx: number;
+  dy: number;
+  /** ms since the mousemove before it (Infinity for the first). */
+  gap: number;
+  /** Its timestamp (ms, the events' clock). */
+  at: number;
+  v: Verdict;
 }
 
 /**
@@ -123,6 +146,10 @@ export class LookFilter {
   private lastDx = 0;
   private lastDy = 0;
   private held: Held | null = null;
+  private readonly log: LoggedMove[] = [];
+  private logNext = 0;
+  /** Lock changes seen, so a frame can tell one happened since the last. */
+  lockChanges = 0;
   readonly dropped: LookDrops = {
     settle: 0,
     spikes: 0,
@@ -137,6 +164,7 @@ export class LookFilter {
 
   /** The pointer lock was taken or lost at `now` (ms, the events' clock). */
   lockChanged(now: number): void {
+    this.lockChanges++;
     if (this.held) this.dropSpike(this.held);
     this.held = null;
     this.settleUntil = now + LOCK_SETTLE_MS;
@@ -155,6 +183,7 @@ export class LookFilter {
     this.lastAt = now;
     const m = Math.max(Math.abs(dx), Math.abs(dy));
     const v = m / clampGap(gap);
+    const log = this.record(dx, dy, gap, now);
     let ox = 0;
     let oy = 0;
     const held = this.held;
@@ -163,6 +192,7 @@ export class LookFilter {
       if (now >= this.settleUntil && now - held.at <= HOLD_MS && confirms(held, dx, dy, v)) {
         this.learn(held.v, held.at);
         this.dropped.kept++;
+        held.log.v = 'c';
         this.lastDx = held.dx;
         this.lastDy = held.dy;
         ox += held.dx;
@@ -171,14 +201,18 @@ export class LookFilter {
     }
     if (now < this.settleUntil) {
       this.dropped.settle++;
+      log.v = 'l';
     } else if (!Number.isFinite(m)) {
       this.dropped.spikes++;
+      log.v = 'n';
     } else {
       const base = Math.max(this.decayed(now), SPEED_FLOOR);
       if (v > SPIKE_SPEED && v > SPIKE_RATIO * base) {
-        const h = { dx, dy, m, v, at: now, gap };
-        if (v <= HOLD_RATIO * base) this.held = h;
-        else this.dropSpike(h);
+        const h = { dx, dy, m, v, at: now, gap, log };
+        if (v <= HOLD_RATIO * base) {
+          this.held = h;
+          log.v = 'h';
+        } else this.dropSpike(h);
       } else {
         this.learn(v, now);
         this.lastDx = dx;
@@ -188,6 +222,22 @@ export class LookFilter {
       }
     }
     return ox || oy ? [ox, oy] : null;
+  }
+
+  /** The last MOVE_LOG moves, oldest first, each with what the filter did with it. */
+  moves(): LoggedMove[] {
+    const n = this.log.length;
+    const out: LoggedMove[] = [];
+    for (let i = 0; i < n; i++) out.push({ ...this.log[(this.logNext + i) % n] });
+    return out;
+  }
+
+  private record(dx: number, dy: number, gap: number, at: number): LoggedMove {
+    const e: LoggedMove = { dx, dy, gap, at, v: 'k' };
+    if (this.log.length < MOVE_LOG) this.log.push(e);
+    else this.log[this.logNext] = e;
+    this.logNext = (this.logNext + 1) % MOVE_LOG;
+    return e;
   }
 
   private decayed(now: number): number {
@@ -203,6 +253,7 @@ export class LookFilter {
   private dropSpike(h: Held): void {
     const d = this.dropped;
     d.spikes++;
+    h.log.v = h.log.v === 'h' ? 'x' : 's';
     if (h.dx * this.lastDx + h.dy * this.lastDy < 0) d.opp++;
     if (h.m > d.max) {
       d.max = h.m;

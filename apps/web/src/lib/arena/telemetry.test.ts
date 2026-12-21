@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { LookFilter } from './look';
 import {
   CLIENT_BODY_MAX,
   encodeBatch,
+  encodeMoves,
   FrameSampler,
+  MOVES_MAX,
+  TELEPORT_DEG,
+  TELEPORT_GAP_MS,
+  TELEPORT_PER_WINDOW,
+  TeleportCapture,
+  type TurnFrame,
   RECORDS_MAX,
   STACK_MAX,
   trimStack,
@@ -99,5 +107,82 @@ describe('helpers', () => {
     const body = encodeBatch('abc', big)!;
     expect(body.length).toBeLessThanOrEqual(CLIENT_BODY_MAX);
     expect(JSON.parse(body).recs.length).toBe(7);
+  });
+});
+
+describe('FrameSampler reset frames', () => {
+  it('leaves a respawn view reset out of the turn stats', () => {
+    const s = new FrameSampler();
+    s.frame(0, 0, 0, true);
+    s.frame(6, 150 * DEG, 0, true, true);
+    s.frame(12, 151 * DEG, 0, true);
+    const w = s.take()!;
+    expect(w.frames).toBe(2);
+    expect(w.viewMaxDeg).toBe(1);
+    expect(w.bigTurns).toBe(0);
+  });
+});
+
+describe('TeleportCapture', () => {
+  const f = (now: number, yawDeg: number, o: Partial<TurnFrame> = {}): TurnFrame => ({
+    now,
+    yaw: yawDeg * DEG,
+    pitch: 0,
+    playing: true,
+    reset: false,
+    lockChanged: false,
+    ...o,
+  });
+
+  it('captures a frame turning more than TELEPORT_DEG, with its length', () => {
+    const c = new TeleportCapture();
+    expect(c.frame(f(0, 0))).toBeNull();
+    expect(c.frame(f(6, TELEPORT_DEG - 1))).toBeNull();
+    const hit = c.frame(f(12, TELEPORT_DEG - 1 + 23))!;
+    expect(hit.deg).toBeCloseTo(23);
+    expect(hit.dt).toBe(6);
+  });
+
+  it('skips a respawn reset, a lock change, a paused or dead frame, and the first frame back', () => {
+    const c = new TeleportCapture();
+    c.frame(f(0, 0));
+    expect(c.frame(f(6, 90, { reset: true }))).toBeNull();
+    expect(c.frame(f(12, 180, { lockChanged: true }))).toBeNull();
+    expect(c.frame(f(18, 0, { playing: false }))).toBeNull();
+    expect(c.frame(f(24, 90))).toBeNull();
+    expect(c.frame(f(30, 120))).not.toBeNull();
+  });
+
+  it('is rate-limited per TELEPORT_GAP_MS and per window', () => {
+    const c = new TeleportCapture();
+    let t = 0;
+    let yaw = 0;
+    c.frame(f(t, yaw));
+    let n = 0;
+    for (let i = 0; i < 2000; i++) if (c.frame(f((t += 6), (yaw += 30)))) n++;
+    // 12 s of frames: one per second, and no more than the window allows.
+    expect(n).toBe(Math.min(TELEPORT_PER_WINDOW, Math.ceil(12_000 / TELEPORT_GAP_MS)));
+    c.window();
+    t += TELEPORT_GAP_MS;
+    expect(c.frame(f((t += 6), (yaw += 30)))).not.toBeNull();
+  });
+});
+
+describe('encodeMoves', () => {
+  it('lists the filter verdict of each move, oldest first', () => {
+    const l = new LookFilter();
+    l.take(3, 1, 0);
+    l.take(4, -1, 1);
+    l.take(9000, 0, 2);
+    expect(encodeMoves(l.moves())).toBe('3,1,-1,k 4,-1,1,k 9000,0,1,s');
+  });
+
+  it('keeps the last 24 moves and stays within MOVES_MAX', () => {
+    const l = new LookFilter();
+    for (let i = 0; i < 40; i++) l.take(-12345, -12345, i * 12345.6);
+    const s = encodeMoves(l.moves());
+    expect(s.length).toBeLessThanOrEqual(MOVES_MAX);
+    expect(s.split(' ').length).toBeGreaterThan(10);
+    expect(l.moves()).toHaveLength(24);
   });
 });

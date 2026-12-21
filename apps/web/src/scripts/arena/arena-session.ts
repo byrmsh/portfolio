@@ -328,7 +328,7 @@ export class ArenaSession {
       },
     });
     const spawn = this.map.spawns[0];
-    this.ctrl.view = { yaw: spawn.yaw, pitch: 0 };
+    this.ctrl.setView({ yaw: spawn.yaw, pitch: 0 });
     this.stage.onContextLost = () => void this.exit();
     this.stage.addTicker((dt, now) => this.frame(dt, now));
     this.disposer.add(() => window.clearTimeout(this.retryTimer));
@@ -344,6 +344,9 @@ export class ArenaSession {
       predict: () => this.predictor.stats,
       interp: () => this.buffer.stats,
       look: () => this.ctrl.lookDrops,
+      moves: () => this.ctrl.lookFilter.moves(),
+      lockChanges: () => this.ctrl.lookFilter.lockChanges,
+      viewResets: () => this.ctrl.viewResets,
       clickTurn: () => {
         const t = this.ctrl.clickTurnMax;
         this.ctrl.clickTurnMax = 0;
@@ -931,6 +934,7 @@ export class ArenaSession {
       this.ctrl.view.yaw,
       this.ctrl.view.pitch,
       playing || this.ui === 'dead',
+      playing && this.ctrl.locked,
     );
     this.viewmodel.root.visible = playing;
     this.viewmodel.frame(
@@ -1089,7 +1093,7 @@ export class ArenaSession {
           // The server's spawn yaw: the join snapshot and the next one both carry it.
           if (mine && e.tick > this.lastSpawnTick) {
             this.lastSpawnTick = e.tick;
-            this.ctrl.view = { yaw: e.yaw, pitch: 0 };
+            this.ctrl.setView({ yaw: e.yaw, pitch: 0 });
             this.death = null;
           }
           sfx?.play('spawn', mine ? undefined : this.posOf(e.player));

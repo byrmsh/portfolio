@@ -120,6 +120,8 @@ export class FpsController {
   clickTurnMax = 0;
   /** Whether the last requestPointerLock returned a Promise (null before one), for telemetry. */
   lockPromise: boolean | null = null;
+  /** How many times setView has set the view, so telemetry can leave those frames out of its turn stats. */
+  viewResets = 0;
 
   constructor(private readonly o: FpsOptions) {
     this.settings = o.settings;
@@ -178,6 +180,17 @@ export class FpsController {
   /** The look filter's drop counters, for telemetry. */
   get lookDrops(): LookDrops {
     return this.look.dropped;
+  }
+
+  /** The look filter's last raw moves and its lock-change count, for telemetry. */
+  get lookFilter(): LookFilter {
+    return this.look;
+  }
+
+  /** Sets the view from outside the mouse (spawn, respawn). */
+  setView(v: View): void {
+    this.view = v;
+    this.viewResets++;
   }
 
   get locked(): boolean {

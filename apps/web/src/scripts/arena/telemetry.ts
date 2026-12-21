@@ -8,14 +8,16 @@
 import { Frustum, Matrix4, Vector3, type Camera, type WebGLRenderer } from 'three';
 import {
   encodeBatch,
+  encodeMoves,
   FLUSH_MS,
   FrameSampler,
   RECORDS_MAX,
   round,
+  TeleportCapture,
   trimStack,
   type TelemetryRecord,
 } from '../../lib/arena/telemetry';
-import type { LookDrops } from '../../lib/arena/look';
+import type { LoggedMove, LookDrops } from '../../lib/arena/look';
 
 const URL_PATH = '/api/arena/telemetry';
 /** Distinct error messages kept per session; repeats only bump a count. */
@@ -33,6 +35,11 @@ export interface TelemetrySource {
   interp(): { interp: number; extrap: number; hold: number };
   /** The LookFilter's counters; telemetry zeroes the `max*` fields after each window. */
   look(): LookDrops;
+  /** The LookFilter's last raw moves, oldest first, and how many lock changes it has seen. */
+  moves(): LoggedMove[];
+  lockChanges(): number;
+  /** How many times something other than the mouse (a respawn) has set the view. */
+  viewResets(): number;
   /** The largest turn between a click and the input that carried it since the last call (degrees). */
   clickTurn(): number;
   /** Whether the last pointer lock was taken with unadjustedMovement, or null when unknown. */
@@ -63,6 +70,12 @@ export class Telemetry {
   private readonly cs = Math.random().toString(36).slice(2, 10);
   private readonly t0 = performance.now();
   private readonly sampler = new FrameSampler();
+  private readonly capture = new TeleportCapture();
+  /** Counters as of the last frame, and when they last changed, for the teleport capture. */
+  private seen = { resets: 0, locks: 0, snaps: 0 };
+  private resetAt = -1;
+  private lockAt = -1;
+  private frameAt = -1;
   private readonly queue: TelemetryRecord[] = [];
   private readonly errors = new Map<string, TelemetryRecord<'err'>>();
   private prev: Counters;
@@ -135,9 +148,51 @@ export class Telemetry {
     this.push(this.env());
   }
 
-  /** Once per animation frame, after the camera is set. */
-  frame(now: number, yaw: number, pitch: number, playing: boolean): void {
-    this.sampler.frame(now, yaw, pitch, playing);
+  /**
+   * Once per animation frame, after the camera is set. `counted` frames go
+   * into the stats (playing or dead); `live` ones (alive and playing) can be
+   * captured as a teleport.
+   */
+  frame(now: number, yaw: number, pitch: number, counted: boolean, live: boolean): void {
+    const resets = this.s.viewResets();
+    const locks = this.s.lockChanges();
+    const snaps = this.s.predict().snaps;
+    const reset = resets !== this.seen.resets;
+    const lockChanged = locks !== this.seen.locks;
+    const snap = snaps !== this.seen.snaps;
+    this.seen = { resets, locks, snaps };
+    if (reset) this.resetAt = now;
+    if (lockChanged) this.lockAt = now;
+    this.sampler.frame(now, yaw, pitch, counted, reset);
+    const prevFrame = this.frameAt;
+    this.frameAt = now;
+    const hit = this.capture.frame({ now, yaw, pitch, playing: live, reset, lockChanged });
+    if (hit) this.turn(now, prevFrame, hit.deg, hit.dt, snap);
+  }
+
+  private turn(now: number, prevFrame: number, deg: number, dt: number, snap: boolean): void {
+    const moves = this.s.moves();
+    const newest = moves.length ? moves[moves.length - 1].at : NaN;
+    // Mousemove timeStamps and animation frame times share the page's clock.
+    const inFrame = moves.filter((m) => m.at > prevFrame && m.at <= now).length;
+    this.push({
+      t: 'turn',
+      at: this.at(),
+      deg: round(deg),
+      dt: round(dt),
+      moves: encodeMoves(moves),
+      mvAge: Number.isFinite(newest) ? round(now - newest) : undefined,
+      inFrame,
+      snap,
+      lockMs: this.lockAt >= 0 ? Math.round(now - this.lockAt) : -1,
+      resetMs: this.resetAt >= 0 ? Math.round(now - this.resetAt) : -1,
+      sens: round(this.s.sensitivity(), 2),
+      dpr: window.devicePixelRatio,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      ow: window.outerWidth,
+      oh: window.outerHeight,
+    });
   }
 
   /** This player's ping from the scoreboard (ms). */
@@ -225,6 +280,7 @@ export class Telemetry {
   }
 
   private sample(): void {
+    this.capture.window();
     const w = this.sampler.take();
     const now = this.counters();
     const prev = this.prev;

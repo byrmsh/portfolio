@@ -220,3 +220,33 @@ describe('LookFilter', () => {
     expect(new LookFilter().take(Number.NaN, 0, 0)).toBeNull();
   });
 });
+
+describe('LookFilter move log', () => {
+  it('marks a held move confirmed or dropped once the next move decides it', () => {
+    const f = new LookFilter();
+    let t = 0;
+    for (let i = 0; i < 10; i++) f.take(100, 0, (t += 6));
+    f.take(1500, 0, (t += 6));
+    expect(f.moves().at(-1)!.v).toBe('h');
+    f.take(1400, 0, (t += 6));
+    expect(
+      f
+        .moves()
+        .slice(-2)
+        .map((m) => m.v),
+    ).toEqual(['c', 'k']);
+    for (let i = 0; i < 40; i++) f.take(100, 0, (t += 6));
+    f.take(-1500, 0, (t += 6));
+    f.take(5, 0, (t += 6));
+    expect(
+      f
+        .moves()
+        .slice(-2)
+        .map((m) => m.v),
+    ).toEqual(['x', 'k']);
+    f.lockChanged(t);
+    f.take(1, 1, t + 1);
+    expect(f.moves().at(-1)!.v).toBe('l');
+    expect(f.lockChanges).toBe(1);
+  });
+});

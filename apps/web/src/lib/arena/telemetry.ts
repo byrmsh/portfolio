@@ -2,7 +2,10 @@
 // POST /api/arena/telemetry, their limits, and the per-frame sampler. Pure, so
 // vitest runs it in node and the server validates against the same field lists.
 // Nothing here carries a keystroke, a chat line or a position: only counts,
-// timings and aggregate sizes.
+// timings and aggregate sizes. The teleport capture carries raw mouse deltas
+// (movementX/Y), which are hand motion, not a place in the world.
+
+import type { LoggedMove } from './look';
 
 /** Wire version of a batch. */
 export const TELEMETRY_V = 1;
@@ -18,6 +21,13 @@ export const LONG_FRAME_MS = 50;
 /** A per-frame view change larger than this counts as a big turn (degrees). */
 export const BIG_TURN_DEG = 20;
 export const STACK_MAX = 2048;
+/** A frame turning the view more than this (degrees) with no respawn, death or lock change is captured as a `turn` record. */
+export const TELEPORT_DEG = 10;
+/** At most one `turn` record per this long (ms), and TELEPORT_PER_WINDOW per FLUSH_MS window. */
+export const TELEPORT_GAP_MS = 1000;
+export const TELEPORT_PER_WINDOW = 4;
+/** Longest encoded move list in a `turn` record (characters). */
+export const MOVES_MAX = 480;
 
 type FieldKind = 'n' | 'b' | `s${number}`;
 
@@ -110,6 +120,36 @@ export const RECORD_FIELDS = {
   ws: { code: 'n', reason: 's123', clean: 'b' },
   /** A pointerlockerror. */
   lock: { ev: 's12' },
+  /**
+   * A frame that turned the view more than TELEPORT_DEG with no respawn, death
+   * or lock change in it (see TeleportCapture), with the raw moves before it.
+   */
+  turn: {
+    /** The frame's view change (degrees) and its length (ms). */
+    deg: 'n',
+    dt: 'n',
+    /**
+     * The last MOVE_LOG mousemoves, oldest first, as `dx,dy,gap,verdict`
+     * separated by spaces: movementX and movementY (counts), ms since the move
+     * before it (-1 for none), and what LookFilter did with it (Verdict in look.ts).
+     */
+    moves: `s${MOVES_MAX}`,
+    /** ms from the newest move to the frame. */
+    mvAge: 'n',
+    /** Moves in the log that landed in this frame (newer than the previous frame). */
+    inFrame: 'n',
+    /** A prediction snap in this frame. */
+    snap: 'b',
+    /** ms since the last lock change and since the last respawn view reset (-1: none yet). */
+    lockMs: 'n',
+    resetMs: 'n',
+    sens: 'n',
+    dpr: 'n',
+    vw: 'n',
+    vh: 'n',
+    ow: 'n',
+    oh: 'n',
+  },
 } as const satisfies Record<string, Record<string, FieldKind>>;
 
 export type RecordKind = keyof typeof RECORD_FIELDS;
@@ -173,8 +213,11 @@ export class FrameSampler {
   private yaw = 0;
   private pitch = 0;
 
-  /** One animation frame at `now` (ms) with the view after it. */
-  frame(now: number, yaw: number, pitch: number, playing: boolean): void {
+  /**
+   * One animation frame at `now` (ms) with the view after it. A `reset` frame
+   * (the view set by a respawn) still counts its time but not its turn.
+   */
+  frame(now: number, yaw: number, pitch: number, playing: boolean, reset = false): void {
     if (!playing) {
       this.last = -1;
       return;
@@ -186,7 +229,7 @@ export class FrameSampler {
       this.sum += dt;
       if (dt > this.max) this.max = dt;
       if (dt > LONG_FRAME_MS) this.long++;
-      const d = viewDeltaDeg(this.yaw, this.pitch, yaw, pitch);
+      const d = reset ? 0 : viewDeltaDeg(this.yaw, this.pitch, yaw, pitch);
       if (d > this.viewMax) this.viewMax = d;
       if (d > BIG_TURN_DEG) this.bigTurns++;
     }
@@ -226,6 +269,69 @@ export class FrameSampler {
     this.bigTurns = 0;
     return out;
   }
+}
+
+/** What one frame tells TeleportCapture. */
+export interface TurnFrame {
+  now: number;
+  yaw: number;
+  pitch: number;
+  /** Alive and playing with the pointer locked (not paused, not dead). */
+  playing: boolean;
+  /** The view was set by a respawn since the last frame. */
+  reset: boolean;
+  /** The pointer lock was taken or lost since the last frame. */
+  lockChanged: boolean;
+}
+
+/**
+ * Picks the frames worth a `turn` record: the view moved more than
+ * TELEPORT_DEG since the frame before, while playing, with no respawn reset or
+ * lock change in between, rate-limited to one per TELEPORT_GAP_MS and
+ * TELEPORT_PER_WINDOW per window.
+ */
+export class TeleportCapture {
+  private last = -1;
+  private yaw = 0;
+  private pitch = 0;
+  private lastAt = -Infinity;
+  private inWindow = 0;
+
+  /** The frame's turn in degrees when it should be captured, else null. */
+  frame(f: TurnFrame): { deg: number; dt: number } | null {
+    const prev = this.last;
+    const { yaw, pitch } = this;
+    this.last = f.playing ? f.now : -1;
+    this.yaw = f.yaw;
+    this.pitch = f.pitch;
+    if (!f.playing || prev < 0 || f.reset || f.lockChanged) return null;
+    const deg = viewDeltaDeg(yaw, pitch, f.yaw, f.pitch);
+    if (deg <= TELEPORT_DEG) return null;
+    if (f.now - this.lastAt < TELEPORT_GAP_MS || this.inWindow >= TELEPORT_PER_WINDOW) return null;
+    this.lastAt = f.now;
+    this.inWindow++;
+    return { deg, dt: f.now - prev };
+  }
+
+  /** Starts a new window for TELEPORT_PER_WINDOW. */
+  window(): void {
+    this.inWindow = 0;
+  }
+}
+
+/** The move log as `dx,dy,gap,verdict` items, oldest first, cut from the oldest end to MOVES_MAX. */
+export function encodeMoves(moves: readonly LoggedMove[]): string {
+  const items = moves.map((m) => {
+    const gap = Number.isFinite(m.gap) ? round(Math.min(m.gap, 99_999)) : -1;
+    const c = (x: number) => (Number.isFinite(x) ? Math.round(x) : 0);
+    return `${c(m.dx)},${c(m.dy)},${gap},${m.v}`;
+  });
+  let s = items.join(' ');
+  while (s.length > MOVES_MAX && items.length) {
+    items.shift();
+    s = items.join(' ');
+  }
+  return s;
 }
 
 /** A stack cut to STACK_MAX characters, with the page origin dropped from every frame. */
