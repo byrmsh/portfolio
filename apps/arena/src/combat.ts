@@ -24,6 +24,7 @@ import {
   PROPS,
   playerBox,
   pushPlayer,
+  seqNewer,
   SHOTGUN,
   shotgunInput,
   traceShotgun,
@@ -287,34 +288,49 @@ export function hurt(
 
 /**
  * Tick step 2, after the move: a landing. One too slow to hurt raises its land event now;
- * a damaging one waits FALL.graceTicks in p.fall, where a gauss brake can still soften it.
+ * a damaging one waits in p.fall for the shooter's next FALL.graceTicks inputs, where a
+ * gauss brake can still soften it. The grace counts inputs by seq, not server ticks: a
+ * jitter stall that holds the release back a tick or two must not end the grace early.
  */
-export function landed(room: Room, p: Player, landingSpeed: number): void {
+export function landed(room: Room, p: Player, landingSpeed: number, seq: number): void {
   if (!p.alive || landingSpeed <= 0) return;
-  if (p.fall) settleFall(room, p, true);
+  if (p.fall) settleFall(room, p);
   if (fallDamage(landingSpeed) > 0) {
-    p.fall = { speed: landingSpeed, left: FALL.graceTicks };
+    p.fall = { speed: landingSpeed, seq, ticks: 0 };
     return;
   }
   if (landingSpeed > LAND_EVENT_SPEED)
     room.raise({ kind: 'land', tick: room.tick, player: p.id, damage: 0 });
 }
 
-/** Once a tick after the player's inputs, and early when it lands again: a pending landing whose grace is over takes its fall damage. */
-export function settleFall(room: Room, p: Player, now = false): void {
+/** Before each input the player steps (simulated or dropped): one past the grace settles a pending landing first, so its shot no longer brakes it. */
+export function fallGrace(room: Room, p: Player, seq: number): void {
+  if (p.fall && seqNewer(seq, (p.fall.seq + FALL.graceTicks) & 0xffff)) settleFall(room, p);
+}
+
+/** Once a tick: a pending landing whose shooter has sent nothing for FALL_WAIT_TICKS takes its damage anyway. */
+export function fallWait(room: Room, p: Player): void {
+  if (p.fall && ++p.fall.ticks > FALL_WAIT_TICKS) settleFall(room, p);
+}
+
+/** A pending landing takes its fall damage now. */
+export function settleFall(room: Room, p: Player): void {
   const f = p.fall;
   if (!f) return;
-  if (!p.alive) {
-    p.fall = null;
-    return;
-  }
-  if (!now && f.left-- > 0) return;
   p.fall = null;
+  if (!p.alive) return;
   const amount = fallDamage(f.speed);
   if (amount > 0 || f.speed > LAND_EVENT_SPEED)
     room.raise({ kind: 'land', tick: room.tick, player: p.id, damage: amount });
   if (amount > 0) damage(room, p, amount, 'fall', null);
 }
+
+/**
+ * Ticks a pending landing waits for inputs before it lands anyway: past the jitter buffer's
+ * deepest hold, and past LIMITS.neutralAfter, after which a silent player steps neutral
+ * inputs (those carry no new seq, so they settle it here).
+ */
+const FALL_WAIT_TICKS = LIMITS.neutralAfter + FALL.graceTicks;
 
 /** A landing faster than this is heard by others (m/s). */
 const LAND_EVENT_SPEED = 6;

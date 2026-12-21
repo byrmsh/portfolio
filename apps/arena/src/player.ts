@@ -103,8 +103,8 @@ export class Player {
   pushed = false;
   /** Index of the prop under the feet after the last move, or -1. */
   support = -1;
-  /** A damaging landing waiting out FALL.graceTicks for a gauss brake: its speed so far and ticks left. */
-  fall: { speed: number; left: number } | null = null;
+  /** A damaging landing waiting out FALL.graceTicks inputs for a gauss brake: its speed so far, the seq of the input that landed and the ticks it has waited. */
+  fall: { speed: number; seq: number; ticks: number } | null = null;
   /** Who hit this player last and when, for kill credit on a fall. */
   lastHitBy: number | null = null;
   lastHitTick = 0;

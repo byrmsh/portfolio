@@ -69,4 +69,52 @@ describe('fall damage and the gauss brake', () => {
     expect(p.health).toBe(90);
     expect(es).toContainEqual(expect.objectContaining({ kind: 'land', damage: 10 }));
   });
+
+  it('counts the grace in the shooter inputs, so a stall after the landing does not cut it short', async () => {
+    // The landing input arrives on time; the next two, the release first, stall for two
+    // ticks (a 67 ms jitter spike) and arrive together. On the shooter's screen the release
+    // came one input after the landing, so it brakes the landing as on a clean link.
+    h = await Harness.start({ map: OPEN_MAP });
+    const bot: Bot = await h.joined();
+    const p = h.arena.room.players[bot.you]!;
+    p.protectUntil = 0;
+    p.state = roundState({
+      ...p.state,
+      x: 20,
+      y: 0.3,
+      z: 20,
+      vx: 0,
+      vy: -27,
+      vz: 0,
+      onGround: false,
+    });
+    p.gauss = { phase: 1, charge: GAUSS.chargeFull, readyIn: 0 };
+    const es: GameEvent[] = [];
+    bot.input({ weapon: 2, pitch: DOWN, buttons: Buttons.Alt });
+    await h.step(1);
+    expect(p.state.onGround).toBe(true);
+    await h.step(2);
+    bot.input({ weapon: 2, pitch: DOWN, buttons: 0 });
+    bot.input({ weapon: 2, pitch: DOWN, buttons: 0 });
+    for (let i = 0; i < 6; i++) {
+      await h.step(1);
+      es.push(...bot.drain('snapshot').flatMap((s) => s.events));
+    }
+    expect(es.some((e) => e.kind === 'beam')).toBe(true);
+    expect(p.health).toBe(100);
+  });
+
+  it('still takes the damage once the grace has passed in inputs, or the shooter goes quiet', async () => {
+    const { p } = await brake(0.3, 3);
+    expect(p.health).toBe(90);
+    // No input at all after the landing: the damage lands once the server stops waiting.
+    h.arena.room.players[p.id]!.health = 100;
+    p.state = roundState({ ...p.state, y: 0.3, vy: -27, onGround: false });
+    const bot = h.bots[0];
+    bot.input({ weapon: 2, pitch: DOWN, buttons: 0 });
+    await h.step(1);
+    expect(p.health).toBe(100);
+    await h.step(40);
+    expect(p.health).toBe(90);
+  });
 });

@@ -61,10 +61,11 @@ export const FALL = {
   safe: 14.732,
   damage: 10,
   /**
-   * Ticks after the landing tick a charged gauss shot still brakes a damaging landing (design).
-   * The landing tick's move runs before its shot, the shooter's view trails the predicted tick
-   * by up to one, and the server's jitter buffer can run a release a tick or two late; within
-   * this window the shot's upward push is taken off the landing speed before damage is decided.
+   * Inputs after the landing input a charged gauss shot still brakes a damaging landing (design).
+   * The landing input's move runs before its shot and the shooter's view trails the predicted
+   * tick by up to one; within this window the shot's upward push is taken off the landing speed
+   * before damage is decided. Counted in the shooter's input seqs, so the server's jitter buffer
+   * running a release a tick or two late does not shorten it.
    */
   graceTicks: 2,
   kickFrom: 8.9,

@@ -9,7 +9,15 @@ import {
   stepPlayer,
   type InputMsg,
 } from '@portfolio/arena-core';
-import { afterMoves, attack, gaussStep, landed, recordHistory, settleFall } from './combat.ts';
+import {
+  afterMoves,
+  attack,
+  fallGrace,
+  fallWait,
+  gaussStep,
+  landed,
+  recordHistory,
+} from './combat.ts';
 import { bombStep } from './bombs.ts';
 import { propStep } from './props.ts';
 import type { Player } from './player.ts';
@@ -31,9 +39,10 @@ export function simulate(room: Room, p: Player, input: InputMsg, neutral = false
     return;
   }
   const cmd = moveCmdOf(input);
+  fallGrace(room, p, input.seq);
   const r = stepPlayer(p.state, cmd, room.world, room.solidsFor(p));
   p.state = roundState(r.state);
-  landed(room, p, r.landingSpeed);
+  landed(room, p, r.landingSpeed, input.seq);
   attack(room, p, input, neutral);
   p.prevButtons = input.buttons;
 }
@@ -75,7 +84,10 @@ export function runTick(room: Room, limits: TickLimits): void {
     if (!p.conn) botInput(room, p);
     const { inputs, neutral, repeat, gun, gunRepeat } = p.takeInputs();
     // Dropped inputs step the gauss gun before this tick's command, as the client stepped it.
-    for (const input of gun) gaussStep(room, p, input);
+    for (const input of gun) {
+      fallGrace(room, p, input.seq);
+      gaussStep(room, p, input);
+    }
     for (const input of inputs) {
       const prev = p.prevButtons;
       // A repeat steps the weapons as a neutral input, since its presses are cleared; the
@@ -87,7 +99,7 @@ export function runTick(room: Room, limits: TickLimits): void {
     }
     // A repeat steps the gauss gun with the trigger still as it was (Player.standIns).
     if (gunRepeat && gaussStep(room, p, gunRepeat)) p.standInFired(gunRepeat.seq);
-    settleFall(room, p);
+    fallWait(room, p);
     if (p.conn && now - p.lastActive > LIMITS.idleKickS * 1000) p.conn.close(Close.Idle);
   }
   // Steps 3 and 4: bombs in flight and their pops, props, the players they carry, impacts;
