@@ -130,6 +130,12 @@ export class FpsController {
     window.addEventListener('keydown', (e) => this.key(e, true), { signal });
     window.addEventListener('keyup', (e) => this.key(e, false), { signal });
     window.addEventListener('blur', () => this.held.clear(), { signal });
+    // Firefox recentres a locked cursor against the whole window, so the look
+    // filter needs the window's outer size to tell its warp junk.
+    const sizeLook = () =>
+      this.look.setWindow(window.outerWidth, window.outerHeight, window.devicePixelRatio);
+    sizeLook();
+    window.addEventListener('resize', sizeLook, { signal });
     document.addEventListener(
       'mousemove',
       (e) => {
@@ -159,6 +165,7 @@ export class FpsController {
     document.addEventListener(
       'pointerlockchange',
       (e) => {
+        sizeLook();
         this.look.lockChanged(e.timeStamp);
         if (!this.locked && !this.paused && !o.touch) {
           this.held.clear();

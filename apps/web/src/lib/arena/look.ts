@@ -32,11 +32,13 @@ export function applyLook(view: View, dx: number, dy: number, s: LookSettings): 
 /** Pointer-lock moves are dropped for this long (ms) after the lock is taken or lost. */
 export const LOCK_SETTLE_MS = 80;
 /**
- * A move is measured as a speed: its counts over the time since the mousemove
- * before it, that time clamped to GAP_MIN_MS..GAP_MAX_MS. The low clamp keeps
- * two events with one timestamp finite; the high one stands for one dispatch
- * interval, since the first move after the mouse rests carries only the motion
- * since it started again, not the whole rest.
+ * A move is measured as a speed: its counts over the time it was gathered in.
+ * That is the time since the mousemove before it, but no longer than the
+ * browser's dispatch interval (see cadence below): Firefox dispatches each
+ * 1 ms mouse report, so a move after a 10 ms pause was still gathered in 1 ms,
+ * while Chrome coalesces to the frame. The gap is clamped to
+ * GAP_MIN_MS..GAP_MAX_MS: the low clamp keeps two events with one timestamp
+ * finite; the high one stands for one dispatch interval before any is known.
  */
 export const GAP_MIN_MS = 1;
 export const GAP_MAX_MS = 25;
@@ -57,6 +59,38 @@ export const SPIKE_RATIO = 8;
 export const HOLD_RATIO = 32;
 /** A held move needs its confirming move within this long (ms). */
 export const HOLD_MS = 40;
+/**
+ * The dispatch interval is this quantile of the last CADENCE_N gaps (each
+ * clamped as above), once CADENCE_MIN of them are known. Only gaps before a
+ * move of CADENCE_MOVE counts or more count: a hand moving that much reports
+ * on every poll, while slow motion leaves polls empty and spreads the moves
+ * out, which says nothing of how long each one was gathered in.
+ */
+export const CADENCE_N = 32;
+export const CADENCE_MOVE = 3;
+const CADENCE_MIN = 8;
+const CADENCE_Q = 0.25;
+/**
+ * A move this large against the warp distance (see LookFilter) is warp-sized:
+ * past SPIKE_SPEED and WARP_RATIO times the recent speed it is dropped at once.
+ */
+export const WARP_FRAC = 0.4;
+export const WARP_RATIO = 2;
+/**
+ * The warp rule applies only while the dispatch interval is this short (ms):
+ * a browser that sends every 1 ms mouse report, as Firefox on X11 does. One
+ * that coalesces to the frame (Chrome) gathers warp-sized real moves.
+ */
+export const WARP_CADENCE_MS = 3;
+/**
+ * A spike that is the virtual cursor's offset at a warp in the last WARP_MS
+ * (see LookFilter) plus a residual like the last kept move (each axis within
+ * RESID_TOL of it, or RESID_MIN counts) turns the view by that residual: the
+ * hand's motion folded into the junk.
+ */
+export const WARP_MS = 40;
+const RESID_TOL = 0.5;
+const RESID_MIN = 8;
 /** The recent speed a spike is measured against never drops below this (counts per ms). */
 const SPEED_FLOOR = 5;
 /** How fast the recent speed fades while the mouse rests (ms). */
@@ -101,10 +135,11 @@ export const MOVE_LOG = 24;
 /**
  * What the filter did with a move: k kept, h held (waiting on the next move),
  * c held and then confirmed (it turned the view one move late), x held and
- * then dropped, s dropped as a spike, l dropped in the lock-settle window, n
- * dropped as non-finite.
+ * then dropped, s dropped as a spike, w dropped as warp junk, r dropped as
+ * warp junk with the hand's residual kept (see LookFilter), l dropped in the
+ * lock-settle window, n dropped as non-finite.
  */
-export type Verdict = 'k' | 'h' | 'c' | 'x' | 's' | 'l' | 'n';
+export type Verdict = 'k' | 'h' | 'c' | 'x' | 's' | 'w' | 'r' | 'l' | 'n';
 
 export interface LoggedMove {
   dx: number;
@@ -136,6 +171,25 @@ export interface LoggedMove {
  * more, both turn the view (the held one one event late); otherwise it is
  * dropped. Every move in the first LOCK_SETTLE_MS after the lock changes is
  * dropped too.
+ *
+ * Firefox's warp junk is a stale move reported against the centre: the
+ * cursor's whole offset from it, a quarter of the window on the axis that left
+ * the middle half, in the direction the hand is going. It slipped past the
+ * rules above two ways: after a pause of 9 ms or more it measured under
+ * SPIKE_SPEED, and while the hand moved fast it was under SPIKE_RATIO times
+ * the recent speed (and a held one was confirmed by the next real move). So
+ * speed is measured over the dispatch interval, and once setWindow gives the
+ * window and the dispatch interval is WARP_CADENCE_MS or less, a fast move of
+ * WARP_FRAC of the warp distance or more on either axis (a size no 1 ms report
+ * reaches) is dropped at WARP_RATIO times the recent speed, without a hold.
+ *
+ * Dropping junk would lose the hand's motion folded into it, so the filter
+ * keeps a virtual cursor: the moves summed since the last modelled warp, which
+ * it resets when that sum leaves the middle half of the window (the warp
+ * Firefox makes and hides). A spike within WARP_MS of a modelled warp that
+ * equals the offset at that warp plus a small residual turns the view by the
+ * residual only. When the model is off, the residual is large and the spike is
+ * simply dropped, so a wrong model costs a lag, never a jump.
  */
 export class LookFilter {
   private recent = 0;
@@ -146,6 +200,17 @@ export class LookFilter {
   private lastDx = 0;
   private lastDy = 0;
   private held: Held | null = null;
+  private readonly gaps = new Float64Array(CADENCE_N);
+  private gapCount = 0;
+  private warpX = Infinity;
+  private warpY = Infinity;
+  /** The virtual cursor's offset from the window centre (counts), and the warp distance it is reset at. */
+  private curX = 0;
+  private curY = 0;
+  private quarterX = Infinity;
+  private quarterY = Infinity;
+  /** The virtual cursor's offset at the last modelled warp, and when. */
+  private warp: { x: number; y: number; at: number } | null = null;
   private readonly log: LoggedMove[] = [];
   private logNext = 0;
   /** Lock changes seen, so a frame can tell one happened since the last. */
@@ -162,6 +227,21 @@ export class LookFilter {
     maxLock: 0,
   };
 
+  /**
+   * The browser window's outer size (CSS px, window.outerWidth and
+   * outerHeight) and devicePixelRatio. Firefox warps a locked cursor back to
+   * the centre of the window once it is a quarter of the window from it; the
+   * warp distance is that quarter, in movementX/Y units: CSS px, or device px
+   * where Firefox reports a coalesced warp's movement unconverted.
+   */
+  setWindow(w: number, h: number, dpr: number): void {
+    const k = Math.min(1, dpr > 0 ? dpr : 1) / 4;
+    this.warpX = w > 0 ? w * k : Infinity;
+    this.warpY = h > 0 ? h * k : Infinity;
+    this.quarterX = w > 0 ? w / 4 : Infinity;
+    this.quarterY = h > 0 ? h / 4 : Infinity;
+  }
+
   /** The pointer lock was taken or lost at `now` (ms, the events' clock). */
   lockChanged(now: number): void {
     this.lockChanges++;
@@ -172,6 +252,9 @@ export class LookFilter {
     this.recent = 0;
     this.at = now;
     this.lastDx = this.lastDy = 0;
+    // Firefox centres the cursor as it takes the lock.
+    this.curX = this.curY = 0;
+    this.warp = null;
   }
 
   /**
@@ -182,7 +265,10 @@ export class LookFilter {
     const gap = now - this.lastAt;
     this.lastAt = now;
     const m = Math.max(Math.abs(dx), Math.abs(dy));
-    const v = m / clampGap(gap);
+    const g = clampGap(gap);
+    const cadence = this.cadence();
+    const v = m / Math.max(GAP_MIN_MS, Math.min(g, cadence));
+    if (m >= CADENCE_MOVE && Number.isFinite(m)) this.noteGap(g);
     const log = this.record(dx, dy, gap, now);
     let ox = 0;
     let oy = 0;
@@ -197,28 +283,49 @@ export class LookFilter {
         this.lastDy = held.dy;
         ox += held.dx;
         oy += held.dy;
+        this.cursor(held.dx, held.dy, held.at);
       } else this.dropSpike(held);
     }
     if (now < this.settleUntil) {
       this.dropped.settle++;
       log.v = 'l';
+      this.cursor(dx, dy, now);
     } else if (!Number.isFinite(m)) {
       this.dropped.spikes++;
       log.v = 'n';
     } else {
       const base = Math.max(this.decayed(now), SPEED_FLOOR);
-      if (v > SPIKE_SPEED && v > SPIKE_RATIO * base) {
+      const warpSized =
+        cadence <= WARP_CADENCE_MS &&
+        (Math.abs(dx) >= WARP_FRAC * this.warpX || Math.abs(dy) >= WARP_FRAC * this.warpY);
+      let junk = false;
+      if (v > SPIKE_SPEED && warpSized && v > WARP_RATIO * base) {
+        log.v = 'w';
+        junk = true;
+      } else if (v > SPIKE_SPEED && v > SPIKE_RATIO * base) {
         const h = { dx, dy, m, v, at: now, gap, log };
         if (v <= HOLD_RATIO * base) {
           this.held = h;
           log.v = 'h';
-        } else this.dropSpike(h);
+        } else junk = true;
       } else {
         this.learn(v, now);
         this.lastDx = dx;
         this.lastDy = dy;
         ox += dx;
         oy += dy;
+        this.cursor(dx, dy, now);
+      }
+      if (junk) {
+        const r = this.residual(dx, dy, now);
+        this.dropSpike({ dx, dy, m, v, at: now, gap, log });
+        if (r) {
+          log.v = 'r';
+          this.lastDx = r[0];
+          this.lastDy = r[1];
+          ox += r[0];
+          oy += r[1];
+        }
       }
     }
     return ox || oy ? [ox, oy] : null;
@@ -240,6 +347,47 @@ export class LookFilter {
     return e;
   }
 
+  /** Moves the virtual cursor, modelling Firefox's warp once it leaves the middle half. */
+  private cursor(dx: number, dy: number, now: number): void {
+    this.curX += dx;
+    this.curY += dy;
+    if (Math.abs(this.curX) >= this.quarterX || Math.abs(this.curY) >= this.quarterY) {
+      this.warp = { x: this.curX, y: this.curY, at: now };
+      this.curX = this.curY = 0;
+    }
+  }
+
+  /**
+   * For a spike: when it is the offset at a recent modelled warp plus a
+   * residual like the last kept move, that residual, else null. The cursor
+   * then sits at the centre, as Firefox warps it back again.
+   */
+  private residual(dx: number, dy: number, now: number): [number, number] | null {
+    const w = this.warp;
+    if (!w || now - w.at > WARP_MS) return null;
+    const rx = dx - w.x;
+    const ry = dy - w.y;
+    const near = (r: number, last: number) =>
+      Math.abs(r - last) <= Math.max(RESID_MIN, RESID_TOL * Math.abs(last));
+    if (!near(rx, this.lastDx) || !near(ry, this.lastDy)) return null;
+    this.warp = null;
+    this.curX = this.curY = 0;
+    return [rx, ry];
+  }
+
+  /** The browser's dispatch interval (ms): a low quantile of recent gaps, or GAP_MAX_MS while too few are known. */
+  private cadence(): number {
+    const n = Math.min(this.gapCount, CADENCE_N);
+    if (n < CADENCE_MIN) return GAP_MAX_MS;
+    const g = Array.from(this.gaps.subarray(0, n)).sort((a, b) => a - b);
+    return g[Math.floor(CADENCE_Q * n)];
+  }
+
+  private noteGap(g: number): void {
+    this.gaps[this.gapCount % CADENCE_N] = g;
+    this.gapCount++;
+  }
+
   private decayed(now: number): number {
     return this.recent * Math.exp(-Math.max(0, now - this.at) / RECENT_TAU_MS);
   }
@@ -253,7 +401,7 @@ export class LookFilter {
   private dropSpike(h: Held): void {
     const d = this.dropped;
     d.spikes++;
-    h.log.v = h.log.v === 'h' ? 'x' : 's';
+    h.log.v = h.log.v === 'h' ? 'x' : h.log.v === 'w' ? 'w' : 's';
     if (h.dx * this.lastDx + h.dy * this.lastDy < 0) d.opp++;
     if (h.m > d.max) {
       d.max = h.m;

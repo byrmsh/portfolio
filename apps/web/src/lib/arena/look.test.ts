@@ -165,7 +165,7 @@ describe('LookFilter', () => {
     const f = new LookFilter();
     for (let i = 0; i < 10; i++) f.take(100, 0, i * 6);
     expect(f.take(1500, 0, 60)).toBeNull();
-    expect(f.take(3000, 0, 60 + HOLD_MS + 1)).toBeNull();
+    expect(f.take(1600, 0, 60 + HOLD_MS + 1)).toBeNull();
     expect(f.dropped.spikes).toBe(1);
   });
 
@@ -248,5 +248,84 @@ describe('LookFilter move log', () => {
     f.take(1, 1, t + 1);
     expect(f.moves().at(-1)!.v).toBe('l');
     expect(f.lockChanges).toBe(1);
+  });
+});
+
+describe('LookFilter and Firefox warp junk', () => {
+  /** Serhan's window: 1411x1626 CSS px outer at devicePixelRatio 0.8, so the warp distance is 353 by 406. */
+  const serhan = () => {
+    const f = new LookFilter();
+    f.setWindow(1411, 1626, 0.8);
+    return f;
+  };
+  /** A 1 ms Firefox stream of `n` moves of (dx, dy), so the filter learns the dispatch interval. */
+  const stream = (f: LookFilter, n: number, dx: number, dy: number, t: number) => {
+    for (let i = 0; i < n; i++) f.take(dx, dy, ++t);
+    return t;
+  };
+
+  it('drops a 300-count junk move 10 ms after the move before it', () => {
+    // The leak: 300 counts over a 10 ms gap is 30 per ms, under SPIKE_SPEED, so
+    // it was kept: 20 degrees in one event at sensitivity 1.
+    for (const f of [new LookFilter(), serhan()]) {
+      let t = stream(f, 40, 5, 0, 0);
+      f.take(1, 0, (t += 10));
+      expect(f.take(300, 4, (t += 10))).toBeNull();
+      expect(f.take(1, 0, (t += 10))).toEqual([1, 0]);
+    }
+  });
+
+  it('drops a quarter-window junk move inside a fast 1 ms stream', () => {
+    // At 60 per ms, a 350-count junk is under SPIKE_RATIO times the recent speed.
+    const f = serhan();
+    let t = stream(f, 300, 60, 0, 0);
+    // A fresh offset, so the residual cannot match: plain drop.
+    expect(f.take(-350, 10, ++t)).toBeNull();
+    expect(f.moves().at(-1)!.v).toBe('w');
+    expect(f.take(60, 0, ++t)).toEqual([60, 0]);
+  });
+
+  it('turns by the hand motion folded into a junk move: the offset at the warp plus a residual', () => {
+    const f = serhan();
+    let t = stream(f, 40, 5, 0, 0);
+    // Rest, then from the centre (a warp just took the cursor there) 30 moves of 12: 360 > 353, a warp.
+    f.lockChanged((t += 1000));
+    t += 200;
+    t = stream(f, 30, 12, 0, t);
+    // The stale move reports the offset at the warp (360) plus the next 12.
+    expect(f.take(372, 0, ++t)).toEqual([12, 0]);
+    expect(f.moves().at(-1)!.v).toBe('r');
+    expect(f.dropped.spikes).toBe(1);
+  });
+
+  it('does not confirm a held junk move with the next real one', () => {
+    // At 25 per ms with 2 ms gaps, 350 over 2 ms is 175 per ms: under 8 times
+    // the recent speed once, and held; the next real move went the same way.
+    const f = serhan();
+    let t = 0;
+    for (let i = 0; i < 300; i++) f.take(25, 0, (t += 1));
+    for (let i = 0; i < 20; i++) f.take(50, 0, (t += 2));
+    expect(f.take(350, 0, (t += 2))).toBeNull();
+    expect(f.take(50, 0, (t += 2))).toEqual([50, 0]);
+    expect(f.dropped.kept).toBe(0);
+  });
+
+  it('keeps a Chrome-coalesced 400-count move over 16 ms with the window known', () => {
+    const f = serhan();
+    let t = 0;
+    for (let i = 0; i < 40; i++) f.take(3, 0, (t += 16));
+    expect(f.take(400, 0, (t += 16))).toEqual([400, 0]);
+    expect(f.take(420, 0, (t += 16))).toEqual([420, 0]);
+    expect(f.dropped.spikes).toBe(0);
+  });
+
+  it('keeps a hard Firefox 1 ms flick ramped to 200 counts per ms with the window known', () => {
+    const f = serhan();
+    let t = stream(f, 40, 5, 0, 0);
+    for (let i = 0; i < 120; i++) {
+      const dx = Math.round(200 * Math.sin((Math.PI * i) / 120) ** 2) + 1;
+      expect(f.take(dx, 0, (t += 1))).not.toBeNull();
+    }
+    expect(f.dropped.spikes).toBe(0);
   });
 });
