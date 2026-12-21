@@ -52,12 +52,14 @@ export const MOVE = {
 export const WORLD = { ceiling: 40, shell: 1 } as const;
 
 /**
- * HL's progressive fall damage (HLSDK pm_shared.c and multiplay_gamerules.cpp with
- * mp_falldamage 1): nothing up to 580 units/s down, then linear to 100 at 1024.
+ * HL deathmatch's fixed fall damage (HLSDK multiplay_gamerules.cpp FlPlayerFallDamage with
+ * mp_falldamage at its default 0, player.cpp PostThink): a landing faster than 580 units/s
+ * down takes a flat 10, however far the fall; armour takes none of it (DMG_FALL).
  */
 export const FALL = {
-  safe: 14.7,
-  fatal: 26.0,
+  /** 580 units/s (m/s): only the vertical speed counts, as HL's m_flFallVelocity. */
+  safe: 14.732,
+  damage: 10,
   /**
    * Ticks after the landing tick a charged gauss shot still brakes a damaging landing (design).
    * The landing tick's move runs before its shot, the shooter's view trails the predicted tick

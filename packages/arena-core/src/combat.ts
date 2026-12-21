@@ -47,11 +47,9 @@ export function applyDamage(
   };
 }
 
-/** 0 below 14.7 m/s, linear 8.87 per m/s, 100 at 26.0. */
+/** 0 up to 580 units/s down, a flat 10 above it. */
 export function fallDamage(landingSpeed: number): number {
-  if (landingSpeed <= FALL.safe) return 0;
-  if (landingSpeed >= FALL.fatal) return 100;
-  return Math.round(((landingSpeed - FALL.safe) * 100) / (FALL.fatal - FALL.safe));
+  return landingSpeed > FALL.safe ? FALL.damage : 0;
 }
 
 /** v_eq = v·sqrt(m/80); clamp(round(5(v_eq−3)), 0, 80); 0 under 2 kg; at most 5 under 5 kg. */

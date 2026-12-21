@@ -277,9 +277,10 @@ describe('kills and respawn', () => {
     expect(player(b).health).toBe(85);
   });
 
-  it('a fall from 20 m kills and gives -1 frag', async () => {
+  it('a fall from 20 m takes the last 10 health and gives -1 frag', async () => {
     const { a, b } = await duel();
     place(b, 20, 20);
+    player(b).health = 10;
     player(b).state = roundState({ ...player(b).state, y: 20, onGround: false });
     const es: GameEvent[] = [];
     for (let i = 0; i < 90 && player(b).alive; i++) {
@@ -288,9 +289,7 @@ describe('kills and respawn', () => {
     }
     expect(player(b).alive).toBe(false);
     expect(player(b).frags).toBe(-1);
-    expect(es).toContainEqual(
-      expect.objectContaining({ kind: 'land', player: b.you, damage: 100 }),
-    );
+    expect(es).toContainEqual(expect.objectContaining({ kind: 'land', player: b.you, damage: 10 }));
     expect(es).toContainEqual(
       expect.objectContaining({
         kind: 'kill',
@@ -306,6 +305,7 @@ describe('kills and respawn', () => {
     const { a, b } = await duel();
     await swing(a);
     place(b, 20, 20);
+    player(b).health = 10;
     player(b).state = roundState({ ...player(b).state, y: 20, onGround: false });
     for (let i = 0; i < 90 && player(b).alive; i++) await h.step(1);
     expect(player(b).alive).toBe(false);

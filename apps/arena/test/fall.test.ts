@@ -14,7 +14,7 @@ afterEach(async () => {
 const DOWN = -1.5;
 
 /**
- * One bot falling at 27 m/s (a fatal landing) from `y`, holding a full gauss charge,
+ * One bot falling at 27 m/s (a damaging landing) from `y`, holding a full gauss charge,
  * that releases it on input `release` (0 is the first input stepped). Returns the bot's
  * player after `ticks` ticks and every event seen.
  */
@@ -66,7 +66,7 @@ describe('fall damage and the gauss brake', () => {
 
   it('a brake three ticks after the landing tick is too late', async () => {
     const { p, es } = await brake(0.3, 3);
-    expect(p.alive).toBe(false);
-    expect(es).toContainEqual(expect.objectContaining({ kind: 'land', damage: 100 }));
+    expect(p.health).toBe(90);
+    expect(es).toContainEqual(expect.objectContaining({ kind: 'land', damage: 10 }));
   });
 });

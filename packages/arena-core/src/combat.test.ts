@@ -40,12 +40,14 @@ describe('damage', () => {
     expect(applyDamage({ health: 10, armour: 0 }, 15, 'crowbar').vitals.health).toBe(0);
   });
 
-  it('scales fall damage from 14.7 to 26.0 m/s', () => {
+  it('takes a flat 10 from any landing faster than 580 units/s', () => {
     expect(fallDamage(10)).toBe(0);
-    expect(fallDamage(14.7)).toBe(0);
-    expect(fallDamage(20)).toBe(Math.round((5.3 * 100) / 11.3));
-    expect(fallDamage(26)).toBe(100);
-    expect(fallDamage(40)).toBe(100);
+    expect(fallDamage(14.73)).toBe(0);
+    expect(fallDamage(14.74)).toBe(10);
+    expect(fallDamage(20)).toBe(10);
+    // The tower roof (about 31 m) lands at about 35 m/s; a gauss flight can land faster.
+    expect(fallDamage(35.5)).toBe(10);
+    expect(fallDamage(50.8)).toBe(10);
   });
 
   it('matches the impact examples', () => {
