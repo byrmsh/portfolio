@@ -60,6 +60,8 @@ export const FALL = {
   /** 580 units/s (m/s): only the vertical speed counts, as HL's m_flFallVelocity. */
   safe: 14.732,
   damage: 10,
+  /** A landing faster than this (m/s down) thuds: the lander hears it predicted, others from the server's land event. */
+  landSound: 6,
   /**
    * Inputs after the landing input a charged gauss shot still brakes a damaging landing (design).
    * The landing input's move runs before its shot and the shooter's view trails the predicted

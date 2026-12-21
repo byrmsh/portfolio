@@ -332,8 +332,8 @@ export function settleFall(room: Room, p: Player): void {
  */
 const FALL_WAIT_TICKS = LIMITS.neutralAfter + FALL.graceTicks;
 
-/** A landing faster than this is heard by others (m/s). */
-const LAND_EVENT_SPEED = 6;
+/** A landing faster than this raises a land event (m/s). */
+const LAND_EVENT_SPEED = FALL.landSound;
 
 const WEAPON_OF: Record<DamageKind, KillWeapon> = {
   crowbar: 'crowbar',

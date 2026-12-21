@@ -15,6 +15,7 @@ import {
   mapHash,
   Buttons,
   CROWBAR,
+  FALL,
   GAUSS,
   MATCH,
   MOVE,
@@ -672,6 +673,8 @@ export class ArenaSession {
       this.shotgun = pump.next;
       if (pump.fire) this.shotgunShot(pump.fire, this.seq & 0xff, s.yaw, s.pitch, now);
     }
+    // HL plays the landing step from its predicted movement; the server's event would come a round trip late.
+    if (this.alive && this.predictor.landingSpeed > FALL.landSound) this.sfx?.play('land');
     if (this.alive && this.predictor.longJumped) {
       if (!this.reducedMotion) this.punchDeg = MOVE.longJumpPunchDeg;
       this.sfx?.play('longJump');
@@ -1165,8 +1168,8 @@ export class ArenaSession {
           break;
         }
         case 'land':
-          if (e.player === me) sfx?.play('land');
-          else if (e.damage > 0) sfx?.play('land', this.posOf(e.player));
+          // Our own landing thuds when predicted (see apply).
+          if (e.player !== me && e.damage > 0) sfx?.play('land', this.posOf(e.player));
           break;
         case 'beam':
           // Our own beams are drawn when predicted.

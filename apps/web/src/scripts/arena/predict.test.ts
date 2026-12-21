@@ -1,5 +1,6 @@
 import {
   buildCollisionWorld,
+  FALL,
   dequantPos,
   GAUSS,
   GAUSS_IDLE,
@@ -309,5 +310,19 @@ describe('gauss brake prediction', () => {
     expect(shot?.fire?.charged).toBe(true);
     expect(pred.current!.onGround).toBe(false);
     expect(pred.current!.vy).toBeGreaterThan(20);
+  });
+});
+
+describe('landing prediction', () => {
+  it('reports the landing on the input that lands, so the thud plays without a round trip', () => {
+    // The server's land event reaches its own player a round trip late (206 ms on a slow
+    // link), and later still for a hard landing that waits out the gauss brake's grace.
+    const pred = new Predictor(world, () => 0);
+    pred.reset(f32({ ...spawnState(-20, 0, 0), y: 0.3, vy: -10, onGround: false }));
+    const cmd = moveCmdOf({ buttons: 0, forward: 0, side: 0, yaw: 0 });
+    pred.apply(1, cmd, []);
+    expect(pred.landingSpeed).toBeGreaterThan(FALL.landSound);
+    pred.apply(2, cmd, []);
+    expect(pred.landingSpeed).toBe(0);
   });
 });
