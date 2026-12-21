@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCollisionWorld, penetrates } from './collision.ts';
-import { Buttons, MOVE } from './constants.ts';
+import { Buttons, FALL, MOVE } from './constants.ts';
 import { parseArenaMap } from './map.ts';
 import fixture from './map/fixture-small.json' with { type: 'json' };
 import {
@@ -335,6 +335,48 @@ describe('ducking and stepping', () => {
     expect(s.y).toBeGreaterThan(0.15);
     expect(s.y).toBeLessThan(0.16);
     expect(minSpeed).toBeGreaterThan(0.9 * MOVE.maxSpeed);
+  });
+
+  /** A deck 6.12 m up, then 17 treads 0.36 m high and 0.36 m deep down along -Z, as the tower's flights. */
+  const STAIR_TOP = 17 * 0.36;
+  const stairs = openWorld([
+    box(-2, 0, -2, 2, STAIR_TOP, 2),
+    ...Array.from({ length: 17 }, (_, i) =>
+      box(-2, 0, -2 - 0.36 * (i + 1), 2, STAIR_TOP - 0.36 * (i + 1), -2 - 0.36 * i),
+    ),
+  ]);
+
+  it('runs down a steep flight on its treads, not through the air to its foot', () => {
+    // Without a step down, a runner leaving the top tread at 8.1 m/s flies over the whole
+    // flight (the arc stays above a 45 degree stair for 6.5 m) and lands at its foot at
+    // about 15.8 m/s, past FALL.safe: a fall hurt on every flight of the tower.
+    let fastest = 0;
+    let airborne = 0;
+    const s = run(standing({ y: STAIR_TOP + 0.001 }), cmd({ forward: 1 }), 45, stairs, [], (r) => {
+      fastest = Math.max(fastest, r.landingSpeed);
+      if (!r.state.onGround) airborne++;
+    });
+    expect(s.z).toBeLessThan(-2 - 17 * 0.36);
+    expect(s.y).toBeLessThan(0.01);
+    expect(fastest).toBeLessThan(FALL.safe / 2);
+    expect(airborne).toBe(0);
+  });
+
+  it('still falls off a ledge taller than a step, and still jumps off a stair', () => {
+    const ledge = openWorld([box(-50, 0, -10, 50, 0.6, 10)]);
+    let left = false;
+    run(standing({ y: 0.601 }), cmd({ forward: 1 }), 60, ledge, [], (r) => {
+      if (!r.state.onGround && r.state.y > 0.1) left = true;
+    });
+    expect(left).toBe(true);
+    const r = stepPlayer(
+      standing({ y: STAIR_TOP + 0.001 }),
+      cmd({ forward: 1, buttons: Buttons.Jump }),
+      stairs,
+      [],
+    );
+    expect(r.state.onGround).toBe(false);
+    expect(r.state.vy).toBeGreaterThan(0);
   });
 
   it('does not climb a 0.5 m box', () => {

@@ -341,6 +341,12 @@ export function stepPlayer(
     b.vx = clampV(b.vx);
     b.vz = clampV(b.vz);
     walkMove(b, world, dynamic, out);
+    // Step down: a walker whose move ends over a drop no deeper than a step stays on the
+    // ground below it. HL has none, and its maps lay clip ramps over stairs instead; the
+    // town's stairs are bare boxes, and a runner leaving the top of a 45 degree flight
+    // would fly over it and land hard at its foot.
+    const down: Body = { ...b };
+    if (traceDown(down, MOVE.stepHeight, world, dynamic, out)) b.y = down.y;
   } else {
     if (wishSpeed > 0) accelerate(b, wx, wz, wishSpeed, MOVE.airWishCap, MOVE.airAccelerate);
     b.vy -= (MOVE.gravity * TICK_DT) / 2;

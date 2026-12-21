@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  FALL,
   MOVE,
   buildCollisionWorld,
   dequantYaw,
@@ -24,8 +25,12 @@ const n = climbs.boxes.length;
 const others = map.statics.slice(0, map.statics.length - n);
 const world = buildCollisionWorld(map);
 
-/** Walks a route: full forward, yaw turned towards the next waypoint each tick. */
-function walk(route: ClimbRoute, ticks = 1200): PlayerState {
+/** Walks a route: full forward, yaw turned towards the next waypoint each tick; `trail` gets every position. */
+function walk(
+  route: ClimbRoute,
+  ticks = 1200,
+  trail: { x: number; z: number }[] = [],
+): PlayerState {
   let s = spawnState(route.start.x, route.start.z, 0.15);
   let next = 0;
   for (let i = 0; i < ticks && next < route.waypoints.length; i++) {
@@ -38,8 +43,10 @@ function walk(route: ClimbRoute, ticks = 1200): PlayerState {
     }
     const yaw = dequantYaw(quantYaw(Math.atan2(-dx, -dz)));
     s = stepPlayer(s, { forward: 1, side: 0, yaw, buttons: 0, speedFactor: 1 }, world, []).state;
+    trail.push({ x: s.x, z: s.z });
   }
-  // Settle.
+  // Settle where it stands: carried on, the run can slide up onto the record shop's parapet.
+  s = { ...s, vx: 0, vz: 0 };
   for (let i = 0; i < 15; i++)
     s = stepPlayer(s, { forward: 0, side: 0, yaw: 0, buttons: 0, speedFactor: 1 }, world, []).state;
   expect(next, `${route.name}: reached waypoint ${next} of ${route.waypoints.length}`).toBe(
@@ -83,6 +90,39 @@ describe('arenaClimbs', () => {
       expect(s.y).toBeCloseTo(route.top, 1);
       const last = route.waypoints[route.waypoints.length - 1];
       expect(Math.hypot(s.x - last.x, s.z - last.z)).toBeLessThan(1.5);
+    });
+  }
+
+  for (const route of climbs.routes) {
+    it(`runs a player back down the ${route.name} without a hard landing`, () => {
+      // Retrace the climb at full speed. The tower's flights are 45 degrees: without a step
+      // down a runner flew each one and landed at 15.9 m/s, past FALL.safe, once a lap.
+      const trail: { x: number; z: number }[] = [];
+      let s = walk(route, 1200, trail);
+      const back = trail.filter((_, i) => i % 3 === 0).reverse();
+      let next = 0;
+      let fastest = 0;
+      for (let i = 0; i < 1200 && next < back.length; i++) {
+        const w = back[next];
+        const dx = w.x - s.x;
+        const dz = w.z - s.z;
+        if (Math.hypot(dx, dz) < 0.3) {
+          next++;
+          continue;
+        }
+        const yaw = dequantYaw(quantYaw(Math.atan2(-dx, -dz)));
+        const r = stepPlayer(
+          s,
+          { forward: 1, side: 0, yaw, buttons: 0, speedFactor: 1 },
+          world,
+          [],
+        );
+        fastest = Math.max(fastest, r.landingSpeed);
+        s = r.state;
+      }
+      expect(next).toBe(back.length);
+      expect(s.y).toBeLessThan(1);
+      expect(fastest).toBeLessThan(FALL.safe / 2);
     });
   }
 
