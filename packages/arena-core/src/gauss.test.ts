@@ -158,6 +158,30 @@ describe('gauss beam', () => {
     expect(t.blasts.length).toBeGreaterThan(0);
   });
 
+  it('punches a full charge through a house for 100 damage, and stops a charge of 100', () => {
+    // 8 m deep: 315 damage by the metre.
+    const house = buildCollisionWorld({
+      bounds,
+      statics: [{ minX: 4, minY: 0, minZ: -5, maxX: 12, maxY: 6, maxZ: 5 }],
+    });
+    const shoot = (damage: number) =>
+      traceGauss({
+        world: house,
+        props: [],
+        players: [victim],
+        shooter: null,
+        origin,
+        dir: east,
+        damage,
+        charged: true,
+      });
+    const t = shoot(200);
+    expect(t.hits).toEqual([{ id: victim.id, damage: 200 - GAUSS.punchMaxLoss }]);
+    expect(t.marks[1].kind).toBe('exit');
+    expect(t.marks[1].at.x).toBeCloseTo(12, 2);
+    expect(shoot(100).hits).toEqual([]);
+  });
+
   it('reflects off a wall met at a grazing angle', () => {
     const a = (20 * Math.PI) / 180;
     const dir = { x: Math.sin(a), y: 0, z: Math.cos(a) };

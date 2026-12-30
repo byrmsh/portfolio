@@ -356,7 +356,7 @@ export function traceGauss(t: GaussTraceIn): GaussTrace {
     punched = true;
     const w = thickness(world, props, end, d);
     if (w === null) break;
-    const loss = Math.max(1, w * GAUSS.punchPerMetre);
+    const loss = Math.min(GAUSS.punchMaxLoss, Math.max(1, w * GAUSS.punchPerMetre));
     if (loss >= dmg) break;
     dmg -= loss;
     const exit = along(end, d, w);

@@ -139,6 +139,8 @@ export const GAUSS = {
   nudge: 0.0254,
   /** Damage a punch loses per metre of wall (1 per unit). */
   punchPerMetre: 39.37,
+  /** The most one punch loses, however thick the wall (design): the town's houses are solid boxes 6 to 9 m deep, where HL's are hollow. */
+  punchMaxLoss: 100,
   /** Blast radius per point of blast damage: 2.5 units at a reflection, 1.75 at a punch exit. */
   reflectBlastRadius: 0.0635,
   exitBlastRadius: 0.04445,
